@@ -306,12 +306,11 @@ body .settings-page {
   gap: 8px;
   min-width: 0;
 }
-.preference-control > :is(.flow-select, input:not([type="checkbox"]), select) {
+.preference-control > :is(.flow-select, input:not([type="checkbox"])) {
   width: 100%;
   min-width: 0;
 }
 .preference-row input:not([type="checkbox"], [type="radio"]),
-.preference-row select,
 .preferences-form-fields input:not([type="checkbox"], [type="radio"]) {
   height: 32px;
   min-height: 32px;

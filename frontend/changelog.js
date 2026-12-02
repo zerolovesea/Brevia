@@ -2,9 +2,113 @@
 (() => {
   const releases = [
     {
+      'version': '2.1.3',
+      'date': '2026-12-02',
+      'current': true,
+      'previousVersion': '2.1.2',
+      'contributors': [],
+      'zh': {
+        'summary':
+          '改进长会议纪要的截断恢复与核证，新增转写模型、Gemma 4 E4B 和独立的纪要语言设置，并修复模型配置与导出问题。',
+        'improved': [
+          {
+            'text':
+              '长会纪要遇到输出截断时自动拆分重试，复用已核证的分块，保留会尾决定及跨块摘要未覆盖的细节。拆分后的发言按实际送出的片段核对引用。',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              '新增 macOS 的 Nemotron Unified ASR，以及 Windows 的 Parakeet TDT 110M、Redux 和 Ultra。首启展示当前平台的可选转写模型，并默认勾选推荐项。',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              '本地纪要可选用 Gemma 4 E4B。纪要语言可独立选择，支持阿拉伯语纪要、带原话引用的原因分析，以及从右向左排版的 PDF 和 Word 导出。',
+            'commit': '4a70d4de',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              '手机发起生成时沿用桌面设置的纪要语言。模型状态更新会保留设置页、已展开的下拉列表和保存反馈。',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              '按实际安装方式预检模型下载所需空间，并统一设置页、模型库与下载队列的错误提示。',
+            'commit': '4a70d4de',
+          },
+          {
+            'text': '避免迟到的模型列表恢复已删除的模型。离开声纹设置页时停止试听并释放音频。',
+            'commit': '4a70d4de',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              '在线模型报错只保留状态和已识别的类别，避免供应商回显的会议原话或凭据进入诊断日志。',
+            'commit': '4a70d4de',
+          },
+          {
+            'text': '更新随包 Node.js、主机依赖和模型归档解包组件，修复已知安全问题。',
+            'commit': '4a70d4de',
+          },
+        ],
+      },
+      'en': {
+        'summary':
+          'Recover more reliably from truncated long-meeting minutes, add transcription models, Gemma 4 E4B and a separate minutes language setting, and fix model settings and exports.',
+        'improved': [
+          {
+            'text':
+              'Retry truncated long-meeting minutes in smaller chunks, reuse verified work, and preserve closing decisions and details omitted from the overview. Check citations against the exact excerpts sent to the model.',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              'Add Nemotron Unified ASR on macOS and Parakeet TDT 110M, Redux and Ultra on Windows. Onboarding lists the available transcription models and selects the recommended option.',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              'Use Gemma 4 E4B for local minutes. Choose a separate language for minutes, with support for Arabic minutes, cause analysis with source quotes, and right-to-left PDF and Word exports.',
+            'commit': '4a70d4de',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              'Minutes requested from a phone use the language saved on the desktop. Model status updates preserve the open settings page, dropdown and save feedback.',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              'Check available disk space for the model’s installation method and show consistent download errors across settings, the model library and the queue.',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              'Prevent late model lists from restoring deleted entries. Stop voice samples and release their audio when leaving voice profile settings.',
+            'commit': '4a70d4de',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              'Keep the status and recognized category from online model errors so that echoed meeting text or credentials stay out of diagnostic logs.',
+            'commit': '4a70d4de',
+          },
+          {
+            'text':
+              'Update the bundled Node.js runtime, host dependencies and model archive extractor to address known security issues.',
+            'commit': '4a70d4de',
+          },
+        ],
+      },
+    },
+    {
       'version': '2.1.2',
       'date': '2026-11-16',
-      'current': true,
       'previousVersion': '2.1.1',
       'contributors': [],
       'zh': {
