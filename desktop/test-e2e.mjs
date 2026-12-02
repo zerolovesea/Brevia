@@ -863,9 +863,12 @@ try {
     expression: `(async () => {
       const previousProfiles = speakerProfiles;
       const previousProfileId = expandedSpeakerProfileId;
-      const previousAudioUrl = window.brevia.audioUrl;
+      const previousBridge = window.brevia;
       let resolveAudioUrl;
-      window.brevia.audioUrl = () => new Promise((resolve) => { resolveAudioUrl = resolve; });
+      window.brevia = {
+        ...previousBridge,
+        audioUrl: () => new Promise((resolve) => { resolveAudioUrl = resolve; }),
+      };
       try {
         await openModal('speaker-profiles');
         const id = 'temporary-sample-fixture';
@@ -883,7 +886,7 @@ try {
         speakerSamples.delete('temporary-sample-fixture');
         speakerProfiles = previousProfiles;
         expandedSpeakerProfileId = previousProfileId;
-        window.brevia.audioUrl = previousAudioUrl;
+        window.brevia = previousBridge;
       }
     })()`,
     awaitPromise: true,
