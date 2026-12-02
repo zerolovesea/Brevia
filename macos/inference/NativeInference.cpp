@@ -315,7 +315,7 @@ static void acceptVADFrame(const float *samples, JSON &result) {
   SherpaOnnxVoiceActivityDetectorAcceptWaveform(vad, samples, 512);
   vadProcessed += 512;
   bool detected = SherpaOnnxVoiceActivityDetectorDetected(vad);
-  // C API 没有暴露 current_segment；与固定 2.0.1 的环形缓冲公式一致。
+  // C API 没有暴露 current_segment；与使用的 sherpa-onnx 环形缓冲公式一致。
   int64_t tail = vadProcessed - (vadWindowOverlap ? 512 : 0);
   int64_t earliest = tail - 2 * (512 + vadWindowOverlap) - vadMinSpeech;
   if (detected && !previous)
@@ -516,19 +516,29 @@ static JSON generate(const JSON &p, const JSON &requestID) {
   auto prompt = string(p, "prompt");
   int maximum = integer(p, "max_tokens", 2048, 1, 16384);
   if (flag(p, "chat")) {
-    llama_chat_message message = {"user", prompt.c_str()};
     const char *format = llama_model_chat_template(model, nullptr);
-    int size = llama_chat_apply_template(format, &message, 1, true, nullptr, 0);
-    if (size <= 0)
-      throw std::runtime_error("Unsupported model chat template");
-    std::vector<char> formatted(size + 1);
-    llama_chat_apply_template(format, &message, 1, true, formatted.data(),
-                              size);
-    prompt.assign(formatted.data(), size);
-    // Qwen 的模板默认开启思考；产品的本地纪要/翻译只接收最终回答。
-    if (!flag(p, "enable_thinking") && format &&
-        strstr(format, "enable_thinking") && strstr(format, "<think>"))
-      prompt += "<think>\n\n</think>\n";
+    char architecture[32] = {};
+    llama_model_meta_val_str(model, "general.architecture", architecture,
+                             sizeof(architecture));
+    if (strcmp(architecture, "gemma4") == 0 && format &&
+        strstr(format, "<|turn>") && strstr(format, "<turn|>")) {
+      // shortcut: Gemma 4 只需单轮无思考文本模板，多轮对话时接入完整模板渲染。
+      // BOS 由下方 tokenizer 添加。
+      prompt = "<|turn>user\n" + prompt + "<turn|>\n<|turn>model\n";
+    } else {
+      llama_chat_message message = {"user", prompt.c_str()};
+      int size = llama_chat_apply_template(format, &message, 1, true, nullptr, 0);
+      if (size <= 0)
+        throw std::runtime_error("Unsupported model chat template");
+      std::vector<char> formatted(size + 1);
+      llama_chat_apply_template(format, &message, 1, true, formatted.data(),
+                                size);
+      prompt.assign(formatted.data(), size);
+      // Qwen 的模板默认开启思考；产品的本地纪要/翻译只接收最终回答。
+      if (!flag(p, "enable_thinking") && format &&
+          strstr(format, "enable_thinking") && strstr(format, "<think>"))
+        prompt += "<think>\n\n</think>\n";
+    }
   }
   const auto *vocab = llama_model_get_vocab(model);
   int size = -llama_tokenize(vocab, prompt.c_str(), prompt.size(), nullptr, 0,
@@ -570,6 +580,7 @@ static JSON generate(const JSON &p, const JSON &requestID) {
       throw std::runtime_error("Invalid stop token");
   std::string output;
   bool complete = false;
+  const bool emitPartials = p.value("emit_partials", true);
   for (int i = 0; i < maximum; ++i) {
     llama_token token = llama_sampler_sample(sampler.get(), context, -1);
     if (llama_vocab_is_eog(vocab, token)) {
@@ -596,7 +607,7 @@ static JSON generate(const JSON &p, const JSON &requestID) {
         break;
       }
     }
-    if (validUTF8(output))
+    if (emitPartials && validUTF8(output))
       emit({{"type", "llama.partial"},
             {"payload", {{"id", requestID}, {"text", output}}}});
     if (stopped) {

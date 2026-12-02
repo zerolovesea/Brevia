@@ -38,11 +38,11 @@ for source in info internal opusfile stream; do
 done
 xcrun clang -c -O2 -mmacosx-version-min=14.0 "${opus_includes[@]}" "$cache/extras/decoders/libopus/miniaudio_libopus.c" -o "$cache/opusfile-build/miniaudio_libopus.o"
 xcrun libtool -static -o "$cache/opusfile-build/libopusfile.a" "$cache/opusfile-build/"*.o
-sherpa=sherpa-onnx-v2.0.1-osx-arm64-shared-no-tts-lib
-download "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/$sherpa.tar.bz2" "$cache/sherpa.tar.bz2" ac5594ad237db56ec4a6c4b3fc48700441b33a07bb71c235f35530a52a93f2e3
+sherpa=sherpa-onnx-v2.0.3-osx-arm64-shared-no-tts-lib
+download "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/$sherpa.tar.bz2" "$cache/sherpa.tar.bz2" fb8854a17d2abd0704217da577a555a6b4b949f509f54f6e5386ded7c74b8818
 if [[ ! -d "$cache/$sherpa" ]]; then tar -xjf "$cache/sherpa.tar.bz2" -C "$cache"; fi
 mkdir -p "$cache/sherpa-headers/sherpa-onnx/c-api"
-download 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.1/sherpa-onnx/c-api/c-api.h' "$cache/sherpa-headers/sherpa-onnx/c-api/c-api.h" 5698f38ba09ad2bdf085c56a6cbbd7741acf15e25f4ce5c7097b9702cadf437f
+download 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.3/sherpa-onnx/c-api/c-api.h' "$cache/sherpa-headers/sherpa-onnx/c-api/c-api.h" 1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd
 llama_commit=b1b770d90d94cad9e9ea5b993bdbc383a522fb28 # v1.0.0
 download "https://codeload.github.com/ggml-org/llama.cpp/tar.gz/$llama_commit" "$cache/llama-native.tar.gz" ae8556670b17c25931cd39eb7c95617650eaf6091bbcff206750583ddde1acb4
 llama="$cache/llama.cpp-$llama_commit"
@@ -116,9 +116,8 @@ cp "$llama/common/base64.hpp" "$output/licenses/base64-LICENSE"
 cp "$cache/libogg-1.3.6/COPYING" "$output/licenses/libogg-LICENSE"
 cp "$cache/opus-1.6.1/COPYING" "$output/licenses/opus-LICENSE"
 cp "$cache/opusfile-0.12/COPYING" "$output/licenses/opusfile-LICENSE"
-download 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.1/LICENSE' "$cache/sherpa-LICENSE" cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
-download 'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE' "$cache/onnxruntime-LICENSE" 2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c
-cp "$cache/sherpa-LICENSE" "$cache/onnxruntime-LICENSE" "$output/licenses/"
+download 'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.3/LICENSE' "$cache/sherpa-LICENSE" cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+cp "$cache/sherpa-LICENSE" macos/inference/onnxruntime-LICENSE "$output/licenses/"
 node macos/inference/licenses.cjs "$cache" "$output/licenses"
 for library in "$output/"*.dylib; do
   [[ -L "$library" ]] || codesign --force --sign - "$library"

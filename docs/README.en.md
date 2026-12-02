@@ -45,6 +45,8 @@ The Mac installer is about **43 MiB** (45.5 MB), and the Windows installer is **
 
 Longer Chinese and English meetings can produce topic-based minutes with each item checked against the source; other cases retain seven sections. Use the cause diagram to check transcript quotes and replay the recording. Export the minutes and cause analysis separately. Filter the transcript by speaker or rename a speaker throughout one meeting.
 
+Choose the language for minutes separately in AI settings, including Arabic. Gemma 4 E4B is available as an optional download for local minutes.
+
 ![Meeting minutes beside a fishbone diagram with a source passage expanded](assets/showcase/desktop/en/summary.gif)
 
 ### AI notes

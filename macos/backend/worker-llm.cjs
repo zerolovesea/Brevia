@@ -7,6 +7,7 @@ const { createHash } = require('node:crypto');
 const {
   estimatedTokens,
   splitByBudget,
+  extractSummaryParts,
   coverFacts,
   verifyFactSources,
   emptySummaryLine,
@@ -142,9 +143,13 @@ function createLLMHandlers(worker) {
             stop_tokens: payload.stop_tokens,
             require_complete: payload.require_complete,
             enable_thinking: false,
+            emit_partials: false,
           },
           { signal },
         );
+      })
+      .finally(() => {
+        if (queues.get(channel) === task) queues.delete(channel);
       });
     queues.set(channel, task);
     // 排队中的调用也能立即取消；队列仍等待原任务，不能让后来的请求越过在飞推理。
@@ -613,36 +618,30 @@ function createLLMHandlers(worker) {
                 fingerprint,
               )?.facts;
               if (!summary) {
-                async function extract(part, previousLine) {
-                  await control.wait();
-                  const visible = new Set([...part.matchAll(/^(S[1-9]\d*) \[/gm)].map((m) => m[1]));
-                  try {
-                    return evidence.restrictSources(
-                      await response(
-                        {
-                          ...options,
-                          summaryPreference: '',
-                          max_tokens: Math.min(1536, options.max_tokens),
-                        },
-                        factPrompt(part, previousLine),
-                        control.signal,
+                const facts = await extractSummaryParts(
+                  chunk,
+                  async (part, preceding) => {
+                    const visible = new Set(
+                      [...part.matchAll(/^(S[1-9]\d*) \[/gm)].map((m) => m[1]),
+                    );
+                    return [
+                      evidence.restrictSources(
+                        await response(
+                          {
+                            ...options,
+                            summaryPreference: '',
+                            max_tokens: Math.min(1536, options.max_tokens),
+                          },
+                          factPrompt(part, preceding),
+                          control.signal,
+                        ),
+                        visible,
                       ),
-                      visible,
-                    );
-                  } catch (error) {
-                    if (control.signal.aborted || !summaryLimit(error)) throw error;
-                    // 信息密集的长会可能需要多轮拆分，直到达到最小分块预算。
-                    const smaller = splitByBudget(
-                      part,
-                      Math.max(128, Math.ceil(estimatedTokens(part) / 2)),
-                    );
-                    if (smaller.length < 2) throw error;
-                    const facts = [];
-                    for (const piece of smaller) facts.push(await extract(piece, ''));
-                    return facts.join('\n');
-                  }
-                }
-                summary = await extract(chunk, contextLine);
+                    ];
+                  },
+                  { limit: summaryLimit, wait: () => control.wait(), previousLine: contextLine },
+                );
+                summary = facts.join('\n');
                 await control.wait();
                 if (/\[\[(?:action|decision|cause|conclusion):S\d+/.test(summary))
                   worker.store.run?.(
@@ -719,7 +718,7 @@ function createLLMHandlers(worker) {
                             : kind === 'conclusion'
                               ? 1
                               : 2;
-                      if (kind === 'conclusion' && /\d/.test(line.split('[[')[0])) section = 6;
+                      if (kind === 'conclusion' && /\p{Nd}/u.test(line.split('[[')[0])) section = 6;
                       if (first) bodies[0].add(line);
                       first = false;
                     }

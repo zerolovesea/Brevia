@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { ModelManager } = require('./models.cjs');
+const { ModelManager, modelSupportsLanguage } = require('./models.cjs');
 const { attachRecording } = require('./worker-session.cjs');
 
 for (const platform of ['darwin', 'win32', 'linux']) {
@@ -35,6 +35,22 @@ for (const platform of ['darwin', 'win32', 'linux']) {
       assert.equal(matches.length, 1);
       assert.equal(matches[0].name, name);
     }
+    const optional = [
+      ['parakeet-tdt-110m-int8', 'win32', false],
+      ['parakeet-redux-int8', 'win32', true],
+      ['parakeet-ultra-int8', 'win32', true],
+      ['nemotron-unified-0.6b-mlx', 'darwin', false],
+    ];
+    for (const [id, owner, autoLanguage] of optional) {
+      assert.equal(models.isKnown(id), platform === owner);
+      if (platform !== owner) continue;
+      const model = models.get(id);
+      assert.deepEqual(model.stages, ['refined']);
+      assert.equal(modelSupportsLanguage(model, 'en'), true);
+      assert.equal(modelSupportsLanguage(model, 'zh'), false);
+      assert.equal(modelSupportsLanguage(model, 'auto'), autoLanguage);
+      assert.notEqual(models.defaultModel('en'), id);
+    }
     assert.ok(models.get('silero-vad').runtime.startsWith('sherpa-onnx'));
     const foreign = platform !== 'win32' ? 'funasr-nano-int8' : 'funasr-nano-mlx';
     assert.equal(models.isKnown(foreign), false);
@@ -64,3 +80,29 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     assert.equal(models.get(retired.refined_model_id).retired, undefined);
   });
 }
+
+test('model archive installation reserves space for both download and unpacked weights', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-model-space-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const models = new ModelManager(root, () => {}, { platform: 'win32' });
+  const id = 'parakeet-redux-int8';
+  t.mock.method(fs, 'statfsSync', () => ({ bavail: 750000, bsize: 1000 }));
+  const download = t.mock.method(models, 'downloadFile', async () => {
+    throw new Error('unexpected download');
+  });
+  await assert.rejects(models.install(id), /Insufficient disk space/);
+  assert.equal(download.mock.callCount(), 0);
+});
+
+test('standalone Gemma weights reserve one copy on disk before download', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-model-space-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const models = new ModelManager(root, () => {}, { platform: 'darwin' });
+  const id = 'gemma-4-e4b-q4_0';
+  t.mock.method(fs, 'statfsSync', () => ({ bavail: 6000000, bsize: 1000 }));
+  const download = t.mock.method(models, 'downloadFile', async () => {
+    throw new Error('stopped before transfer');
+  });
+  await assert.rejects(models.install(id), /stopped before transfer/);
+  assert.equal(download.mock.callCount(), 1);
+});

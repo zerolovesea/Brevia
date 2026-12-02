@@ -770,12 +770,12 @@ try {
     body.querySelector('[data-flow-select-choice="model"][data-value="' + next.id + '"]').click();
     const switched = body.querySelector('[data-download-model]').dataset.downloadModel === next.id;
     modelDownloads.set(next.id, { received: 50, total: 100 });
-    refreshModelConfigModels();
+    refreshModelConfigModels(next.id);
     const progressVisible = body.textContent.includes('50%') && body.querySelector('[data-download-model]').disabled;
     modelDownloads.delete(next.id);
     modelPaths.set(next.id, '/tmp/test-installed-model');
-    refreshModelConfigModels();
-    const ready = !body.querySelector('[data-download-model]') && !body.querySelector('[type="submit"]').disabled;
+    refreshModelConfigModels(next.id);
+    const ready = body.querySelector('[data-download-model]').hidden && !body.querySelector('[type="submit"]').disabled;
     modelPaths.clear(); savedPaths.forEach((value, key) => modelPaths.set(key, value));
     selectedBuiltinModel = savedSelection;
     closeModal();
@@ -787,6 +787,111 @@ try {
     Object.values(builtinOnboarding.result?.value || {}).length === 6 &&
       Object.values(builtinOnboarding.result?.value || {}).every(Boolean),
     `AI 引导应默认本地供应商，支持模型选择、下载进度及安装后保存：${JSON.stringify(builtinOnboarding.result?.value || builtinOnboarding.exceptionDetails)}`,
+  );
+  const aiDownloadProgress = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const savedPaths = new Map(modelPaths);
+      const savedAssist = aiAssistConfig;
+      const gemma = 'gemma-4-e4b-q4_0';
+      const unrelated = 'unrelated-asr';
+      try {
+        aiAssistConfig = { ...aiAssistConfig, provider: 'built-in', providers: { 'built-in': { model: gemma } } };
+        modelPaths.delete(gemma);
+        await openModal('ai-assist');
+        const form = settingsModal.querySelector('.ai-assist-config-form');
+        const select = form.querySelector('[name="model"]').closest('.flow-select');
+        const trigger = select.querySelector('[data-flow-select-toggle]');
+        const saveState = form.querySelector('.save-state');
+        trigger.focus();
+        trigger.click();
+        modelDownloads.set(gemma, { received: 0, total: 100 });
+        modelDownloads.set(unrelated, { received: 0, total: 100 });
+        for (let received = 20; received <= 40; received += 10) {
+          for (const model_id of [gemma, unrelated]) {
+            window.__breviaReceive({ type: 'model.progress', payload: { model_id, received, total: 100 } });
+          }
+        }
+        const keepsOpen = form.isConnected && trigger.isConnected &&
+          trigger === document.activeElement && trigger.getAttribute('aria-expanded') === 'true' &&
+          saveState === form.querySelector('.save-state') &&
+          form.querySelector('[data-config-model-progress]').textContent === '40%';
+        select.querySelector('[data-value="qwen3.5-4b-q4km"]').click();
+        const switched = settingsModal.querySelector('[name="model"]').value === 'qwen3.5-4b-q4km';
+        return keepsOpen && switched;
+      } finally {
+        modelDownloads.delete(gemma);
+        modelDownloads.delete(unrelated);
+        modelPaths.clear(); savedPaths.forEach((value, key) => modelPaths.set(key, value));
+        aiAssistConfig = savedAssist;
+        closeModal();
+      }
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    aiDownloadProgress.result?.value === true,
+    'AI 笔记弹窗在模型下载期间保留下拉、焦点和保存状态，并可切换模型',
+  );
+  const removedModel = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const modelId = 'gemma-4-e4b-q4_0';
+      const previousPath = modelPaths.get(modelId);
+      const previousCatalog = modelCatalog;
+      const previousList = window.brevia.models.list;
+      let resolveList;
+      window.brevia.models.list = () => new Promise((resolve) => { resolveList = resolve; });
+      const status = (value) => window.__breviaReceive({ type: 'model.status', payload: { model_id: modelId, status: value } });
+      try {
+        status('ready');
+        status('not_installed');
+        resolveList([{ id: modelId, status: 'ready', path: '/tmp/deleted-model' }]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return !modelPaths.has(modelId);
+      } finally {
+        window.brevia.models.list = previousList;
+        modelCatalog = previousCatalog;
+        if (previousPath) modelPaths.set(modelId, previousPath);
+        else modelPaths.delete(modelId);
+      }
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(removedModel.result?.value === true, '旧模型清单响应不能恢复已删除的模型');
+  const speakerSampleClose = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const previousProfiles = speakerProfiles;
+      const previousProfileId = expandedSpeakerProfileId;
+      const previousAudioUrl = window.brevia.audioUrl;
+      let resolveAudioUrl;
+      window.brevia.audioUrl = () => new Promise((resolve) => { resolveAudioUrl = resolve; });
+      try {
+        await openModal('speaker-profiles');
+        const id = 'temporary-sample-fixture';
+        speakerProfiles = [{ id, name: 'Sample fixture', sample_count: 1 }];
+        expandedSpeakerProfileId = id;
+        speakerSamples.set(id, [{ id, duration_ms: 1000, audio_path: '/tmp/sample-fixture.wav' }]);
+        renderSpeakerProfileModal();
+        settingsModal.querySelector('[data-play-speaker-sample]').click();
+        const pending = Boolean(speakerSamplePlayback);
+        closeModal();
+        resolveAudioUrl('data:audio/wav;base64,');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return pending && !speakerSamplePlayback && !speakerSampleAudio.hasAttribute('src');
+      } finally {
+        speakerSamples.delete('temporary-sample-fixture');
+        speakerProfiles = previousProfiles;
+        expandedSpeakerProfileId = previousProfileId;
+        window.brevia.audioUrl = previousAudioUrl;
+      }
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    speakerSampleClose.result?.value === true,
+    '离开声纹设置后，迟到的样本 URL 不得重新启动播放',
   );
   const cancelledProvider = await client.send('Runtime.evaluate', {
     expression: `(() => {
@@ -3591,10 +3696,34 @@ try {
       const errors=[];
       if(onboardingPage) await dismissOnboardingPage();
       await openOnboardingSetup();
-      for(const card of onboardingPage.querySelectorAll('.onboarding-model-card')) {
+      const cards = [...onboardingPage.querySelectorAll('.onboarding-model-card')];
+      const choices = cards.map(card => card.querySelector('input'));
+      const expected = refinedModels().filter(model => !model.bundled).map(model => model.id);
+      if (choices.map(input => input.value).join() !== expected.join()) errors.push('onboarding platform model list');
+      if (choices.filter(input => input.checked).map(input => input.value).join() !== onboardingRecommendedModelId()) errors.push('onboarding recommended model');
+      for(const card of cards) {
         if(card.querySelector('.asr-meters,.asr-meter,.rating-scale,.is-installed')) errors.push('legacy onboarding model details');
         const id=card.querySelector('input').value;
-        if(card.querySelector('.asr-tagline').textContent!==asrText('model')[id].onboarding) errors.push('model short description');
+        const words=asrText('model')[id];
+        if(card.querySelector('.asr-tagline').textContent!==(words?.onboarding || words?.tagline) || !words?.tagline) errors.push('model short description');
+      }
+      const last=choices.at(-1);
+      const next=onboardingPage.querySelector('[data-download-onboarding-models]');
+      const footer=next.getBoundingClientRect().bottom;
+      const previousPath=modelPaths.get(last.value);
+      const wasChecked=last.checked;
+      try {
+        modelPaths.delete(last.value);
+        last.focus();
+        last.click();
+        const estimate=onboardingPage.querySelector('[data-onboarding-estimate]');
+        const bytes=choices.filter(input=>input.checked&&!modelPaths.has(input.value)).reduce((total,input)=>total+modelSize(input.value),0);
+        if (!last.checked || estimate.textContent!==formatBytes(bytes) || !onboardingModelIds.includes(last.value)) errors.push('optional model download estimate');
+        if (Math.abs(next.getBoundingClientRect().bottom-footer)>1 || footer>innerHeight+1) errors.push('onboarding actions moved during model selection');
+      } finally {
+        if (previousPath) modelPaths.set(last.value,previousPath);
+        last.checked=wasChecked;
+        updateOnboardingSetup();
       }
       await dismissOnboardingPage();
       openOnboardingPermissions({microphone:'granted',screen:'granted',systemAudioSupported:true});

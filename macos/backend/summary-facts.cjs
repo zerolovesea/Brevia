@@ -58,14 +58,75 @@ function splitByBudget(text, budget, preserveSources = false) {
   return chunks;
 }
 
+function splitSummaryRetry(part) {
+  // 128 是初次分块的预算下限，短发言密集时仍可按完整发言缩小请求。
+  const lines = part.split('\n');
+  if (lines.length > 1) {
+    const middle = Math.ceil(lines.length / 2);
+    return [lines.slice(0, middle).join('\n'), lines.slice(middle).join('\n')];
+  }
+
+  // 一段仍有几句时按句子切开，保持原段号、时间和说话人。
+  const prefix = /^S\d+ \[[\d:]+\] (?:[^:\n]{1,80}: )?/.exec(part)?.[0] || '';
+  const body = part.slice(prefix.length);
+  const lastContent = body.search(/[\p{L}\p{N}][^\p{L}\p{N}]*$/u);
+  const breaks = [...body.matchAll(/[。！？!?；;]|\.(?=\s)/gu)]
+    .map((match) => match.index + 1)
+    .filter((index) => index <= lastContent);
+  if (breaks.length) {
+    const middle = breaks.reduce((best, index) =>
+      Math.abs(index - body.length / 2) < Math.abs(best - body.length / 2) ? index : best,
+    );
+    return [prefix + body.slice(0, middle), prefix + body.slice(middle).trimStart()];
+  }
+  const size = estimatedTokens(part);
+  return size > 128 ? splitByBudget(part, Math.max(128, Math.ceil(size / 2))) : [];
+}
+
+// 提取请求失败时只重做对应的来源范围。成功兄弟分块继续用于同一轮成稿。
+function extractSummaryParts(part, read, { limit, wait, previousLine = '', retryMalformed }) {
+  async function extract(source, preceding, depth) {
+    await wait();
+    try {
+      return await read(source, preceding, depth === 0);
+    } catch (error) {
+      await wait();
+      // 持续超限可能来自固定的请求参数，限制每个原始分块的重试深度。
+      if (
+        depth >= 7 ||
+        (!limit(error) && !(retryMalformed && depth < 2 && error instanceof SyntaxError))
+      )
+        throw error;
+      const smaller = splitSummaryRetry(source);
+      if (smaller.length < 2) throw error;
+      const results = [];
+      for (const piece of smaller) {
+        results.push(...(await extract(piece, preceding, depth + 1)));
+        const lastLine = piece.split('\n').at(-1);
+        preceding = estimatedTokens(lastLine) <= 120 ? lastLine : '';
+      }
+      return results;
+    }
+  }
+  return extract(part, previousLine, 0);
+}
+
+function normalizeDigits(text) {
+  return text
+    .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.codePointAt(0) & 15))
+    .replace(/٫/g, '.')
+    .replace(/٬/g, ',')
+    .replace(/٪/g, '%');
+}
+
 function unsupportedFact(fact, quotes) {
-  const numbers = fact.match(/\d+[.,]\d+|\d{3,}/g) || [];
+  const numbers = normalizeDigits(fact).match(/\d+[.,]\d+|\d{3,}/g) || [];
   const invented = numbers.some(
-    (n) => !quotes.some((q) => (q.match(/\d+(?:[.,]\d+)?/g) || []).includes(n)),
+    (n) => !quotes.some((q) => (normalizeDigits(q).match(/\d+(?:[.,]\d+)?/g) || []).includes(n)),
   );
   const asked =
-    quotes.every((q) => /[?？]\s*$/.test(q) && !/[。.!！]/.test(q)) &&
-    !/[?？]|待确认|是否|尚未|不确定|unconfirmed/i.test(fact);
+    quotes.every((q) => /[?？؟]\s*$/.test(q) && !/[。.!！]/.test(q)) &&
+    !/[?？؟]|待确认|是否|尚未|不确定|unconfirmed|غير مؤكد|لم يُحسم/i.test(fact);
   return invented || asked;
 }
 
@@ -78,7 +139,7 @@ function verifyFactSources(markdown, segments) {
       .replace(/[^\p{L}\p{N}%+.-]+/gu, '')
       .replace(/[.]+$/, '');
   const causal =
-    /因为|由于|导致|致使|造成|归因|原因|缘于|所以|从而|不足|缺少|缺乏|过高|过低|太短|只有|why|because|due to|result|caus|lack|insufficient|reason|therefore|deshalb|wegen|carence|raison|manque|motivo|debido|falta|ため|ので|要因|不足|때문|원인|부족|причин|из-за/iu;
+    /因为|由于|导致|致使|造成|归因|原因|缘于|所以|从而|不足|缺少|缺乏|过高|过低|太短|只有|why|because|due to|result|caus|lack|insufficient|reason|therefore|deshalb|wegen|carence|raison|manque|motivo|debido|falta|ため|ので|要因|不足|때문|원인|부족|причин|из-за|بسبب|لأن|أدى إلى|نتيجة/iu;
   return markdown
     .split('\n')
     .map((line) => {
@@ -120,7 +181,7 @@ function verifyFactSources(markdown, segments) {
           if (exact.length && !causal.test(fact)) ids = exact;
           if (
             kind === 'cause' &&
-            /\d/.test(fact) &&
+            /\d/.test(normalizeDigits(fact)) &&
             !causal.test(fact) &&
             ids.length &&
             ids.every((id) => !causal.test(quote(id)))
@@ -151,7 +212,8 @@ function coverFacts(markdown, summaries, headings, segments) {
       .toLocaleLowerCase()
       .normalize('NFKC')
       .replace(/[^\p{L}\p{N}%]+/gu, '');
-  const numbersIn = (text) => text.normalize('NFKC').match(/[-+]?\d+(?:[.,]\d+)*(?:%|‰)?/g) || [];
+  const numbersIn = (text) =>
+    normalizeDigits(text.normalize('NFKC')).match(/[-+]?\d+(?:[.,]\d+)*(?:%|‰)?/g) || [];
   const seen = new Set();
   for (const line of summaries.join('\n').split('\n')) {
     const mark = /\[\[(action|decision|conclusion):((?:S[1-9]\d*)(?:\s*,\s*S[1-9]\d*)*)\]\]/.exec(
@@ -215,6 +277,7 @@ function coverFacts(markdown, summaries, headings, segments) {
 module.exports = {
   estimatedTokens,
   splitByBudget,
+  extractSummaryParts,
   coverFacts,
   verifyFactSources,
   unsupportedFact,

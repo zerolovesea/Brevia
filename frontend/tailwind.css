@@ -2256,15 +2256,6 @@
     flex: 1;
     flex-direction: column;
   }
-  .summary-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .summary-head .eyebrow {
-    margin-bottom: 0;
-  }
 
   .detail-layout > .detail-mode-toggle {
     position: absolute;
@@ -2487,12 +2478,6 @@
   .modal-list small {
     @apply block mt-1 text-[11px] text-[#767676];
   }
-  .model-download-progress {
-    @apply ml-2 inline-flex items-center gap-1 text-[11px] text-[#767676];
-  }
-  .model-download-progress i {
-    @apply block h-1 w-20 origin-left bg-black;
-  }
   .modal-action {
     @apply inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-black bg-black px-5 py-2.5 text-[14px] font-semibold text-white hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40;
   }
@@ -2517,12 +2502,6 @@
   }
   .modal-form-actions .secondary {
     @apply mt-0;
-  }
-  .model-picker {
-    @apply mt-3 grid gap-3;
-  }
-  .model-picker.is-empty {
-    @apply justify-items-start;
   }
   .summary-model-hint {
     @apply mt-3 text-[11px] leading-5 text-[#767676];
@@ -2569,9 +2548,6 @@
     @apply grid w-full min-w-0 content-center gap-8 px-12 py-16;
     max-width: 960px;
     margin: 0 auto;
-  }
-  .onboarding-setup-content {
-    max-width: 960px;
   }
   .onboarding-page-content > div.onboarding-page-copy {
     @apply grid gap-7;
@@ -3037,9 +3013,6 @@
   }
   .model-library-item > span:first-child {
     @apply grid min-w-0 flex-1 gap-2;
-  }
-  .model-library-name {
-    @apply flex flex-wrap items-center gap-x-2 gap-y-1.5;
   }
   .model-library-item > span > p {
     @apply m-0 max-w-[42rem] text-[12px] leading-5 text-[#666666];
@@ -4304,8 +4277,7 @@ html[data-theme="dark"] .processing-bar,
 html[data-theme="dark"] .input-meter {
   background-color: #333333;
 }
-html[data-theme="dark"] .processing-bar i,
-html[data-theme="dark"] .model-download-progress i {
+html[data-theme="dark"] .processing-bar i {
   background-color: #fff;
 }
 html[data-theme="dark"] .player input[type="range"] {

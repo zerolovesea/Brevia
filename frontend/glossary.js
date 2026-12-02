@@ -222,11 +222,13 @@ const glossaryUI = (() => {
       );
       const previous = new Set(pending().map(key));
       state = result;
+      const pendingKeys = new Set(pending().map(key));
+      for (const k of seen) if (!pendingKeys.has(k)) seen.delete(k);
       if (state.settings?.enabled === false) closePrompt();
       paint();
-      updateIndicators(hydrated ? pending().filter((m) => !previous.has(key(m))).length : 0);
+      updateIndicators(hydrated ? [...pendingKeys].filter((k) => !previous.has(k)).length : 0);
       hydrated = true;
-      if (active && !pending().some((m) => key(m) === key(active))) closePrompt(false);
+      if (active && !pendingKeys.has(key(active))) closePrompt(false);
       if (
         libraryChanged &&
         activeModal === 'glossary' &&

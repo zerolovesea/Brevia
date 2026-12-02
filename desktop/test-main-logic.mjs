@@ -658,10 +658,11 @@ const schemaBlock = (decl) => {
   const start = mainSource.indexOf(decl);
   return mainSource.slice(start, mainSource.indexOf('\n});', start) + 5);
 };
-const asyncFn = (name) => {
-  const start = mainSource.indexOf(`async function ${name}(`);
+const sourceFn = (name, prefix = '') => {
+  const start = mainSource.indexOf(`${prefix}function ${name}(`);
   return mainSource.slice(start, mainSource.indexOf('\n}\n', start) + 2);
 };
+const asyncFn = (name) => sourceFn(name, 'async ');
 
 {
   let downloads = 0,
@@ -979,19 +980,29 @@ const configContext = {
   writeAtomicFile,
   summaryConfigPath: () => configFile,
   aiAssistConfigPath: () => aiConfigFile,
+  desktop: { state: { locale: 'ja' } },
+  app: { getLocale: () => 'fr-FR' },
 };
 runInNewContext(
   [
     sourceStatement('const summaryProviderIds = '),
     schemaBlock('const summaryProviderEntry = '),
+    sourceStatement('const summaryLanguage = '),
+    sourceFn('mobileSummaryLanguage'),
     schemaBlock('const summaryConfig = '),
     asyncFn('readSummaryConfig'),
     asyncFn('writeSummaryConfig'),
     'this.readSummaryConfig = readSummaryConfig;',
     'this.writeSummaryConfig = writeSummaryConfig;',
+    'this.mobileSummaryLanguage = mobileSummaryLanguage;',
   ].join('\n'),
   configContext,
 );
+assert.equal(configContext.mobileSummaryLanguage({ language: 'ar' }), 'ar');
+assert.equal(configContext.mobileSummaryLanguage({}, undefined), 'ja');
+configContext.desktop.state.locale = undefined;
+assert.equal(configContext.mobileSummaryLanguage({}, undefined), 'fr');
+assert.equal(configContext.mobileSummaryLanguage({}, 'xx'), 'en');
 const readConfig = configContext.readSummaryConfig;
 const writeConfig = (value) =>
   writeFile(configFile, typeof value === 'string' ? value : JSON.stringify(value));
@@ -1015,6 +1026,8 @@ assert.deepEqual(
   { ...storedConfig, enabled: true },
   'existing summary configs default to enabled',
 );
+await configContext.writeSummaryConfig({ ...storedConfig, language: 'ar' });
+assert.deepEqual(await readConfig(), { ...storedConfig, enabled: true, language: 'ar' });
 await writeConfig({ ...storedConfig, enabled: false });
 assert.deepEqual(
   await readConfig(),

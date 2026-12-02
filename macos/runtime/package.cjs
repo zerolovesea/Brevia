@@ -9,8 +9,8 @@ const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/native');
 const version = require('../../package.json').version;
 const identity = process.env.BREVIA_SIGN_IDENTITY || '-';
-const nodeVersion = '22.23.1';
-const nodeSha = 'fb526811860f81dcac7dd8b2b55eca4accfc5d61c3b7c2508f2639faee8a738d';
+const nodeVersion = '22.23.5';
+const nodeSha = 'd0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f';
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', ...options });
   if (result.error) throw result.error;

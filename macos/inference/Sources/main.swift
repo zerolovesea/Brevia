@@ -43,6 +43,7 @@ while let line = readLine() {
       let families = [
         "qwen3": "qwen3_asr", "nemo-transducer": "parakeet",
         "funasr-nano": "fun_asr_nano", "fireredasr2": "fireredasr2", "whisper": "whisper",
+        "nemotron-asr": "nemotron_asr",
       ]
       guard let family = families[payload["kind"] as? String ?? ""] else {
         throw InputError("Unsupported MLX model family")
@@ -58,6 +59,7 @@ while let line = readLine() {
         let encoded = payload["pcm"] as? String, let data = Data(base64Encoded: encoded),
         !data.isEmpty, data.count % 2 == 0, data.count <= 16000 * 2 * 60 * 10
       else { throw InputError("Expected bounded mono 16 kHz PCM16") }
+      defer { Memory.clearCache() }
       let samples: [Float] = data.withUnsafeBytes { bytes in
         stride(from: 0, to: data.count, by: 2).map {
           Float(Int16(littleEndian: bytes.loadUnaligned(fromByteOffset: $0, as: Int16.self)))
@@ -71,6 +73,12 @@ while let line = readLine() {
         maxTokens: 512, language: language == "auto" ? nil : language, chunkDuration: 20,
         initialPrompt: options["kind"] as? String == "whisper" ? words.joined(separator: ", ") : nil
       )
+      if let nemotron = model as? NemotronASRModel {
+        // 使用整段声学上下文，避免逐块流式解码的重复计算。
+        let output = nemotron.generate(audio: audio, generationParameters: params)
+        result = ["text": output.text.trimmingCharacters(in: .whitespacesAndNewlines), "words": []]
+        break
+      }
       let stream: AsyncThrowingStream<STTGeneration, Error>
       if let fun = model as? FunASRNanoModel {
         stream = fun.generateStream(audio: audio, generationParameters: params, hotwords: words)
@@ -108,7 +116,6 @@ while let line = readLine() {
         case .info: break
         }
       }
-      Memory.clearCache()
       result = [
         "text": transcript.trimmingCharacters(in: .whitespacesAndNewlines), "words": alignment,
       ]

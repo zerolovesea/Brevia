@@ -26,7 +26,12 @@ test('desktop package, release notes and current bilingual changelog agree', () 
       version,
     );
   const notes = fs.readFileSync(path.join(root, 'docs/releases', 'v' + version + '.md'), 'utf8');
-  for (const locale of ['zh', 'en']) assert.ok(notes.includes(current[locale].summary));
+  for (const locale of ['zh', 'en']) {
+    const { summary, ...sections } = current[locale];
+    assert.ok(notes.includes(summary));
+    for (const { text } of Object.values(sections).flat()) assert.ok(notes.includes(text), text);
+  }
+  assert.ok(notes.includes(`/compare/v${previous.version}...v${version}`));
   if (process.env.GITHUB_REF_TYPE === 'tag')
     assert.equal(process.env.GITHUB_REF_NAME, 'v' + version);
 });
@@ -111,9 +116,12 @@ test('release links migrate Electron filenames and keep formatting through later
         assert.ok(content.includes(`Brevia-${version}-x64-setup.exe`), file);
         assert.ok(!content.includes(`Brevia-${version}-arm64.dmg`), file);
         assert.ok(!content.includes('native-release-pending'), file);
-        if (file.endsWith('.md'))
+        if (file.endsWith('.md')) {
+          for (const suffix of ['x64-cuda-setup.exe', 'amd64-cpu.deb', 'amd64-cuda.deb']) {
+            assert.ok(content.includes(`Brevia-${version}-${suffix}`), file);
+          }
           assert.ok(await prettier.check(content, { ...formatOptions, filepath: file }), file);
-        else {
+        } else {
           assert.ok(content.includes('data-size="macos">0.1 MB'), file);
           assert.ok(content.includes('data-size="windows">0.2 MB'), file);
           for (const [variant, suffix] of [

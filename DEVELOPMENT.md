@@ -30,7 +30,7 @@ macOS WebKit 实现面向 Apple Silicon、macOS 14 及以上。安装文件是�
 
 Node.js 随应用提供，两端共用同一业务层与 C++ 推理引擎。旧 Electron 壳、Python 后端及对应开发入口已删除，应用不依赖用户安装解释器。
 
-长会议纪要按上下文容量和语言估算分段，预留指令与成稿空间。内置模型按输入长度选择 16K 或 32K 窗口，受模型目录上限约束；未指定窗口时 DeepSeek V4 Pro／Flash 使用 64K 输入输出总预算，其他在线模型使用 8K。遇到实际上下文或输出截断限制时按来源边界拆分。本地串行，在线最多三个请求同时处理。中英文同语言的内置与 DeepSeek V4 长会按业务议题成稿：每条总结可引用多段发言，程序用照录短语核对来源，再让模型只看相应原文，校订解释和措辞。每块提取后立即预览，随后校对并缓存，重试时复用原文、校对上下文和配置均匹配的块。校对请求按预算分批，同批原话仅发送一次，每条只能引用本项对应的发言或直接支持它的相邻发言。正文与原因图按原会议顺序展示；在线综合摘要同时考虑先前提议和后续决定。初稿仅在内存中预览，核证完成后才写回会议，取消或失败恢复已保存的纪要。原因使用具体业务问题作标题，保留完整解释。分块结果按模型、原文和提示词缓存，多块会议再综合整场摘要；引用展示直接读取原转写。跨语言、自定义提示及其他服务保留现有七章生成路径。
+长会议纪要按上下文容量和语言估算分段，预留指令与成稿空间。内置模型按输入长度选择 16K 或 32K 窗口，受模型目录上限约束；未指定窗口时 DeepSeek V4 Pro／Flash 使用 64K 输入输出总预算，其他在线模型使用 8K。遇到实际上下文或输出截断限制时，只对受影响的请求按发言边界继续拆分，单段长发言优先按完整句子拆分并保留原段号。单条校对遇到截断时请求精简答复，继续按同一组原话核对。本地串行，在线最多三个请求同时处理。中英文同语言的内置与 DeepSeek V4 长会按业务议题成稿：每条总结可引用多段发言，程序用照录短语核对来源，再让模型只看相应原文，校订解释和措辞。每块提取后立即预览，随后校对并缓存，重试时复用原文、校对上下文和配置均匹配的块。校对请求按预算分批，同批原话仅发送一次，每条只能引用本项对应的发言或直接支持它的相邻发言。正文与原因图按原会议顺序展示；在线综合摘要同时考虑先前提议和后续决定。初稿仅在内存中预览，核证完成后才写回会议，取消或失败恢复已保存的纪要。原因使用具体业务问题作标题，保留完整解释。分块结果按模型、原文和提示词缓存，多块会议再综合整场摘要；引用展示直接读取原转写。跨语言、自定义提示及其他服务保留现有七章生成路径。
 
 术语识别复用纪要的供应商配置和授权，以独立后台任务识别疑似转写错误与含义歧义，候选保留建议、依据和来源语境指纹。首次推测由用户确认；确认别名按工作区复用。在线正文和术语请求共用三路并发队列，等待中的正文优先；内置模型先完成纪要再扫描。确认后异步复核受影响的已核证条目，使用原转写来源并检查纪要、逐字稿及词条快照，避免覆盖并发编辑。候选列表新增字段由 SQLite 迁移补齐，旧词条及人工忽略记录保留。候选先排除句子片段和数字串，缩写的空格与大小写变体按会议去重，历史待处理项同样过滤。扫描按原文、供应商／模型、工作区及词库快照复用成功结果；取消或原文变化不缓存未完成片段。入口与待处理页显示数量、扫描状态和新增反馈；确认后保留重新生成提示，生成时记录术语版本，期间新增确认不会被旧成稿误清除。浮窗支持当前原句回听及统一的工作区选择。候选响应缺少原词等必要结构时视为失败，并从 JSON 模式回退普通 JSON 重试；输出截断时按原文边界拆分重试，避免将服务异常当成“没有术语”。
 
@@ -38,11 +38,15 @@ Node.js 随应用提供，两端共用同一业务层与 C++ 推理引擎。旧 
 
 在 `backend/models.json` 注册稳定 ID、平台、权重来源、校验摘要、`runtime` 与 `backend`。语音识别模型按平台隔离：macOS 仅提供 MLX，Windows 提供 ONNX；VAD、说话人分段和声纹仍使用共用的原生 ONNX 引擎。macOS 优先采用带 `macos-webkit` 平台的条目，Windows 使用 `windows` 条目。`models.list` 中全部引擎的 `runtime_tier` 都是 `core`；这个兼容字段不再决定下载运行包。
 
+本地纪要支持按需下载 Gemma 4 E4B 的官方文本 QAT Q4_0 GGUF（约 5.15 GB，Apache 2.0）。权重主源和国内镜像都固定 revision 并校验同一 SHA-256。纪要设置可独立选择生成语言，默认跟随界面。阿拉伯语使用七章提示词与从右向左的正文，引用仍指向原转写。
+
 `capabilities` 按能力名称声明 `input` 和 `output`，支持文本生成、转写、翻译、VAD、音源分离、说话人分段和声纹嵌入。原生业务端定义见 `macos/backend/models.cjs`；例如音源分离声明 `"separation": {"input":"audio","output":"audio_tracks"}`。接入新引擎需要实现对应 JSONL 执行命令、取消与资源释放，并加入完整应用构建。权重下载和执行引擎分开管理，既有模型 ID 不因实现语言变化而重命名。当前音源分离仍是扩展契约，尚未提供分离模型。
+
+Windows 模型库提供 Parakeet TDT 110M（英语）、Parakeet Redux 与 Parakeet Ultra（25 种欧洲语言）。macOS 提供 Nemotron Unified ASR 0.6B 的 4-bit 版本，在指定语言下按整段识别。以上均为按需下载的整段识别模型，现有语言默认模型继续适用。Redux 和 Ultra 来自 [Moondream](https://huggingface.co/moondream/parakeet-redux)，权重使用 CC BY 4.0。Nemotron 来自 [NVIDIA](https://huggingface.co/nvidia/nemotron-labs-unified-asr-0.6b)，下载包含 OpenMDW 1.1 许可。
 
 ### 本地开发与打包
 
-构建需要 Apple Silicon Mac、Xcode 26.4.1 或以上（Swift 6.3）、Metal Toolchain、rustup、CMake 和 Node.js 22.23.1 或以上。固定的 MLX Swift 0.33.0 依赖要求 Swift 6.3；桌面 CI 统一使用 Xcode 26.4.1。首次构建会下载固定版本的原生源码和依赖；构建缓存位于 `dist/native` 和 `macos/inference/.build`。不需要安装 Python。
+构建需要 Apple Silicon Mac、Xcode 26.4.1 或以上（Swift 6.3）、Metal Toolchain、rustup、CMake 和 Node.js 22.23.5 或以上。固定的 MLX Swift 0.33.0 依赖要求 Swift 6.3；桌面 CI 统一使用 Xcode 26.4.1。首次构建会下载固定版本的原生源码和依赖；构建缓存位于 `dist/native` 和 `macos/inference/.build`。不需要安装 Python。
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain
@@ -73,7 +77,7 @@ macOS 14.4+ 的系统声音使用公开 Core Audio Tap API，仅申请音频录�
 
 Windows 10/11 x64，CPU 需支持 AVX2。Rust/Tauri 使用 WebView2；界面、Node 业务层、SQLite 数据和 Agent/MCP 与 macOS 共用。C++ 使用 WASAPI 采集麦克风与系统回环音频，Media Foundation 解码系统支持的音视频，miniaudio/Opus 补充 WAV、FLAC、MP3、Ogg 等格式。不打包 Python、Electron、FFmpeg。Windows N 缺少媒体组件时，仍能处理原生解码器支持的格式。
 
-构建需要 Node.js 22.23.1、Rust MSVC 工具链、Visual Studio C++ Build Tools、Windows SDK、CMake 和 Tauri CLI 2.12.2。
+构建需要 Node.js 22.23.5、Rust MSVC 工具链、Visual Studio C++ Build Tools、Windows SDK、CMake 和 Tauri CLI 2.12.2。
 
 NSIS 3.11 与 Tauri NSIS 插件 0.5.3 在打包前按固定 SHA256 下载并校验，临时网络失败最多尝试三次。Windows 打包和升级测试下载 GitHub Release 资产时，第二次尝试通过官方资产 API 获取相同文件，所有入口使用同一 SHA256。归档保存在 `dist/native-win/sources`，复用原生 CI 与 Release 的源码缓存；每次打包从已校验归档准备工具，不依赖 Tauri 的单次在线下载。
 
@@ -94,7 +98,7 @@ npm run test:windows:native
 
 ## Linux 桌面开发与打包
 
-Linux 桌面版面向支持 AVX2 的 Ubuntu 24.04 x86-64 机器，使用 Tauri、WebKitGTK 4.1 和 PulseAudio（或 PipeWire 的 PulseAudio 兼容服务）。安装 Node.js 22.23.1、Rust stable、C/C++ 工具链及 [Linux CI 中列出的系统依赖](.github/workflows/native-linux-mlx.yml)，执行：
+Linux 桌面版面向支持 AVX2 的 Ubuntu 24.04 x86-64 机器，使用 Tauri、WebKitGTK 4.1 和 PulseAudio（或 PipeWire 的 PulseAudio 兼容服务）。安装 Node.js 22.23.5、Rust stable、C/C++ 工具链及 [Linux CI 中列出的系统依赖](.github/workflows/native-linux-mlx.yml)，执行：
 
 ```bash
 npm ci
@@ -106,7 +110,7 @@ npm run dist:linux -- cuda
 
 ### 独立推理引擎构建
 
-Windows x64 可用 `node windows/build.cjs --cuda` 构建 sherpa-onnx CUDA 引擎，输出到 `dist/native-win/cuda/engines`。运行 CUDA 推理需安装兼容的 NVIDIA 驱动、CUDA 12.x、cuDNN 9.x 和 x64 Visual C++ 运行库，并让进程可找到其 DLL。转写、声纹和说话人分段请求 CUDA，语音活动检测仍用 CPU。CUDA 初始化失败时 sherpa-onnx 可能回退 CPU，验收时需核对设备日志。Windows 安装包默认使用 CPU；在 PowerShell 设置 `$env:BREVIA_BUILD_BACKEND="cuda"` 后执行 `npm run dist:win` 可生成 CUDA 安装包。
+macOS、Linux 与 Windows CPU 构建使用 sherpa-onnx 2.0.3。上游尚未提供 2.0.3 的 Windows CUDA 工件，Windows CUDA 构建使用 2.0.1 及其对应头文件。Windows x64 可用 `node windows/build.cjs --cuda` 构建 sherpa-onnx CUDA 引擎，输出到 `dist/native-win/cuda/engines`。运行 CUDA 推理需安装兼容的 NVIDIA 驱动、CUDA 12.x、cuDNN 9.x 和 x64 Visual C++ 运行库，并让进程可找到其 DLL。转写、声纹和说话人分段请求 CUDA，语音活动检测仍用 CPU。CUDA 初始化失败时 sherpa-onnx 可能回退 CPU，验收时需核对设备日志。Windows 安装包默认使用 CPU；在 PowerShell 设置 `$env:BREVIA_BUILD_BACKEND="cuda"` 后执行 `npm run dist:win` 可生成 CUDA 安装包。
 
 Ubuntu 24.04 x86-64 安装 CMake、C++ 编译器、Rust、`libarchive-tools`、`patchelf` 和 `libopenblas0-pthread` 后，可分别执行 `node scripts/build-linux-mlx.cjs cpu` 和 `node scripts/build-linux-mlx.cjs cuda`。两者从同一套 C++ 转写源码编译，复用现有 MLX Safetensors 模型，输出到 `dist/native-linux-mlx/cpu` 和 `dist/native-linux-mlx/cuda`。CUDA 版需要 CUDA 12.9 对应的 NVIDIA 驱动和用户态库（cuBLAS、cuFFT、cuSOLVER、NVRTC、cuDNN 9、NCCL），由运行机器提供。MLX 的部分 CUDA 内核在首次转写时由 NVRTC 编译，需要 CUDA 12.9 Toolkit 的运行时头文件及 CCCL 头文件（包括 `cuda/std/tuple`）。多版本共存时，将 `CUDA_HOME` 指向匹配的 Toolkit 根目录。
 

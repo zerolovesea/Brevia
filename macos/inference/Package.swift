@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
   name: "BreviaInference", platforms: [.macOS(.v14)],
   dependencies: [
-    .package(url: "https://github.com/Neywa-Labs/mlx-audio-swift.git", exact: "0.1.8")
+    .package(url: "https://github.com/Neywa-Labs/mlx-audio-swift.git", exact: "0.2.1")
   ],
   targets: [
     .executableTarget(

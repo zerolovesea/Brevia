@@ -407,21 +407,6 @@ textarea,
 [contenteditable] {
   caret-color: var(--color-text);
 }
-
-.settings-preferences > .flow-select {
-  position: absolute;
-  right: 0;
-  top: 20px;
-  width: 160px;
-}
-.settings-preferences .flow-select-options {
-  z-index: 40;
-}
-
-#settings-view .settings-preferences > .flow-select {
-  top: 50%;
-  transform: translateY(-50%);
-}
 .settings-folder-paths {
   margin-bottom: 24px;
 }
@@ -618,10 +603,6 @@ html[data-theme="dark"] {
   .meeting-row .meeting-main {
     grid-column: 1 / 9;
   }
-
-  .settings-preferences > .flow-select {
-    width: 110px;
-  }
 }
 
 .new-meeting-label,
@@ -760,10 +741,6 @@ html[data-theme="dark"] {
   padding-top: 24px;
   border-top: 1px solid var(--color-line);
 }
-.summary-model-modal .model-picker .flow-select-toggle {
-  min-height: 48px;
-  font-size: 16px;
-}
 .task-paused-status {
   display: flex;
   align-items: center;
@@ -815,11 +792,6 @@ html[data-theme="dark"] {
 
 .summary-model-modal .modal-head h2 {
   font-size: 24px;
-}
-.model-picker > label {
-  display: grid;
-  gap: 8px;
-  font-size: 16px;
 }
 .model-library-ratings :is(small, b) {
   font-size: 13px;
@@ -1353,24 +1325,6 @@ html[data-theme="dark"] .summary-enabled-control input[type="checkbox"]:checked 
 html[data-theme="dark"] .summary-enabled-control input[type="checkbox"]:checked::after {
   background: var(--color-text-inverse);
 }
-.ai-service-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px 32px;
-  border: 0;
-  padding: 0;
-  margin: 0 0 28px;
-}
-.ai-service-choice legend {
-  font-size: 16px;
-  margin-bottom: 12px;
-}
-.ai-service-choice label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 16px;
-}
 .ai-assist-level {
   flex: 1;
   display: flex;
@@ -1437,7 +1391,7 @@ html[data-theme="dark"] .summary-enabled-control input[type="checkbox"]:checked:
   align-content: center;
   gap: 6px;
 }
-.model-library-content :is(.model-library-name, p, .model-download-progress) {
+.model-library-content p {
   grid-column: 1;
 }
 .model-library-content .model-library-headline {
@@ -1458,38 +1412,11 @@ html[data-theme="dark"] .summary-enabled-control input[type="checkbox"]:checked:
   font-size: 16px;
   line-height: 1.6;
 }
-.settings-page .model-picker > label {
-  display: grid;
-  grid-template-columns: 152px minmax(0, 1fr);
-  align-items: center;
-  gap: 24px;
-  font-size: 16px;
-}
-.settings-page .model-picker {
-  margin-top: 0;
-}
-.settings-page .model-picker .flow-select-toggle {
-  min-height: 48px;
-  font-size: 16px;
-}
 .settings-page .modal-title p {
   max-width: none;
 }
 .model-library-headline {
   font-size: 18px;
-}
-.model-download-progress {
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.model-download-progress .processing-bar {
-  flex: none;
-  width: 80px;
-  margin: 0;
-}
-.model-download-progress .processing-bar i {
-  width: 100%;
-  height: 100%;
 }
 html[data-theme] .processing-bar {
   background: var(--progress-track);
@@ -1725,20 +1652,6 @@ details.advanced-settings-section[open]::details-content {
   font-size: 14px;
   line-height: 1.6;
   margin-top: 6px;
-}
-.about-version {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 16px 0 24px;
-  border-bottom: 1px solid var(--color-line);
-  margin-bottom: 0;
-}
-.about-version > div {
-  flex: 1;
-}
-.about-version h3 {
-  margin: 0;
 }
 .whatsnew-entry :is(p, li) {
   font-size: 16px;
@@ -2358,10 +2271,6 @@ details.advanced-settings-section[open]::details-content {
   gap: 24px;
   font-size: 16px;
 }
-.settings-page .ai-service-choice legend {
-  float: left;
-  padding-top: 4px;
-}
 @media (max-width: 850px) {
   #detail-view .player.floating-control-bar {
     grid-template-columns: auto auto auto;
@@ -2437,12 +2346,6 @@ details.advanced-settings-section[open]::details-content {
     display: flex;
     align-items: stretch;
     gap: 8px;
-  }
-  .settings-page .ai-service-choice legend {
-    float: none;
-    width: auto;
-    margin-bottom: 12px;
-    padding: 0;
   }
 }
 
@@ -2637,32 +2540,6 @@ details.advanced-settings-section[open]::details-content {
   padding: 12px 0;
 }
 
-.onboarding-setup-content .onboarding-model-selection {
-  flex: none;
-  min-height: 0;
-  display: block;
-}
-.onboarding-setup-content .onboarding-folder-section {
-  padding: 16px;
-}
-.onboarding-setup-content .onboarding-folder-row {
-  padding: 8px 0;
-}
-.onboarding-setup-content .onboarding-folder-row button {
-  min-height: 40px;
-  height: auto;
-}
-
-.onboarding-setup-content .asr-card-body {
-  gap: 6px;
-}
-.onboarding-setup-content .onboarding-model-grid {
-  gap: 0;
-}
-.onboarding-setup-content .onboarding-actions {
-  padding-top: 16px;
-}
-
 .onboarding-folder-section summary .interface-icon {
   width: 20px;
   height: 20px;
@@ -2701,11 +2578,6 @@ details.advanced-settings-section[open]::details-content {
 .onboarding-folder-row .onboarding-folder-path {
   padding: 10px 12px;
   background: var(--color-navigation);
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-}
-.onboarding-setup-content .onboarding-model-selection {
-  padding: 16px;
   border: 1px solid var(--color-line);
   border-radius: 8px;
 }
@@ -2855,15 +2727,6 @@ details.advanced-settings-section[open]::details-content {
 .onboarding-model-summary [data-onboarding-estimate] {
   color: var(--color-text);
   font-weight: 700;
-}
-.onboarding-setup-content .onboarding-previous {
-  min-width: 0;
-  padding-inline: 12px;
-  margin-right: 0;
-}
-
-.onboarding-ai-content .onboarding-ai-setup-page {
-  gap: 12px;
 }
 
 .onboarding-ai-feature-head {
@@ -3057,10 +2920,6 @@ details.advanced-settings-section[open]::details-content {
   line-height: 1.5;
 }
 
-.onboarding-phone-content .onboarding-setup-page {
-  gap: 12px;
-}
-
 .onboarding-phone-mechanism b {
   font-size: 16px;
   font-weight: 700;
@@ -3245,9 +3104,6 @@ body:has(.onboarding-page) .summary-model-modal .modal-head {
 body:has(.onboarding-page) .summary-model-modal .modal-body {
   padding: 0;
 }
-body:has(.onboarding-page) .summary-model-modal .model-picker {
-  margin-top: 0;
-}
 body:has(.onboarding-page) .summary-model-modal .onboarding-privacy-hint {
   margin-block: 16px;
   padding: 0;
@@ -3276,10 +3132,6 @@ body:has(.onboarding-page)
   min-height: 40px;
   height: 40px;
   font-size: 16px;
-}
-body:has(.onboarding-page) .summary-model-modal .model-picker .flow-select-toggle {
-  min-height: 40px;
-  height: 40px;
 }
 /* 1280×800 原生画布：以下每个默认选择器只拥有一份布局定义。 */
 html {
@@ -3618,12 +3470,6 @@ textarea,
   justify-content: space-between;
   gap: 4px 8px;
 }
-.capture-phone-count {
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 400;
-  font-style: normal;
-}
 .capture-source-list .flow-select-options {
   position: static;
   max-height: none;
@@ -3697,9 +3543,6 @@ textarea,
 #prepare-view.is-compact .capture-source-list .flow-select-options small {
   font-size: 12px;
   line-height: 1.4;
-}
-#prepare-view.is-compact .capture-phone-count {
-  display: none;
 }
 #prepare-view.is-compact .capture-status .input-meter {
   width: 100px;
@@ -4034,33 +3877,6 @@ textarea,
 }
 #detail-view .detail-summary-panel .summary-participants {
   display: block;
-}
-#detail-view .summary-head {
-  align-items: center;
-
-  flex: none;
-  border-bottom: 1px solid var(--color-line);
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-
-  flex-wrap: wrap;
-  padding-block: 12px;
-  min-height: 56px;
-}
-#detail-view .summary-head .eyebrow {
-  min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  hyphens: auto;
-  text-transform: none;
-  font-size: 16px;
-  color: var(--color-text-muted);
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: normal;
-  margin: 0;
 }
 
 #detail-view .summary-body {
@@ -4727,46 +4543,6 @@ textarea,
   font-size: 12px;
   color: var(--color-text-muted);
 }
-#settings-view .settings-description {
-  font-weight: 400;
-  color: var(--color-text-muted);
-  grid-row: 2;
-  margin: 8px 0 24px;
-  font-size: 16px;
-  text-transform: none;
-  letter-spacing: normal;
-  line-height: 24px;
-}
-
-#settings-view .settings-preferences {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 180px;
-  align-items: center;
-  gap: 20px;
-  padding: 16px 0;
-  min-height: 72px;
-  border-bottom: 1px solid var(--color-line);
-}
-#settings-view .settings-preferences > .flow-select {
-  width: 100%;
-}
-#settings-view .settings-preferences > :is(.interface-icon, .flow-select) {
-  position: static;
-  transform: none;
-}
-#settings-view .settings-preferences > h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-#settings-view .settings-preferences > p {
-  display: none;
-}
-#settings-view .settings-preferences .flow-select-toggle {
-  border: 1px solid var(--color-line);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
 .settings-page {
   left: 240px;
   top: 40px;
@@ -5011,12 +4787,6 @@ textarea,
   grid-template-rows: 40px minmax(0, 1fr);
   height: 100dvh;
 }
-.onboarding-ai-overlay.onboarding-active {
-  --onboarding-rail-width: 35%;
-}
-.onboarding-phone-overlay.onboarding-active {
-  --onboarding-rail-width: 37%;
-}
 .onboarding-rail {
   grid-row: 2;
   padding: 48px 48px 24px;
@@ -5176,9 +4946,6 @@ textarea,
 .onboarding-page .onboarding-actions .modal-action {
   min-width: 172px;
 }
-.onboarding-permissions-content {
-  padding: 88px 64px 64px;
-}
 .onboarding-page .onboarding-permission {
   display: flex;
   align-items: center;
@@ -5202,10 +4969,6 @@ textarea,
   display: grid;
   grid-template-columns: 120px 1fr 1.5fr;
   gap: 16px;
-}
-.onboarding-setup-content {
-  padding-block: 32px 20px;
-  padding: 32px 40px 20px;
 }
 .onboarding-page .onboarding-setup-page {
   display: flex;
@@ -5254,9 +5017,6 @@ textarea,
   font-size: 16px;
   font-weight: 600;
 }
-.onboarding-setup-content .onboarding-model-card {
-  padding: 10px 16px;
-}
 
 .onboarding-page .onboarding-bundled-section {
   padding: 12px 18px;
@@ -5273,13 +5033,6 @@ textarea,
   border-left: 1px solid var(--color-line);
   line-height: 1.6;
   font-size: 13px;
-}
-.onboarding-ai-content {
-  padding: 24px 44px 20px;
-  grid-template-rows: minmax(0, 1fr);
-}
-.onboarding-ai-content [data-onboarding-summary-demo] {
-  min-height: 190px;
 }
 .onboarding-page .onboarding-ai-setup-page,
 .ai-features-content {
@@ -5468,10 +5221,6 @@ textarea,
 
   gap: 16px;
 }
-.onboarding-phone-content {
-  overflow-y: auto;
-  padding: 24px 36px 16px;
-}
 .onboarding-mobile-downloads .mobile-install-platform {
   display: flex;
   flex-direction: column;
@@ -5560,10 +5309,6 @@ textarea,
   padding: 12px 16px;
   border: 1px solid var(--color-line);
   border-radius: 8px;
-}
-.onboarding-phone-content .onboarding-actions {
-  border-top: 1px solid var(--color-line);
-  padding-top: 12px;
 }
 /* 图册共享控件：菜单、角标与浮层不再继承旧版密度。 */
 .flow-select-options button {
@@ -5668,27 +5413,7 @@ textarea,
   margin-bottom: 12px;
   font-size: 16px;
 }
-.settings-page .ai-service-choice {
-  position: relative;
-  align-items: center;
-  min-height: 40px;
-  padding-left: 176px;
-  margin-bottom: 12px;
-}
-.settings-page .ai-service-choice legend {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 152px;
-  margin: 0;
-  padding: 0;
-}
-.settings-page .ai-service-choice input {
-  margin: 0;
-  flex: none;
-}
-.settings-page .ai-assist-config-form > :is(.summary-enabled-control, .ai-service-choice) {
+.settings-page .ai-assist-config-form > .summary-enabled-control {
   margin: 0;
 }
 .settings-page .config-fields:has(> input[type="hidden"]):not(:has(label)) {
@@ -5826,8 +5551,6 @@ textarea,
   align-items: center;
   gap: 6px 12px;
 }
-.settings-page .model-library-name,
-.settings-page .model-download-progress,
 .settings-page .model-library-description {
   flex-basis: 100%;
 }
@@ -6092,8 +5815,7 @@ body:has(.app-shell.is-live-meeting) .export-modal {
     gap: 12px;
   }
   .onboarding-page-content,
-  .onboarding-language-page,
-  .onboarding-permissions-content {
+  .onboarding-language-page {
     padding: 32px;
   }
   .onboarding-page h1 {
@@ -6130,24 +5852,12 @@ body:has(.app-shell.is-live-meeting) .export-modal {
     border: 0;
     padding: 0;
   }
-  .onboarding-setup-content .onboarding-actions {
-    flex-wrap: wrap;
-  }
   #mobile-pairing:not([hidden]) {
     gap: 24px;
     padding-inline: 0;
   }
   .mobile-pair-code {
     padding-left: 24px;
-  }
-  body:has(.onboarding-phone-overlay) #mobile-pair-dialog {
-    inset: auto;
-    margin: auto;
-    width: min(740px, calc(100vw - 48px));
-    max-height: calc(100dvh - 48px);
-  }
-  body:has(.onboarding-phone-overlay) #mobile-pair-dialog::backdrop {
-    background: #0006;
   }
 }
 @media (max-width: 700px) {
@@ -6248,12 +5958,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 }
 
 @media (max-width: 1100px) {
-  .settings-page .model-picker > label {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
   .advanced-fields label {
     grid-template-columns: minmax(0, 1fr) 180px;
   }
@@ -6917,20 +6621,11 @@ html[data-theme] .input-meter::after,
 .about-settings .modal-body {
   display: block;
 }
-.about-settings .about-version {
-  padding: 0 0 20px;
-  gap: 24px;
-}
 .about-settings .about-brand-mark {
   width: 56px;
   height: 56px;
   font-size: 36px;
   background: var(--color-surface);
-}
-.about-settings .about-version p {
-  margin-top: 4px;
-  font-size: 14px;
-  color: var(--color-text-muted);
 }
 .about-settings .about-repository {
   padding: 20px 0;
@@ -7091,15 +6786,6 @@ html[data-theme] .toast,
     min-height: 52px;
     padding-top: 8px;
   }
-}
-
-.detail-summary-panel .summary-head {
-  flex: none;
-  padding-top: 20px;
-}
-.detail-summary-panel .summary-head .eyebrow {
-  font-size: 24px;
-  font-weight: 700;
 }
 .detail-summary-panel .summary-body {
   padding-top: 8px;
@@ -7282,19 +6968,6 @@ html[data-theme] .toast,
   align-items: center;
   text-align: center;
   gap: 12px;
-}
-.mobile-device-illustration {
-  display: flex;
-  align-items: center;
-  gap: 28px;
-}
-.mobile-device-illustration .interface-icon {
-  width: 56px;
-  height: 56px;
-}
-.mobile-device-illustration [data-interface-icon="more"] .interface-icon {
-  width: 32px;
-  height: 24px;
 }
 .mobile-connection-summary h3 {
   margin: 0;
@@ -7918,17 +7591,6 @@ html[data-theme] .toast,
 }
 
 /* 配对与审批共用居中对话框，避免引导旧的固定纵坐标裁切审批按钮。 */
-body:has(.onboarding-phone-overlay) #mobile-pair-dialog,
-body:has(.onboarding-phone-overlay):has(#mobile-pair-dialog[open]) #mobile-pair-dialog {
-  inset: 0;
-  margin: auto;
-  width: 620px;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100dvh - 48px);
-}
-body:has(.onboarding-phone-overlay) #mobile-pair-dialog::backdrop {
-  background: rgb(0 0 0 / 35%);
-}
 
 .batch-modal .modal-panel {
   width: 640px;
@@ -8479,15 +8141,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
     align-items: flex-start;
     gap: 8px;
   }
-  .settings-page .ai-service-choice {
-    padding-left: 0;
-  }
-  .settings-page .ai-service-choice legend {
-    position: static;
-    transform: none;
-    width: auto;
-    margin-bottom: 12px;
-  }
 }
 
 /* 独立 scale 保留定位按钮原有的 transform，按压不改变布局或焦点范围。 */
@@ -8698,26 +8351,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   min-height: 36px;
   font-size: 13px;
   padding-block: 6px;
-}
-.ai-assist-modal:not(.settings-page) .ai-service-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-.ai-assist-modal:not(.settings-page) .ai-service-choice legend {
-  float: left;
-  width: 88px;
-  margin: 0 12px 0 0;
-  padding: 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.ai-assist-modal:not(.settings-page) .ai-service-choice label {
-  font-size: 14px;
-  gap: 8px;
 }
 .ai-assist-modal:not(.settings-page) .ai-assist-level {
   padding: 8px;
@@ -9858,24 +9491,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 [data-desktop-settings] {
   display: contents;
 }
-.desktop-preference {
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 24px;
-}
-.desktop-preference > div:first-child {
-  min-width: 0;
-}
-.desktop-preference > div:first-child p {
-  margin: 6px 0 0;
-  line-height: 1.5;
-}
-.desktop-preference .flow-select {
-  min-width: 180px;
-}
-.desktop-preference .flow-select-toggle {
-  min-height: 38px;
-}
 .preference-switch {
   width: 44px;
   height: 25px;
@@ -9925,9 +9540,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   margin-bottom: 0;
 }
 @media (max-width: 1000px) {
-  .desktop-preference {
-    gap: 12px;
-  }
   #detail-view .summary-body .summary-reading-section {
     grid-template-columns: 120px minmax(0, 1fr);
     gap: 16px;
@@ -9937,47 +9549,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   .preference-switch i {
     transition: none;
   }
-}
-
-#settings-view [data-desktop-settings] > .settings-group {
-  display: block;
-  margin: 28px 0 0;
-  padding: 0 0 12px;
-  font-size: 15px;
-  color: var(--color-text-muted);
-  border-bottom: 1px solid var(--color-line);
-}
-#settings-view .desktop-preference {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-#settings-view .desktop-preference h2 {
-  font-size: 16px;
-  font-weight: 600;
-  margin: 0;
-}
-#settings-view .desktop-preference {
-  grid-template-columns: 24px minmax(0, 1fr) 180px;
-  gap: 20px;
-}
-#settings-view .desktop-preference > .interface-icon {
-  position: static;
-  transform: none;
-  width: 24px;
-  height: 24px;
-}
-#settings-view .desktop-preference > div:first-of-type {
-  min-width: 0;
-}
-#settings-view .desktop-preference p {
-  color: var(--color-text-muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
-#settings-view .desktop-preference .preference-switch {
-  justify-self: end;
-}
-#settings-view .desktop-preference .flow-select {
-  width: 180px;
 }
 #transcript-scroll .segment:not(:has(.segment-text-input)) {
   display: grid;
@@ -9998,9 +9569,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 }
 #transcript-scroll .segment:not(:has(.segment-text-input)) .segment-copy {
   grid-area: copy;
-}
-#settings-view .settings-group {
-  color: var(--color-text);
 }
 #live-view .live-section-head {
   flex-wrap: nowrap;

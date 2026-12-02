@@ -42,6 +42,7 @@ test('platform filters keep shared runtime inputs and skip unrelated changes', (
     ['macos/inference/NativeInference.cpp', [true, true, false]],
     ['macos/inference/EngineProtocol.h', [true, true, false]],
     ['macos/inference/opus-stereo.patch', [true, true, false]],
+    ['macos/inference/onnxruntime-LICENSE', [true, true, false]],
     ['backend/fixtures/example-zh.wav', [true, true, false]],
     ['skills/brevia/SKILL.md', [true, true, false]],
     ['frontend/app.js', [true, true, false]],
@@ -67,6 +68,7 @@ test('accelerator jobs keep separate artifacts and track shared engine inputs', 
   for (const file of [
     'inference/mlx/main.cpp',
     'macos/inference/EnginePCM.h',
+    'macos/inference/onnxruntime-LICENSE',
     'scripts/build-linux-mlx.cjs',
     'windows/build.cjs',
   ])

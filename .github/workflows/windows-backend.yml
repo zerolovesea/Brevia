@@ -12,6 +12,7 @@ on:
       - 'macos/inference/*.cpp'
       - 'macos/inference/*.h'
       - 'macos/inference/opus-stereo.patch'
+      - 'macos/inference/onnxruntime-LICENSE'
       - 'macos/inference/*.cjs'
       - 'backend/**'
       - 'desktop/**'
@@ -57,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.23.1
+          node-version: 22.23.5
       - name: Build sherpa-onnx CUDA inference engine
         run: node windows/build.cjs --cuda
       - uses: actions/upload-artifact@v4
@@ -73,7 +74,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.23.1
+          node-version: 22.23.5
           cache: npm
       - run: npm ci
       - run: npx playwright install chromium
@@ -86,7 +87,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.23.1
+          node-version: 22.23.5
           cache: npm
       - run: npm ci
       - name: Identify native cache image

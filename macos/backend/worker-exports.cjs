@@ -43,6 +43,13 @@ const CAUSE_LABELS = {
     'Мало подтверждений',
     'Сверить с изменёнными заметками',
   ],
+  ar: [
+    'تحليل الأسباب',
+    'لا يوجد مصدر مقتبس',
+    'تغيّر نص التفريغ',
+    'الأدلة محدودة',
+    'يُرجى المطابقة مع الملاحظات المعدّلة',
+  ],
 };
 const escape = (text) =>
   String(text).replace(
@@ -218,10 +225,14 @@ function markdownHTML(markdown) {
   }
   return html.join('');
 }
-async function writeDocx(destination, content, checkpoint) {
+async function writeDocx(destination, content, checkpoint, rtl) {
+  const paragraphProperties = rtl ? '<w:pPr><w:bidi/></w:pPr>' : '';
   const paragraphs = String(content)
     .split(/\r?\n/)
-    .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escape(line)}</w:t></w:r></w:p>`)
+    .map(
+      (line) =>
+        `<w:p>${paragraphProperties}<w:r><w:t xml:space="preserve">${escape(line)}</w:t></w:r></w:p>`,
+    )
     .join('');
   await writeZip(
     destination,
@@ -245,10 +256,10 @@ async function writeDocx(destination, content, checkpoint) {
     checkpoint,
   );
 }
-function printHTML(content, markdown) {
+function printHTML(content, markdown, rtl) {
   const body = markdown ? markdownHTML(content) : `<pre>${escape(content)}</pre>`;
   return (
-    "<!doctype html><meta charset='utf-8'><style>@page{margin:64px 44px 48px}body{font:16px system-ui,sans-serif;line-height:1.7;margin:0 auto;max-width:760px}h1,h2,h3{line-height:1.3}h1{font-size:28px}h2{font-size:21px;margin-top:32px}h3{font-size:17px;margin-top:24px}ul{padding-left:1.4em}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px;text-align:left}pre{font:inherit;white-space:pre-wrap}</style>" +
+    `<!doctype html><html${rtl ? ' lang="ar" dir="rtl"' : ''}><meta charset="utf-8"><style>@page{margin:64px 44px 48px}body{font:16px system-ui,sans-serif;line-height:1.7;margin:0 auto;max-width:760px}h1,h2,h3{line-height:1.3}h1{font-size:28px}h2{font-size:21px;margin-top:32px}h3{font-size:17px;margin-top:24px}ul{padding-inline-start:1.4em}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:6px;text-align:start}pre{font:inherit;white-space:pre-wrap}</style>` +
     body
   );
 }
@@ -334,14 +345,16 @@ function createExportHandlers(worker) {
     }
     const stem = reserveStem(directory, prefix + title, format),
       destination = path.join(directory, `${stem}.${format === 'pdf' ? 'print.html' : format}`);
+    const rtl =
+      ['notes', 'analysis'].includes(contentType) && meeting.summary?.data?.language === 'ar';
     try {
       await control?.wait();
-      if (format === 'docx') await writeDocx(destination, content, () => control?.wait());
+      if (format === 'docx') await writeDocx(destination, content, () => control?.wait(), rtl);
       else
         fs.writeFileSync(
           destination,
           format === 'pdf'
-            ? printHTML(content, ['notes', 'mynotes'].includes(contentType))
+            ? printHTML(content, ['notes', 'mynotes'].includes(contentType), rtl)
             : content,
         );
     } catch (error) {

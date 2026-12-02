@@ -1,5 +1,31 @@
 const { randomUUID } = require('node:crypto');
 
+function providerError(status, text) {
+  // 响应可能回显逐字稿或密钥。只保留已识别的错误类型，供兼容重试和界面使用。
+  const contextLimit = /exceed.*context|context_length_exceeded|maximum context length/i.test(text);
+  const outputLimit = /output[^\r\n]{0,80}limit|limit[^\r\n]{0,80}output/i.test(text);
+  const auth =
+    /error code:\s*1010|API key|Authorization header|invalid_api_key|authentication/i.test(text);
+  const detail = contextLimit
+    ? ': maximum context length exceeded'
+    : outputLimit
+      ? ': output token limit exceeded'
+      : auth
+        ? ': authentication failed'
+        : '';
+  return Object.assign(new Error(`LLM request failed (${status})${detail}`), {
+    status,
+    rejectsThinking: (status === 400 || status === 422) && /thinking/i.test(text),
+    requiresCompletionTokens:
+      status === 400 && /max_tokens/.test(text) && /max_completion_tokens/.test(text),
+    missingModel:
+      (status === 400 || status === 404) &&
+      /model.{0,80}?(?:not\s+(?:found|supported|exist)|does\s+not\s+exist|unsupported|unknown)|\bmodel_not_found\b|(?:unknown|no\s+such)\s+model\b|模型.{0,20}?(?:不存在|不支持)/i.test(
+        text,
+      ),
+  });
+}
+
 // 云端推理只接受调用方已确认分享的文本，重定向不得跨越凭据所属来源。
 async function post(endpoint, body, headers, signal) {
   let url = new URL(endpoint);
@@ -31,8 +57,12 @@ async function post(endpoint, body, headers, signal) {
       parts.push(part);
     }
     const text = Buffer.concat(parts, size).toString('utf8');
-    if (!response.ok) throw new Error(`LLM request failed (${response.status}): ${text}`);
-    return JSON.parse(text);
+    if (!response.ok) throw providerError(response.status, text);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new SyntaxError('LLM response is not valid JSON');
+    }
   }
   throw new Error('Too many LLM redirects');
 }
@@ -70,73 +100,41 @@ async function complete(payload, prompt, { signal, timeout = 120, jsonMode = fal
     (Number.isFinite(seconds) && seconds > 0 ? seconds : timeout) * 1000,
   );
   const combined = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  async function request(body) {
-    try {
-      return await post(url, body, headers, combined);
-    } catch (error) {
-      if (
-        !body.thinking ||
-        !/LLM request failed \((400|422)\)/.test(error.message) ||
-        !/thinking/i.test(error.message)
-      )
-        throw error;
-      delete body.thinking;
-      return post(url, body, headers, combined);
-    }
-  }
   let data;
-  try {
-    data = await request(body);
-  } catch (error) {
-    if (
-      !anthropic &&
-      body.max_tokens &&
-      /LLM request failed \(400\)/.test(error.message) &&
-      /max_tokens/.test(error.message) &&
-      /max_completion_tokens/.test(error.message)
-    ) {
-      body.max_completion_tokens = body.max_tokens;
-      delete body.max_tokens;
-      data = await request(body);
-    } else {
-      const missing =
-        /model.{0,80}?(?:not\s+(?:found|supported|exist)|does\s+not\s+exist|unsupported|unknown)|\bmodel_not_found\b|(?:unknown|no\s+such)\s+model\b|模型.{0,20}?(?:不存在|不支持)/i;
-      if (
-        anthropic ||
-        body.model === body.model.toLowerCase() ||
-        !/LLM request failed \((400|404)\)/.test(error.message) ||
-        !missing.test(error.message)
-      )
-        throw error;
-      try {
-        data = await request({ ...body, model: body.model.toLowerCase() });
-      } catch {
-        throw error;
-      }
+  // 各兼容修正最多应用一次，服务端可以按任意顺序报告字段或模型错误。
+  for (;;) {
+    try {
+      data = await post(url, body, headers, combined);
+      break;
+    } catch (error) {
+      if (anthropic) throw error;
+      if (body.thinking && error.rejectsThinking) delete body.thinking;
+      else if (body.max_tokens && error.requiresCompletionTokens) {
+        body.max_completion_tokens = body.max_tokens;
+        delete body.max_tokens;
+      } else if (error.missingModel && body.model !== body.model.toLowerCase()) {
+        body.model = body.model.toLowerCase();
+      } else throw error;
     }
   }
   if (
     payload.require_complete &&
-    (data.stop_reason === 'max_tokens' || data.choices?.[0]?.finish_reason === 'length')
+    (data?.stop_reason === 'max_tokens' || data?.choices?.[0]?.finish_reason === 'length')
   )
     throw new Error('Model response reached the output limit');
-  const message = data.message?.content != null ? data.message : data.choices?.[0]?.message || {};
-  const content = message.content ?? data.content;
-  const calls = [...(message.tool_calls || [])];
+  const message = data?.message?.content != null ? data.message : data?.choices?.[0]?.message;
+  const content = message?.content ?? data?.content;
+  let toolCall = Array.isArray(message?.tool_calls) && message.tool_calls.length > 0;
   if (Array.isArray(content)) {
     const text = content
-      .filter((item) => !item.type || item.type === 'text')
-      .map((item) => item.text || '')
+      .filter((item) => typeof item?.text === 'string' && (!item.type || item.type === 'text'))
+      .map((item) => item.text)
       .join('');
     if (text) return text;
-    calls.push(...content.filter((item) => item.type === 'tool_use'));
+    toolCall ||= content.some((item) => item?.type === 'tool_use');
   } else if (typeof content === 'string' && content.trim()) return content;
-  if (data.output_text) return data.output_text;
-  if (calls.length)
-    throw new Error(
-      'LLM returned a tool call instead of text: ' +
-        calls.map((call) => call.name || call.function?.name || 'unknown').join(', '),
-    );
+  if (typeof data?.output_text === 'string' && data.output_text.trim()) return data.output_text;
+  if (toolCall) throw new Error('LLM returned a tool call instead of text');
   throw new Error('LLM response does not contain text');
 }
 

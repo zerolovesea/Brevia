@@ -21,18 +21,19 @@ stdin/stdout 每行一个 JSON；诊断仅写 stderr。请求为 `{id,type,paylo
 | `speaker.embed`   | ONNX 文件 `path,pcm,sample_rate?,threads?`                                                         | `embedding`                            |
 | `speaker.diarize` | `segmentation_path,embedding_path,pcm,num_speakers?,threshold?,min_duration_on?,min_duration_off?` | `segments:[{start_ms,end_ms,speaker}]` |
 | `llama.load`      | GGUF 文件 `path,context_size?,threads?,gpu_layers?`                                                | `{}`                                   |
-| `llama.generate`  | `prompt,chat?,max_tokens?,temperature?,top_k?,top_p?,stop_tokens?,enable_thinking?`                | `text`                                 |
+| `llama.generate`  | `prompt,chat?,max_tokens?,temperature?,top_k?,top_p?,stop_tokens?,enable_thinking?,emit_partials?` | `text`                                 |
 | `audio.decode`    | `source,destination,sample_rate?,channels?`                                                        | WAV 文件 `path`                        |
 
 `pcm` 为 base64 的单声道 16 kHz PCM16LE，单次最多 10 分钟。`asr.decode` 的时间相对本次音频；VAD 的时间相对最近一次 `vad.load` 或 `vad.reset` 后的累计样本。VAD 按 512 样本处理，`with_state:true` 将 feed/flush 结果改为 `{segments,speech_detected,current_segment_start}`，当前段起点单位为样本，无语音时为 -1。`vad.flush` 补足 V5 前瞻后截到真实长度；继续喂音频前调用 `vad.reset`。VAD 原始分段不猜测暂停或硬切原因，业务层统一保留前垫和重叠音频。没有模型真实对齐时 `words` 为空。Swift Parakeet 对齐补丁仅让上游已计算的 token 暴露到通用结果中。
 
-生成期间发送 `{type:'llama.partial',payload:{id,text}}` 或 `{type:'asr.partial',payload:{id,text}}`，`text` 为累计文本。GGUF 每次生成清空 KV；相同模型配置重复 `llama.load` 复用已加载模型。`chat:true` 使用模型模板，默认关闭支持 `enable_thinking` 的 Qwen 模型思考输出。上下文不足明确报错。ONNX 同步解码不伪造部分结果。
+生成期间发送 `{type:'llama.partial',payload:{id,text}}` 或 `{type:'asr.partial',payload:{id,text}}`，`text` 为累计文本。只读取最终 GGUF 回答时可传 `emit_partials:false`。GGUF 每次生成清空 KV；相同模型配置重复 `llama.load` 复用已加载模型。`chat:true` 使用模型模板，默认关闭支持 `enable_thinking` 的 Qwen 模型思考输出。Gemma 4 E4B 使用单轮文本模板，复用现有 llama.cpp 构建的模型加载和解码。上下文不足明确报错。ONNX 同步解码不伪造部分结果。
 
 ## 实际模型验收
 
 ```sh
 node macos/inference/smoke.cjs
 BREVIA_TEST_LLM=qwen3.5-4b-q4km node macos/inference/smoke.cjs
+BREVIA_TEST_LLM=gemma-4-e4b-q4_0 node macos/inference/smoke.cjs
 BREVIA_TEST_MLX=1 BREVIA_TEST_MODEL=qwen3-asr-0.6b-mlx node macos/inference/smoke.cjs
 BREVIA_TEST_MLX=1 BREVIA_TEST_MODEL=funasr-nano-mlx node macos/inference/smoke.cjs
 BREVIA_TEST_MLX=1 BREVIA_TEST_MODEL=parakeet-tdt-0.6b-v3-mlx node macos/inference/smoke.cjs

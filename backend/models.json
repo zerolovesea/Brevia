@@ -2,7 +2,7 @@
   {
     "id": "silero-vad",
     "name": "Silero VAD",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "asr-models/v5",
     "stages": [
       "vad"
@@ -42,7 +42,7 @@
   {
     "id": "qwen3-asr-0.6b-int8",
     "name": "Qwen3-ASR 0.6B",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "asr-models/2026-03-25",
     "stages": [
       "refined"
@@ -144,7 +144,7 @@
   {
     "id": "parakeet-tdt-0.6b-v3-int8",
     "name": "Parakeet TDT 0.6B v3",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "asr-models/2026-08-16",
     "stages": [
       "refined"
@@ -211,9 +211,128 @@
     ]
   },
   {
+    "id": "parakeet-tdt-110m-int8",
+    "name": "Parakeet TDT 110M",
+    "runtime": "sherpa-onnx==2.0.3",
+    "revision": "asr-models/f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
+    "stages": ["refined"],
+    "languages": ["en"],
+    "auto_language": false,
+    "backend": ["cpu", "cuda"],
+    "speaker": false,
+    "size_bytes": 108035095,
+    "disk_size_bytes": 136760193,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2",
+    "directory": "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
+    "kind": "nemo-transducer",
+    "asr_role": "western",
+    "refined_priority": 4,
+    "quality": 1,
+    "speed": 3,
+    "archive_sha256": "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
+    "platforms": ["windows"]
+  },
+  {
+    "id": "parakeet-redux-int8",
+    "name": "Parakeet Redux",
+    "runtime": "sherpa-onnx==2.0.3",
+    "revision": "asr-models/6f76c0ff70de59cc4f23fa046a7449e6d7448ac6473496e923b2a65afe4dba32",
+    "stages": ["refined"],
+    "languages": [
+      "bg",
+      "hr",
+      "cs",
+      "da",
+      "nl",
+      "en",
+      "et",
+      "fi",
+      "fr",
+      "de",
+      "el",
+      "hu",
+      "it",
+      "lv",
+      "lt",
+      "mt",
+      "pl",
+      "pt",
+      "ro",
+      "sk",
+      "sl",
+      "es",
+      "sv",
+      "ru",
+      "uk"
+    ],
+    "backend": ["cpu", "cuda"],
+    "speaker": false,
+    "size_bytes": 327703955,
+    "disk_size_bytes": 671343291,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8.tar.bz2",
+    "directory": "sherpa-onnx-nemo-parakeet-tdt-0.6b-redux-int8",
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
+    "kind": "nemo-transducer",
+    "asr_role": "western",
+    "refined_priority": 5,
+    "quality": 2,
+    "speed": 3,
+    "archive_sha256": "6f76c0ff70de59cc4f23fa046a7449e6d7448ac6473496e923b2a65afe4dba32",
+    "platforms": ["windows"]
+  },
+  {
+    "id": "parakeet-ultra-int8",
+    "name": "Parakeet Ultra",
+    "runtime": "sherpa-onnx==2.0.3",
+    "revision": "asr-models/d216b71d7f628b3f2f2a20ee7ead39ff0b075984959eb4bf6ddf8dc8da737c09",
+    "stages": ["refined"],
+    "languages": [
+      "bg",
+      "hr",
+      "cs",
+      "da",
+      "nl",
+      "en",
+      "et",
+      "fi",
+      "fr",
+      "de",
+      "el",
+      "hu",
+      "it",
+      "lv",
+      "lt",
+      "mt",
+      "pl",
+      "pt",
+      "ro",
+      "sk",
+      "sl",
+      "es",
+      "sv",
+      "ru",
+      "uk"
+    ],
+    "backend": ["cpu", "cuda"],
+    "speaker": false,
+    "size_bytes": 487134290,
+    "disk_size_bytes": 671342366,
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8.tar.bz2",
+    "directory": "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8",
+    "files": ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"],
+    "kind": "nemo-transducer",
+    "asr_role": "western",
+    "refined_priority": 6,
+    "quality": 3,
+    "speed": 3,
+    "archive_sha256": "d216b71d7f628b3f2f2a20ee7ead39ff0b075984959eb4bf6ddf8dc8da737c09",
+    "platforms": ["windows"]
+  },
+  {
     "id": "whisper-large-v3",
     "name": "Whisper Large v3",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "asr-models/whisper-large-v3",
     "stages": [
       "refined"
@@ -275,7 +394,7 @@
   {
     "id": "funasr-nano-int8",
     "name": "Fun-ASR-Nano",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "asr-models/2025-12-30",
     "stages": [
       "refined"
@@ -319,7 +438,7 @@
   {
     "id": "pyannote-segmentation-3.0",
     "name": "Pyannote Segmentation 3.0",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "speaker-segmentation-models",
     "stages": [
       "diarization"
@@ -353,7 +472,7 @@
   {
     "id": "eres2net-base-3dspeaker-zh",
     "name": "3D-Speaker ERes2Net Base",
-    "runtime": "sherpa-onnx==2.0.1",
+    "runtime": "sherpa-onnx==2.0.3",
     "revision": "speaker-recongition-models",
     "stages": [
       "speaker-embedding",
@@ -434,6 +553,26 @@
     "files": [
       "Qwen3.5-4B-Q4_K_M.gguf"
     ],
+    "kind": "llama-chat",
+    "context_size": 32768,
+    "speed": 1,
+    "quality": 3,
+    "tier": "quality"
+  },
+  {
+    "id": "gemma-4-e4b-q4_0",
+    "name": "Gemma 4 E4B",
+    "runtime": "llama-cpp-python",
+    "revision": "4b4a2c1d584be7264f87aac328a1bc739ce81b6c",
+    "stages": ["summary"],
+    "languages": ["zh", "en", "es", "ja", "ko", "fr", "de", "ru", "ar"],
+    "backend": ["cpu", "cuda", "metal"],
+    "speaker": false,
+    "size_bytes": 5154941280,
+    "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
+    "china_url": "https://modelscope.cn/models/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/951f984cd19bb29dd003b7a823b6e9ea0f402680/gemma-4-E4B_q4_0-it.gguf",
+    "archive_sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee",
+    "files": ["gemma-4-E4B_q4_0-it.gguf"],
     "kind": "llama-chat",
     "context_size": 32768,
     "speed": 1,
@@ -889,6 +1028,77 @@
         "sha256": "3cde1409fd78783a79b29ed4d32da57c746993856f7c8263bcb905d2e5839db7"
       }
     ]
+  },
+  {
+    "id": "nemotron-unified-0.6b-mlx",
+    "name": "Nemotron Unified ASR 0.6B",
+    "runtime": "mlx-audio",
+    "revision": "9861f560c2f357c80e9224468f48d6d1a3e5fcb0",
+    "platforms": ["darwin"],
+    "stages": ["refined"],
+    "languages": [
+      "bg",
+      "hr",
+      "cs",
+      "da",
+      "nl",
+      "en",
+      "et",
+      "fi",
+      "fr",
+      "de",
+      "el",
+      "hu",
+      "it",
+      "lv",
+      "lt",
+      "mt",
+      "pl",
+      "pt",
+      "ro",
+      "sk",
+      "sl",
+      "es",
+      "sv",
+      "ru",
+      "uk"
+    ],
+    "backend": ["metal"],
+    "speaker": false,
+    "size_bytes": 472748896,
+    "downloads": [
+      {
+        "path": "config.json",
+        "url": "https://modelscope.cn/models/mlx-community/nemotron-labs-unified-asr-0.6b-4bit/resolve/9861f560c2f357c80e9224468f48d6d1a3e5fcb0/config.json",
+        "sha256": "f5e23628d887637fce59cba3bb21f506a6312544ef645a1c7c65247ca48dfddb"
+      },
+      {
+        "path": "model.safetensors",
+        "url": "https://modelscope.cn/models/mlx-community/nemotron-labs-unified-asr-0.6b-4bit/resolve/9861f560c2f357c80e9224468f48d6d1a3e5fcb0/model.safetensors",
+        "sha256": "8f27f9fc4734cafe31485eb67f16c462709e5b50dc0e2a81056280d6c810a6c6"
+      },
+      {
+        "path": "tokenizer.model",
+        "url": "https://modelscope.cn/models/mlx-community/nemotron-labs-unified-asr-0.6b-4bit/resolve/9861f560c2f357c80e9224468f48d6d1a3e5fcb0/tokenizer.model",
+        "sha256": "f910aa78502daf04410654c3211180e6f83aafd6ef23a38739f25b6568421ba7"
+      },
+      {
+        "path": "vocab.txt",
+        "url": "https://modelscope.cn/models/mlx-community/nemotron-labs-unified-asr-0.6b-4bit/resolve/9861f560c2f357c80e9224468f48d6d1a3e5fcb0/vocab.txt",
+        "sha256": "332f1de681e281f857ee125392d536a1b8a1bfcada93d7e3f68e2a006ca84dc1"
+      },
+      {
+        "path": "LICENSE.md",
+        "url": "https://modelscope.cn/models/mlx-community/nemotron-labs-unified-asr-0.6b-4bit/resolve/9861f560c2f357c80e9224468f48d6d1a3e5fcb0/LICENSE.md",
+        "sha256": "222d7f77ca2f2c26bf45156776b6d70207a9f963b3d9ff43e659684c1ddd4895"
+      }
+    ],
+    "files": ["config.json", "model.safetensors", "tokenizer.model", "vocab.txt", "LICENSE.md"],
+    "kind": "nemotron-asr",
+    "quality": 2,
+    "speed": 2,
+    "asr_role": "western",
+    "refined_priority": 7
   },
   {
     "id": "funasr-nano-mlx",

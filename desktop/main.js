@@ -228,7 +228,7 @@ const logText = (value) =>
 const writeLog = (level, value) => {
   const line = `${new Date().toISOString()} [${level}] ${logText(value).trim()}\n`;
   void mkdir(logsDir(), { recursive: true })
-    .then(() => appendFile(logFile(), line, 'utf8'))
+    .then(() => appendFile(logFile(), line, { encoding: 'utf8', mode: 0o600 }))
     .catch((error) => console.error('Log write failed', error));
 };
 const stoppingProcessGroups = new Set();
@@ -437,9 +437,15 @@ const llmRequest = z
     path: ['endpoint'],
   });
 // 单套生效配置，但每个供应商的模型/地址/密钥引用分别留存，切换供应商不会丢已填内容。
+const summaryLanguage = z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru', 'ar']);
+function mobileSummaryLanguage(config, language) {
+  const fallback = desktop.state?.locale || app.getLocale().split('-')[0];
+  return config.language || summaryLanguage.safeParse(language || fallback).data || 'en';
+}
 const summaryConfig = z.object({
   version: z.literal(2),
   enabled: z.boolean().default(true),
+  language: summaryLanguage.optional(),
   provider: z.enum(summaryProviderIds),
   // partialRecord：只有用户配置过的供应商才出现在这里；z.record 在 zod 4 里要求键穷尽。
   providers: z.partialRecord(z.enum(summaryProviderIds), summaryProviderEntry),
@@ -2057,9 +2063,15 @@ function registerIpc() {
   handleTaskControl('task.resume', taskControl);
   handleTaskControl('task.cancel', taskControl);
   handleIpc('summary.config.get', async () => readSummaryConfig());
-  handleIpc('summary.config.save', (_, payload) =>
-    saveProviderConfig(payload, summaryConfig, writeSummaryConfig),
-  );
+  let summaryConfigWrite = Promise.resolve();
+  handleIpc('summary.config.save', (_, payload) => {
+    // 密钥和配置一起排队，防止较早的密钥写入覆盖后续自动纪要开关。
+    const write = summaryConfigWrite.then(() =>
+      saveProviderConfig(payload, summaryConfig, writeSummaryConfig),
+    );
+    summaryConfigWrite = write.catch(() => {});
+    return write;
+  });
   handleIpc('ai-assist.config.get', async () => readAiAssistConfig());
   handleIpc('ai-assist.config.save', (_, payload) =>
     saveProviderConfig(payload, aiAssistConfig, writeAiAssistConfig),
@@ -2083,7 +2095,7 @@ function registerIpc() {
         ...llmRequest.shape,
         context_size: z.number().int().min(1024).max(65536).optional(),
         template: summaryTemplate.optional(),
-        language: z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']).default('en'),
+        language: summaryLanguage.default('en'),
         consent: z.literal(true),
       })
       .refine(({ provider, endpoint }) => !requiresEndpoint(provider) || Boolean(endpoint), {
@@ -2969,7 +2981,7 @@ app.whenReady().then(async () => {
           endpoint,
           format,
           api_key,
-          language: payload.language || app.getLocale().split('-')[0],
+          language: mobileSummaryLanguage(config, payload.language),
           consent: true,
         });
       }

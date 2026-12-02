@@ -29,7 +29,8 @@
    */
   function modelSupportsLanguage(model, language) {
     if (!model) return false;
-    if (language === 'auto') return MULTILINGUAL_MODEL_KINDS.has(model.kind);
+    if (language === 'auto')
+      return model.auto_language !== false && MULTILINGUAL_MODEL_KINDS.has(model.kind);
     return [language, 'all'].some((code) => (model.languages || []).includes(code));
   }
 

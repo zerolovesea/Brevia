@@ -466,6 +466,26 @@ test('Exports create interoperable DOCX and ZIP64, and reject foreign paths', as
   }
   const collision = await handlers['meeting.export']({ meeting_id: 'export', format: 'docx' });
   assert.notEqual(collision.path, docx.path);
+  store.saveSummary(
+    'export',
+    { markdown: '## ملخص الاجتماع', claims, language: 'ar' },
+    '## ملخص الاجتماع',
+  );
+  const pdf = await handlers['meeting.export']({
+    meeting_id: 'export',
+    content: 'notes',
+    format: 'pdf',
+  });
+  assert.match(fs.readFileSync(pdf.path, 'utf8'), /<html lang="ar" dir="rtl">/);
+  const arabicAnalysis = await handlers['meeting.export']({
+    meeting_id: 'export',
+    content: 'analysis',
+    format: 'docx',
+  });
+  assert.match(
+    readArchive(arabicAnalysis.path).files['word/document.xml'],
+    /<w:bidi\/>.*تحليل الأسباب/,
+  );
 });
 test('Exports accept imported long filenames and produce portable archive names', async (t) => {
   const { store } = setup(t),

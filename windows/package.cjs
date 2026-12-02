@@ -10,7 +10,7 @@ const { packageAgent } = require('../scripts/package-agent.cjs');
 const root = path.resolve(__dirname, '..');
 const out = path.join(root, 'dist/native-win');
 const version = require('../package.json').version;
-const nodeVersion = '22.23.1';
+const nodeVersion = '22.23.5';
 async function main() {
   const variant = process.env.BREVIA_BUILD_BACKEND || 'cpu';
   if (!['cpu', 'cuda'].includes(variant)) throw new Error('Invalid Windows backend');
@@ -31,7 +31,7 @@ async function main() {
   await download(
     `https://nodejs.org/dist/v${nodeVersion}/node-v${nodeVersion}-win-x64.zip`,
     archive,
-    '7df0bc9375723f4a86b3aa1b7cc73342423d9677a8df4538aca31a049e309c29',
+    '4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3',
   );
   run(
     'tar',

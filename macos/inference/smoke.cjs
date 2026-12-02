@@ -46,7 +46,8 @@ async function main() {
     return { ...model, path: directory };
   };
   const modelID = smokeModelIds()[0];
-  const english = modelID.startsWith('parakeet-');
+  const asr = lookup(modelID);
+  const english = !asr.languages.includes('zh') && asr.languages.includes('en');
   const wav = fs.readFileSync(
     path.join(root, `backend/fixtures/example-${english ? 'en' : 'zh'}.wav`),
   );
@@ -58,14 +59,13 @@ async function main() {
   }
   assert.ok(audio);
   const pcm = audio.subarray(0, 16000 * 2 * 10).toString('base64');
-  const mlx = lookup(modelID).runtime === 'mlx-audio';
+  const mlx = asr.runtime === 'mlx-audio';
   const binary =
     (mlx ? 'brevia-mlx' : 'brevia-inference') + (process.platform === 'win32' ? '.exe' : '');
   let engine = new EngineClient(path.join(engines, binary));
   const signal = AbortSignal.timeout(300000);
   const call = (type, payload) => engine.request(type, payload, { signal });
   try {
-    const asr = lookup(modelID);
     const loaded = await call('asr.load', {
       path: asr.path,
       kind: asr.kind,
@@ -81,7 +81,7 @@ async function main() {
     const result = await call('asr.decode', { pcm, sample_rate: 16000 });
     assert.ok(result.text.length > 3, result.text);
     console.log(binary, modelID, 'ASR', result.text);
-    if (english) {
+    if (asr.kind === 'nemo-transducer') {
       assert.ok(result.words.length > 0, 'Parakeet must preserve word timestamps');
       assert.ok(result.words.every((word) => word.end_ms >= word.start_ms && word.start_ms >= 0));
       assert.ok(
@@ -142,6 +142,20 @@ async function main() {
       context_size: 1024,
       threads: 2,
     });
+    if (translator.id === 'gemma-4-e4b-q4_0') {
+      const summary = await call('llama.generate', {
+        prompt:
+          'لخّص الاجتماع في جملة واحدة بالعربية: قرر الفريق تأجيل إطلاق المشروع إلى يوم الخميس.',
+        max_tokens: 96,
+        temperature: 0,
+        chat: true,
+        require_complete: true,
+      });
+      assert.match(summary.text, /الخميس/);
+      assert.doesNotMatch(summary.text, /<\||<think>/);
+      console.log('Native Gemma 4 E4B Arabic generation passed.', summary.text);
+      return;
+    }
     const translation = await call('llama.generate', {
       prompt: 'Translate the following text into English. Output only the translation.\n\n你好。',
       max_tokens: 24,

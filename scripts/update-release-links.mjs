@@ -43,7 +43,7 @@ for (const file of readmes) {
   const markdown = readFileSync(file, 'utf8')
     .replace(/<!-- native-release-pending -->[\s\S]*?<!-- \/native-release-pending -->\n\n/g, '')
     .replace(
-      /https:\/\/(?:github\.com\/zerolovesea\/Brevia\/releases\/download\/v[\d.]+|modelscope\.cn\/models\/zyaztec\/brevia-release\/resolve\/master)\/Brevia-(?:WebKit-)?[\d.]+-(arm64\.dmg|x64-setup\.exe)/g,
+      /https:\/\/(?:github\.com\/zerolovesea\/Brevia\/releases\/download\/v[\d.]+|modelscope\.cn\/models\/zyaztec\/brevia-release\/resolve\/master)\/Brevia-(?:WebKit-)?[\d.]+-(arm64\.dmg|x64-(?:cuda-)?setup\.exe|amd64-(?:cpu|cuda)\.deb)/g,
       (url, suffix) =>
         `${url.slice(0, url.lastIndexOf('/Brevia-')).replace(/\/v[\d.]+$/, `/${tag}`)}/Brevia-${suffix === 'arm64.dmg' ? 'WebKit-' : ''}${version}-${suffix}`,
     );

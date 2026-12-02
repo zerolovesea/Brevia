@@ -5,7 +5,6 @@ const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { pipeline } = require('node:stream/promises');
-const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const tar = require('tar');
 const { TaskControl, TaskCancelled } = require('./tasks.cjs');
@@ -47,7 +46,10 @@ function modelCapabilities(model) {
   return result;
 }
 function modelSupportsLanguage(model, language) {
-  if (language === 'auto') return ['qwen3', 'whisper', 'nemo-transducer'].includes(model.kind);
+  if (language === 'auto')
+    return (
+      model.auto_language !== false && ['qwen3', 'whisper', 'nemo-transducer'].includes(model.kind)
+    );
   return model.languages?.some((value) => value === language || value === 'all') || false;
 }
 class ModelNotInstalled extends Error {
@@ -102,43 +104,34 @@ async function extract(file, directory, control) {
   child.stderr.on('data', (data) => {
     stderr = (stderr + data.toString()).slice(-4096);
   });
-  const unpack = tar.x({
-    cwd: directory,
-    strict: true,
-    preservePaths: false,
-    filter: (name, entry) => {
-      if (failure) return false;
-      try {
-        safePath(directory, name.replace(/\/$/, ''));
-        if (!['File', 'Directory', 'OldFile', 'ContiguousFile'].includes(entry.type))
-          throw new Error('Unsupported model archive member');
-        return true;
-      } catch (error) {
-        stop(error);
-        return false;
-      }
-    },
-  });
-  unpack.on('error', stop);
-  const unpacked = new Promise((resolve) => unpack.once('close', resolve)),
-    abort = () => stop(control.signal.reason || new TaskCancelled()),
+  async function* checkedInput() {
+    for await (const chunk of child.stdout) {
+      await control.wait();
+      if (failure) throw failure;
+      yield chunk;
+    }
+  }
+  const abort = () => stop(control.signal.reason || new TaskCancelled()),
     feeding = pipeline(input, child.stdin).catch(stop);
   control.signal.addEventListener('abort', abort, { once: true });
   if (control.cancelled) abort();
   try {
-    for await (const chunk of child.stdout) {
-      await control.wait();
-      if (failure) break;
-      const ready = unpack.write(chunk);
-      if (failure) break;
-      if (!ready) await once(unpack, 'drain', { signal: control.signal });
-    }
+    await tar.x({
+      input: checkedInput(),
+      cwd: directory,
+      strict: true,
+      preservePaths: false,
+      filter: (name, entry) => {
+        safePath(directory, name.replace(/\/$/, ''));
+        if (!['File', 'Directory', 'OldFile', 'ContiguousFile'].includes(entry.type))
+          throw new Error('Unsupported model archive member');
+        return true;
+      },
+    });
   } catch (error) {
     stop(error);
   } finally {
-    // end() closes partial entries too; don't abort the parser with open output files.
-    unpack.end();
-    await Promise.all([feeding, exited, unpacked]);
+    await Promise.all([feeding, exited]);
     control.signal.removeEventListener('abort', abort);
   }
   await control.wait();
@@ -444,7 +437,16 @@ class ModelManager {
     if (model.retired) throw new Error('Model ' + id + ' is no longer offered');
     if (this.isReady(id)) return this.path(id);
     const disk = fs.statfsSync(this.root);
-    if (disk.bavail * disk.bsize < model.size_bytes * 2) throw new Error('Insufficient disk space');
+    const downloads = (china ? model.china_downloads : null) || model.downloads;
+    // 原始文件会原位移动，归档则需要同时保留下载包和解包后的文件。
+    const unpacks = downloads ? downloads.some((item) => item.extract) : Boolean(model.directory);
+    const installedBytes = model.disk_size_bytes ?? model.size_bytes;
+    const requiredBytes =
+      (unpacks
+        ? model.size_bytes + Math.max(model.size_bytes, installedBytes)
+        : Math.max(model.size_bytes, installedBytes)) +
+      1024 * 1024;
+    if (disk.bavail * disk.bsize < requiredBytes) throw new Error('Insufficient disk space');
     const temp = await fsp.mkdtemp(path.join(this.root, '.download-'));
     activeInstallations.add(temp);
     let source = path.join(temp, 'model'),
@@ -456,7 +458,6 @@ class ModelManager {
         { flag: 'wx', mode: 0o600 },
       );
       await fsp.mkdir(source);
-      const downloads = (china ? model.china_downloads : null) || model.downloads;
       if (downloads) {
         let received = 0;
         for (const item of downloads) {

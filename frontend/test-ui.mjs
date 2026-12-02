@@ -1964,7 +1964,6 @@ assert.match(
   text(js),
   /const\s+installed\s+=\s+modelCatalog\s*\.filter\(\s*\(\s*model,?\s*\)\s+=>\s+model\s*\.kind\s+===\s+'llama-chat'\s+&&\s+modelPaths\s*\.has\(\s*model\s*\.id,?\s*\),?\s*\)/,
 );
-assert.match(text(css), /\.model-picker\{/);
 assert.doesNotMatch(text(css), /\.builtin-model-list\{/);
 assert.doesNotMatch(text(js), /ollama/i);
 assert.doesNotMatch(text(i18nData), /ollama/i);
@@ -2244,7 +2243,10 @@ assert.match(text(i18nData), /会后精修/);
 assert.match(text(js), /const languageModelDefaults/);
 assert.match(text(js), /const DEFAULT_REFINED_MODEL_ID = 'funasr-nano-int8';/);
 assert.match(text(desktopMain), /path\.join\(app\.getPath\('home'\), 'brevia'\)/);
-assert.match(text(desktopMain), /appendFile\(logFile\(\), line, 'utf8'\)/);
+assert.match(
+  text(desktopMain),
+  /appendFile\(logFile\(\), line, \{ encoding: 'utf8', mode: 0o600 \}\)/,
+);
 assert.match(text(desktopMain), /await migrateDataDir\(\)/);
 // 「语言 → 默认模型」现在只由 models.json 的 default_for_languages 决定，
 // 前端与后端读同一字段（设计文档 §2.6）。这里守住前端不再自己写一份 refined 表。
@@ -3238,12 +3240,21 @@ assert.match(text(js), /share\.openExternal/);
 assert.match(text(js), /meeting\.exportBundle/);
 assert.match(text(js), /filename_prefix: `\[\$\{exportContentLabel\[content\]\(\)\}\]`/);
 assert.match(text(js), /t\('会议录音'\)/);
-// 社交分享只带摘要,邮件/剪贴板带全文。
+// 社交分享和邮件只携带摘要，超长内容经文件或剪贴板分享。
 assert.match(text(js), /function makeExcerpt/);
 assert.match(text(js), /function markdownToPlainText/);
-// mailto 正文按编码后长度截断,避免 CJK 膨胀撑爆主进程 URL 上限。
-assert.match(text(js), /function buildMailto/);
-assert.match(text(js), /encodeURIComponent\(text\)\.length > maxEncodedBody/);
+{
+  const helpers = app.slice(
+    app.indexOf('function buildMailto('),
+    app.indexOf('// 把当前勾选的内容项'),
+  );
+  const excerpt = runInNewContext(`${helpers}; makeExcerpt('aaaaaaaa😀xyz', 10)`);
+  assert.equal(excerpt, 'aaaaaaaa…', 'sharing never splits an emoji');
+  const mailto = runInNewContext(`${helpers}; buildMailto('标题', '会😀'.repeat(1800))`);
+  const encodedBody = mailto.split('&body=')[1];
+  assert.ok(encodedBody.length <= 1600, 'mailto body stays within the URL encoding budget');
+  assert.match(decodeURIComponent(encodedBody), /^(会😀)+(会)?…$/);
+}
 assert.match(text(js), /share\.openExternal\(\{ url: buildMailto\(subject, text\) \}\)/);
 // 文本渠道可跨平台;系统分享面板仅在 darwin 上出现,文件经 meeting.export-bundle(mode: system) 走原生面板。
 assert.match(text(js), /window\.brevia\?\.platform === 'darwin'/);
@@ -3328,6 +3339,9 @@ assert.equal(
   MS.modelSupportsLanguage({ kind: 'nemo-transducer', languages: ['en'] }, 'auto'),
   true,
 );
+const englishOnlyParakeet = { kind: 'nemo-transducer', languages: ['en'], auto_language: false };
+assert.equal(MS.modelSupportsLanguage(englishOnlyParakeet, 'en'), true);
+assert.equal(MS.modelSupportsLanguage(englishOnlyParakeet, 'auto'), false);
 assert.equal(
   MS.modelSupportsLanguage({ kind: 'funasr-nano', languages: ['zh'] }, 'auto'),
   false,
@@ -3536,20 +3550,27 @@ assert.equal(reversedCatalog[0].id, 'vad', '显示排序不得改写原清单');
 const macModels = modelManifest.filter(
   (model) => !model.platforms || model.platforms.includes('darwin'),
 );
-const onboardingModelContext = {
-  refinedModels: () => MS.selectableRefinedModels(macModels),
-  asrCopy: asrCopyData,
-  manifestDefaultRefinedModelId: (language) => MS.declaredDefaultModelId(macModels, language),
-};
+const onboardingModelContext = {};
 runInNewContext(
   text(app).match(/function onboardingAsrModels\(\) \{[\s\S]*?\n\}/)[0],
   onboardingModelContext,
 );
-assert.deepEqual(
-  Array.from(onboardingModelContext.onboardingAsrModels(), (model) => model.id),
-  ['funasr-nano-mlx', 'qwen3-asr-0.6b-mlx', 'parakeet-tdt-0.6b-v3-mlx'],
-  '首启仅提供三个默认模型，其他模型留在设置的模型库中',
-);
+for (const platform of ['darwin', 'windows', 'linux']) {
+  const models = modelManifest.filter(
+    (model) => !model.platforms || model.platforms.includes(platform),
+  );
+  const active = MS.selectableRefinedModels(models);
+  onboardingModelContext.refinedModels = () => [...active, { id: 'bundled-asr', bundled: true }];
+  const choices = Array.from(onboardingModelContext.onboardingAsrModels(), (model) => model.id);
+  assert.deepEqual(
+    choices,
+    active.map((model) => model.id),
+    platform,
+  );
+  for (const language of asrCopyData.LOCALES)
+    for (const id of choices)
+      assert.ok(asrCopyData.model[language][id]?.tagline, `${language}: ${id}`);
+}
 assert.deepEqual(
   MS.visibleModels(macModels, 'zh')
     .filter((model) => model.stages.includes('refined'))
@@ -3560,6 +3581,7 @@ assert.deepEqual(
     'parakeet-tdt-0.6b-v3-mlx',
     'qwen3-asr-1.7b-mlx',
     'whisper-large-v3-turbo-mlx',
+    'nemotron-unified-0.6b-mlx',
   ],
 );
 
@@ -3966,13 +3988,10 @@ for (const name of Object.keys(DARK_AGNOSTIC)) {
 assert.match(text(css), /html\[data-theme=dark\] \.secondary\{color:#eee;border-color:#eee/);
 assert.doesNotMatch(
   text(css),
-  /\.meeting-color|\.model-icon/,
+  /\.meeting-color|\.model-icon|\.model-download-progress|\.summary-head\b|\.onboarding-setup-content/,
   'the unreferenced demo classes must stay deleted',
 );
-assert.match(
-  text(css),
-  /html\[data-theme=dark\] \.processing-bar i,html\[data-theme=dark\] \.model-download-progress i\{background-color:#fff/,
-);
+assert.match(text(css), /html\[data-theme=dark\] \.processing-bar i\{background-color:#fff/);
 assert.match(text(js), /document\.addEventListener\(\s*'scroll',[\s\S]{0,300}is-scrolling/);
 assert.match(text(js), /setTimeout\(\(\) => scroller\.classList\.remove\('is-scrolling'\), 900\)/);
 assert.match(text(js), /meeting\.exampleLocale === locale/);
@@ -4707,6 +4726,7 @@ for (const [kind, anchorState] of [
     modalDismissTimer: 42,
     confirmationAction: () => assert.fail('cancel must not confirm'),
     activeModal: 'confirmation',
+    stopSpeakerSamplePlayback() {},
     settingsModal: panel,
     storageConfirmationPage: {
       page,
@@ -6182,6 +6202,7 @@ const summaryNodes = {
   '.modal-body': { innerHTML: '' },
 };
 const summaryContext = {
+  BreviaI18n: meetingLanguages.window.BreviaI18n,
   document: { addEventListener() {} },
   locale: 'zh',
   t: (value) => localeContext.window.BreviaLocaleData.catalog.zh.labels[value] || value,
@@ -6542,9 +6563,13 @@ assert.doesNotMatch(
   /summary-head|data-open-summary-edit|data-regenerate-summary/,
   '纪要正文不再创建重复工具行',
 );
+assert.match(
+  summaryContext.renderMeetingSummary({ markdown: '# ملخص الاجتماع', language: 'ar' }),
+  /class="summary-body[^"]*" lang="ar" dir="rtl"/,
+);
 
 runInNewContext(
-  `${summaryFn('onlineProvider')}${summaryConst('const summaryProviderPresets = ', true)}${summaryConst('const summaryProviders = ')}\n${summaryFn('summaryProviderLabel')}${summaryFn('providerEntry')}${summaryFn('builtinModelPicker')}${summaryFn('builtinModelEmptyState')}${summaryConst('const RECOMMENDED_BUILTIN_MODEL_ID = ')}${summaryFn('renderModelConfigFields')}${summaryFn('renderModelConfigForm')}${summaryFn('renderSummaryModelForm')}${summaryFn('renderAiSettingsExample')}${summaryFn('advanceAiSettingsExample')}${summaryFn('operateAiSettingsExample')}${summaryFn('renderAiSettingsTabs')}${summaryFn('renderAiServiceChoice')}${summaryFn('renderSummaryModelModal')}`,
+  `${summaryFn('onlineProvider')}${summaryConst('const summaryProviderPresets = ', true)}${summaryConst('const summaryProviders = ')}\n${summaryFn('summaryProviderLabel')}${summaryFn('providerEntry')}${summaryFn('builtinModelDownloadState')}${summaryFn('builtinModelPicker')}${summaryFn('builtinModelEmptyState')}${summaryConst('const RECOMMENDED_BUILTIN_MODEL_ID = ')}${summaryFn('renderModelConfigFields')}${summaryFn('renderModelConfigForm')}${summaryFn('renderSummaryModelForm')}${summaryFn('renderAiSettingsExample')}${summaryFn('advanceAiSettingsExample')}${summaryFn('operateAiSettingsExample')}${summaryFn('renderAiSettingsTabs')}${summaryFn('renderAiServiceChoice')}${summaryFn('renderSummaryModelModal')}`,
   summaryContext,
 );
 // 设置预览使用固定会议数据，循环与手动采纳都只影响当前示例。
@@ -6634,21 +6659,18 @@ assert.match(
 assert.match(onboardingSummaryHtml, /type="submit" disabled/);
 summaryContext.modelDownloads.set('qwen3.5-2b-q4km', { received: 50, total: 100 });
 onboardingSummaryHtml = renderSummaryModal('built-in');
-assert.match(onboardingSummaryHtml, /data-download-model="qwen3\.5-2b-q4km" disabled/);
+assert.match(onboardingSummaryHtml, /data-config-model-download disabled/);
 assert.match(onboardingSummaryHtml, /50%/);
 summaryContext.modelDownloads.clear();
 onboardingSummaryHtml = renderSummaryModal('built-in', { installed: ['qwen3.5-2b-q4km'] });
 assert.doesNotMatch(onboardingSummaryHtml, /type="submit" disabled/);
-assert.doesNotMatch(onboardingSummaryHtml, /data-download-model=/);
+assert.match(onboardingSummaryHtml, /data-config-model-download hidden/);
 summaryContext.onboardingBuiltinProvider = false;
 let summaryHtml = renderSummaryModal('built-in', { installed: ['qwen3.5-2b-q4km'] });
-// 只列已安装的模型：装了 2B 就只出现 2B，没装的 4B 不出现在选择器里。
+// 已安装模型优先选中，未安装模型仍可选择并下载。
 assert.match(summaryHtml, /data-flow-select-choice="model" data-value="qwen3\.5-2b-q4km"/);
-assert.doesNotMatch(
-  summaryHtml,
-  /qwen3\.5-4b-q4km/,
-  'uninstalled built-in models must not be listed',
-);
+assert.match(summaryHtml, /data-flow-select-choice="model" data-value="qwen3\.5-4b-q4km"/);
+assert.match(summaryHtml, /data-flow-select-choice="summary-language" data-value="ar"/);
 assert.match(summaryHtml, /未安装|data-flow-select-choice/, 'the picker must be a select');
 assert.doesNotMatch(
   summaryHtml,
@@ -6661,10 +6683,10 @@ assert.doesNotMatch(summaryHtml, /whisper-large-v3/);
 assert.match(summaryHtml, /name="model" value="qwen3\.5-2b-q4km"/);
 assert.doesNotMatch(summaryHtml, /name="apiKey"|name="endpoint"/);
 assert.doesNotMatch(summaryHtml, /type="submit" disabled/);
-// 一个内置模型都没装时无从选择，保存必须禁用，并且要给一条去模型库的路。
+// 未安装模型时可下载或进入模型库，安装前禁用保存。
 summaryHtml = renderSummaryModal('built-in');
 assert.match(summaryHtml, /type="submit" disabled/);
-assert.doesNotMatch(summaryHtml, /data-flow-select-choice="model"/);
+assert.match(summaryHtml, /data-flow-select-choice="model"/);
 assert.match(summaryHtml, /data-open-models-from-config/);
 // 两个都装了才能挑，推荐角标落在 2B 上。
 summaryHtml = renderSummaryModal('built-in', { installed: ['qwen3.5-4b-q4km', 'qwen3.5-2b-q4km'] });
@@ -10513,6 +10535,7 @@ assert.equal(liveSpeakerContext.liveSegmentData.get('segment').text, 'Keep the t
     activeModal: '',
     state: { mentions: [mention] },
     active: mention,
+    seen: new Set([JSON.stringify([mention.meeting_id, mention.original])]),
     window: {
       brevia: { glossary: { list: () => new Promise((resolve) => responses.push(resolve)) } },
     },
@@ -10534,9 +10557,11 @@ assert.equal(liveSpeakerContext.liveSegmentData.get('segment').text, 'Keep the t
   responses[0]({ mentions: [] });
   await savedRefresh;
   assert.equal(closed, 0, '旧刷新不会收尾当前浮窗');
+  assert.equal(context.seen.size, 1, '旧刷新不会清除展示记录');
   responses[1]({ mentions: [{ ...mention, name: 'ACD' }] });
   await eventRefresh;
   assert.equal(closed, 1, '最新状态确认已处理后收起浮窗');
+  assert.equal(context.seen.size, 0, '已处理术语释放展示记录');
   assert.deepEqual(additions, [0]);
   const nextRefresh = context.refresh();
   responses[2]({ mentions: [mention] });

@@ -49,6 +49,8 @@ Mac ca. 43 MiB (45,5 MB), Windows 38 MB. Sprachmodelle werden separat herunterge
 
 Längere chinesische und englische Meetings können thematische Protokolle mit Quellenprüfung je Eintrag erzeugen; sonst bleiben die sieben Abschnitte erhalten. Über das Ursachendiagramm können Sie Aussagen im Transkript prüfen und anhören. Protokoll und Ursachenanalyse lassen sich getrennt exportieren. Sie können nach Sprechern filtern und Namen für eine ganze Besprechung ändern.
 
+Die Sprache des Protokolls lässt sich in den KI-Einstellungen separat wählen, auch Arabisch. Gemma 4 E4B ist als optionaler Download für lokale Protokolle verfügbar.
+
 ### KI-Notizen
 
 Notizen schreiben und mit KI Entscheidungen und Aufgaben herausarbeiten. Von den Notizen zu Originalaussagen und Aufnahme zurückspringen.

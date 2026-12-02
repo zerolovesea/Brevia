@@ -1,6 +1,11 @@
 const { createHash } = require('node:crypto');
 const { supportedRelation } = require('./meeting-evidence.cjs');
-const { splitByBudget, estimatedTokens, unsupportedFact } = require('./summary-facts.cjs');
+const {
+  extractSummaryParts,
+  splitByBudget,
+  estimatedTokens,
+  unsupportedFact,
+} = require('./summary-facts.cjs');
 
 const kinds = ['overview', 'finding', 'cause', 'decision', 'action', 'open', 'figure'];
 const normalize = (s) =>
@@ -10,10 +15,22 @@ const normalize = (s) =>
     .toLowerCase();
 const plain = (s) => typeof s === 'string' && s.trim().replace(/[\r\n#\[\]]+/g, ' ');
 
+function readJson(raw) {
+  try {
+    return JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+  } catch {
+    // JSON.parse 的报错可能包含模型复述的会议原文。
+    throw new SyntaxError('Invalid structured meeting notes');
+  }
+}
+
 function readTopics(raw, part, segments) {
-  const notes = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))?.notes;
+  const notes = readJson(raw)?.notes;
   if (!Array.isArray(notes)) throw new SyntaxError('Missing meeting notes');
-  const visible = [...part.matchAll(/^S(\d+) \[/gm)].map((m) => Number(m[1]));
+  const visible = [...part.matchAll(/^S(\d+) \[[^\]]*\] (.*)$/gm)].map((m) => {
+    const id = Number(m[1]);
+    return { id, excerpt: normalize(m[2]), original: normalize(segments[id - 1].text) };
+  });
   const rows = [];
   for (const note of notes) {
     const text = plain(note?.text);
@@ -24,7 +41,9 @@ function readTopics(raw, part, segments) {
     for (const ref of note.refs) {
       const anchor = typeof ref?.quote === 'string' && normalize(ref.quote);
       if (!anchor || anchor.length < 4) break;
-      const matches = visible.filter((id) => normalize(segments[id - 1].text).includes(anchor));
+      const matches = visible
+        .filter(({ excerpt, original }) => excerpt.includes(anchor) && original.includes(anchor))
+        .map(({ id }) => id);
       const given = Number(String(ref.id).replace(/^S/, ''));
       const id = matches.includes(given) ? given : matches.length === 1 && matches[0];
       if (!id) break;
@@ -33,6 +52,7 @@ function readTopics(raw, part, segments) {
     if (ids.length === note.refs.length)
       rows.push({ kind: note.kind, text, topic, ids: [...new Set(ids)] });
   }
+  if (notes.length && !rows.length) throw new SyntaxError('No notes with verifiable quotations');
   return rows;
 }
 
@@ -72,32 +92,28 @@ async function topicMinutes({
         ? '这是整场会议。用一至三条 overview 概括最终状态，涵盖会尾确认的决定并引用其段号。后续已推翻的提议只作历史背景。其他每项选最合适的一个分类，避免重复；保留行动的负责人和时限。'
         : 'This is the entire meeting. Use one to three overview items for the final status, including the confirmed closing decision and its source. Treat superseded proposals as historical. Give each detail a single best category and retain action owners and deadlines.'
       : '';
-  async function draft(part, depth = 0) {
-    await wait();
-    try {
-      const raw = await generate(
-        [
-          instruction,
-          !depth && wholeMeeting,
-          template + ' meeting; write in ' + language,
-          format,
-          part,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      );
-      const rows = readTopics(raw, part, segments);
-      if (!rows.length && estimatedTokens(part) > 450)
-        throw new SyntaxError('No notes with verifiable quotations');
-      return rows;
-    } catch (error) {
-      if (!limit(error) && !(depth < 2 && error instanceof SyntaxError)) throw error;
-      const halves = splitByBudget(part, Math.max(128, Math.ceil(estimatedTokens(part) / 2)));
-      if (halves.length < 2) throw error;
-      const rows = [];
-      for (const half of halves) rows.push(...(await draft(half, depth + 1)));
-      return rows;
-    }
+  function draft(part) {
+    return extractSummaryParts(
+      part,
+      async (source, _preceding, original) => {
+        const raw = await generate(
+          [
+            instruction,
+            original && wholeMeeting,
+            template + ' meeting; write in ' + language,
+            format,
+            source,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        );
+        const rows = readTopics(raw, source, segments);
+        if (!rows.length && estimatedTokens(source) > 450)
+          throw new SyntaxError('No notes with verifiable quotations');
+        return rows;
+      },
+      { limit, wait, retryMalformed: true },
+    );
   }
   const review =
     language === 'zh'
@@ -123,6 +139,7 @@ async function topicMinutes({
     const key = createHash('sha256')
       .update(
         JSON.stringify([
+          3,
           instruction,
           wholeMeeting,
           format,
@@ -147,7 +164,8 @@ async function topicMinutes({
     partials[index] = draftRows;
     preview?.(renderTopics(partials.flat(), headings, false), ++completed, blocks.length);
     if (cached) return draftRows;
-    async function edit(batch, repairNumbers = false) {
+    let reviewComplete = true;
+    async function edit(batch, repairNumbers = false, compact = false) {
       await wait();
       const speech = {};
       const items = batch.map((r, i) => {
@@ -171,11 +189,17 @@ async function topicMinutes({
         };
       });
       const prompt =
-        review + (repairNumbers ? numberCorrection : '') + '\n' + JSON.stringify({ speech, items });
+        review +
+        (repairNumbers ? numberCorrection : '') +
+        (compact
+          ? ' Return one concise sentence. Preserve qualifications, numbers, owners and deadlines; omit topic when it is unchanged.'
+          : '') +
+        '\n' +
+        JSON.stringify({ speech, items });
       if (batch.length === 1 || estimatedTokens(prompt) <= reviewBudget) {
         try {
           const raw = await generate(prompt);
-          const reply = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+          const reply = readJson(raw);
           // 部分本地模型会直接输出校订数组，或给完整对象多包一层数组。
           let edits = reply?.edits;
           if (Array.isArray(reply)) {
@@ -191,7 +215,7 @@ async function topicMinutes({
           const accepted = batch.flatMap((r, i) => {
             const entry = edits.find((e) => e?.n === i + 1);
             const text = plain(entry?.text),
-              topic = plain(entry?.topic);
+              topic = plain(entry?.topic) || (compact && r.topic);
             let kind = kinds.includes(entry?.kind) ? entry.kind : r.kind;
             if (text && /[?？]$/.test(text)) kind = 'open';
             const ids = Array.isArray(entry?.sources) && [...new Set(entry.sources)];
@@ -247,11 +271,18 @@ async function topicMinutes({
               accepted.push(...(await edit(retry, true)));
             } catch (error) {
               if (!limit(error) && !(error instanceof SyntaxError)) throw error;
+              reviewComplete = false;
             }
           }
           return accepted;
         } catch (error) {
-          if (batch.length < 2 || !(limit(error) || error instanceof SyntaxError)) throw error;
+          const limited = limit(error);
+          if (!limited && !(error instanceof SyntaxError)) throw error;
+          if (batch.length === 1) {
+            // 单条无法继续拆批时减少输出，仍按同一组原话核对。
+            if (limited && !compact) return edit(batch, repairNumbers, true);
+            throw error;
+          }
         }
       }
       const half = Math.ceil(batch.length / 2);
@@ -263,13 +294,15 @@ async function topicMinutes({
     const rows = draftRows.length ? await edit(draftRows) : [];
     partials[index] = rows;
     await wait();
-    store.run?.(
-      'INSERT OR REPLACE INTO summary_chunks SELECT id,?,?,? FROM meetings WHERE id=? AND deleted_at IS NULL',
-      index,
-      key,
-      JSON.stringify(rows),
-      meetingId,
-    );
+    // 保留本轮有依据的条目，下次重新核对曾遇到截断或无效响应的分块。
+    if (reviewComplete && (rows.length || !draftRows.length))
+      store.run?.(
+        'INSERT OR REPLACE INTO summary_chunks SELECT id,?,?,? FROM meetings WHERE id=? AND deleted_at IS NULL',
+        index,
+        key,
+        JSON.stringify(rows),
+        meetingId,
+      );
     return rows;
   });
   const rows = groups.flat();
@@ -300,8 +333,7 @@ async function topicMinutes({
         index;
       try {
         const raw = await generate(prompt);
-        const overview = JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''))?.overview;
-        const summarized = new Set();
+        const overview = readJson(raw)?.overview;
         const merged =
           Array.isArray(overview) &&
           overview.flatMap((r) => {
@@ -321,7 +353,6 @@ async function topicMinutes({
               )
             )
               return [];
-            for (const n of r.notes) summarized.add(candidates[n - 1]);
             return [
               {
                 kind: 'overview',
@@ -337,15 +368,18 @@ async function topicMinutes({
           ) {
             merged.unshift({ ...latestDecision, kind: 'overview' });
           }
-          // 被综合的分段摘要可能描述会中尚未拍板的状态，不再把它列为最终结论。
-          const supporting = rows.filter((r) => r.kind !== 'overview' || !summarized.has(r));
-          for (const r of supporting) {
-            if (r.kind === 'overview') {
-              r.kind = 'finding';
-              r.text =
-                (language === 'zh' ? '当时讨论中，' : 'At that point in the discussion, ') + r.text;
-            }
-          }
+          // 引用某条分段摘要不代表整条都已被概括。未完整复述的内容留在正文。
+          const supporting = rows.flatMap((row) => {
+            if (row.kind !== 'overview') return [row];
+            if (
+              merged.some(
+                (item) => item.text === row.text && row.ids.every((id) => item.ids.includes(id)),
+              )
+            )
+              return [];
+            const prefix = language === 'zh' ? '当时讨论中，' : 'At that point in the discussion, ';
+            return [{ ...row, kind: 'finding', text: prefix + row.text }];
+          });
           return renderTopics([...merged, ...supporting], headings, true);
         }
       } catch (error) {

@@ -123,17 +123,27 @@ const pins = [
     'llama-native.tar.gz',
     'ae8556670b17c25931cd39eb7c95617650eaf6091bbcff206750583ddde1acb4',
   ],
-  [
-    'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.1/sherpa-onnx/c-api/c-api.h',
-    'sherpa-headers/sherpa-onnx/c-api/c-api.h',
-    '5698f38ba09ad2bdf085c56a6cbbd7741acf15e25f4ce5c7097b9702cadf437f',
-  ],
 ];
 async function prepareSources(sources, sherpa, sha, asset) {
   fs.mkdirSync(sources, { recursive: true });
   for (const [url, name, sha] of pins) await download(url, path.join(sources, name), sha);
+  // CUDA 工件由上游单独发布，头文件必须与实际链接的工件版本一致。
+  const version = sherpa.split('-')[2];
+  const headerSha = {
+    'v2.0.1': '5698f38ba09ad2bdf085c56a6cbbd7741acf15e25f4ce5c7097b9702cadf437f',
+    'v2.0.3': '1f738de63a206328253ff471edda96b011fa1bd6f2a028f82967a7761abc2edd',
+  }[version];
+  if (!headerSha) throw new Error('Missing sherpa-onnx header digest: ' + version);
+  const releaseUrl = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/';
   await download(
-    `https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/${sherpa}.tar.bz2`,
+    'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/' +
+      version +
+      '/sherpa-onnx/c-api/c-api.h',
+    path.join(sources, 'sherpa-headers/sherpa-onnx/c-api/c-api.h'),
+    headerSha,
+  );
+  await download(
+    releaseUrl + version + '/' + sherpa + '.tar.bz2',
     path.join(sources, 'sherpa.tar.bz2'),
     sha,
     asset && `https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/assets/${asset}`,
@@ -178,17 +188,16 @@ async function copyLicenses(sources, engines) {
       '46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603',
     ],
     [
-      'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.1/LICENSE',
+      'https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v2.0.3/LICENSE',
       'sherpa-LICENSE',
       'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
     ],
-    [
-      'https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE',
-      'onnxruntime-LICENSE',
-      '2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c',
-    ],
   ])
     await download(url, path.join(licenses, name), sha);
+  fs.copyFileSync(
+    path.join(root, 'macos/inference/onnxruntime-LICENSE'),
+    path.join(licenses, 'onnxruntime-LICENSE'),
+  );
   for (const name of ['miniaudio.h', 'stb_vorbis.c']) {
     const text = fs.readFileSync(path.join(sources, name), 'utf8'),
       index = text.lastIndexOf('This software is available');
@@ -206,9 +215,9 @@ async function buildNative(cuda = false) {
         '678821853',
       ]
     : [
-        'sherpa-onnx-v2.0.1-win-x64-shared-MT-Release-no-tts-lib',
-        '21da6a8b92d63ca02ad41dbfc120012343aaaec2e5e02b14819c6b4f38004509',
-        '678775274',
+        'sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-no-tts-lib',
+        '06bfa330d96cba1963fc7f43df1049db785e0662724a15ff8eb8467d3086db16',
+        '781600449',
       ];
   const output = cuda ? path.join(out, 'cuda') : out;
   const sources = path.join(output, 'sources');

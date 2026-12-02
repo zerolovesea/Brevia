@@ -1,5 +1,13 @@
 const { estimatedTokens, splitByBudget } = require('./summary-facts.cjs');
 
+function readReview(raw) {
+  try {
+    return JSON.parse(raw.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, ''));
+  } catch {
+    throw new SyntaxError('Invalid glossary review response');
+  }
+}
+
 // 仅修订已有来源支持的条目，来源和人工编辑状态在写回前再次核对。
 async function reviewGlossary(worker, payload, generate, control) {
   const meeting = worker.store.getMeeting(payload.meeting_id, { compact: true });
@@ -58,8 +66,8 @@ async function reviewGlossary(worker, payload, generate, control) {
         part,
       { signal: control.signal, jsonMode: true },
     );
-    const parsed = JSON.parse(raw.trim().replace(/^\`\`\`(?:json)?\s*|\s*\`\`\`$/gi, ''));
-    for (const update of Array.isArray(parsed.updates) ? parsed.updates : []) {
+    const parsed = readReview(raw);
+    for (const update of Array.isArray(parsed?.updates) ? parsed.updates : []) {
       const claim = affected.find(
         (c) =>
           c.id === update.id &&
@@ -134,9 +142,9 @@ async function reviewGlossary(worker, payload, generate, control) {
         }),
       { signal: control.signal, jsonMode: true },
     );
-    const check = JSON.parse(raw.trim().replace(/^`{3}(?:json)?\s*|\s*`{3}$/gi, ''));
+    const check = readReview(raw);
     if (
-      check.supported !== true ||
+      check?.supported !== true ||
       typeof check.quote !== 'string' ||
       !check.quote.trim() ||
       !claim.sources.some((s) => s.text.includes(check.quote))

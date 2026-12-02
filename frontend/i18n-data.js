@@ -14242,6 +14242,19 @@
     //     有实测依据的差异（速度、内存）交给 speed/quality 刻度和体积去表达。
     const model = {
       zh: {
+        'parakeet-tdt-110m-int8': {
+          'tagline': '适合低配置设备的轻量英语识别模型，在本机按完整语音片段转写。',
+        },
+        'parakeet-redux-int8': {
+          'tagline': '下载包较小，支持英语、法语、德语等 25 种欧洲语言。',
+        },
+        'parakeet-ultra-int8': {
+          'tagline': '基于 Parakeet 的整段识别模型，面向 25 种欧洲语言，优先考虑识别准确率。',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'NVIDIA 的轻量 4-bit 模型，使用整段语音上下文转写。支持 25 种欧洲语言，需要指定语种。',
+        },
         'funasr-nano-int8': {
           tagline:
             '通义实验室推出的轻量语音识别模型，约 8 亿参数，面向中文语音场景。支持普通话、粤语和英语，可识别多种中文方言与地方口音，适合中文会议、访谈和日常讨论。采用量化版本在本机离线运行，兼顾识别效果与资源占用。',
@@ -14256,6 +14269,22 @@
         },
       },
       en: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            'Lightweight English transcription for lower-spec devices. Processes complete speech segments locally.',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            'A smaller download for English, French, German, and 22 other European languages.',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            'An accuracy-focused Parakeet model for complete speech segments in 25 European languages.',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'NVIDIA’s compact 4-bit model uses complete speech segments. Select one of its 25 supported European languages.',
+        },
         'funasr-nano-int8': {
           tagline:
             'Best for Chinese meetings. High accuracy on Chinese, covering Cantonese, other Chinese dialects, regional accents, and English.',
@@ -14270,6 +14299,22 @@
         },
       },
       es: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            'Transcripción en inglés para equipos con pocos recursos. Procesa segmentos completos de voz de forma local.',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            'Descarga más pequeña para inglés, francés, alemán y otras 22 lenguas europeas.',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            'Modelo Parakeet orientado a la precisión, que transcribe segmentos completos en 25 lenguas europeas.',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'El modelo compacto de 4 bits de NVIDIA procesa segmentos completos. Selecciona una de las 25 lenguas europeas compatibles.',
+        },
         'funasr-nano-int8': {
           tagline:
             'Ideal para reuniones en chino. Alta precisión en chino; cubre el cantonés, otros dialectos chinos, acentos regionales y el inglés.',
@@ -14284,6 +14329,22 @@
         },
       },
       ja: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            '低スペック端末向けの軽量な英語認識モデル。音声区間ごとに端末内で文字起こしします。',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            'ダウンロード容量が小さく、英語、フランス語、ドイツ語など欧州の 25 言語に対応します。',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            '精度を重視した Parakeet モデル。欧州の 25 言語で音声区間全体を文字起こしします。',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'NVIDIA の小型 4 ビットモデル。音声区間全体を使って文字起こしします。対応する欧州の 25 言語から選択してください。',
+        },
         'funasr-nano-int8': {
           tagline:
             '中国語の会議に最適。中国語の精度が高く、広東語などの中国語方言、各地のなまり、英語に対応します。',
@@ -14297,6 +14358,22 @@
         },
       },
       ko: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            '저사양 기기에 적합한 경량 영어 인식 모델입니다. 음성 구간 전체를 기기에서 전사합니다.',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            '다운로드 크기가 작으며 영어, 프랑스어, 독일어 등 유럽 언어 25개를 지원합니다.',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            '정확도를 우선하는 Parakeet 모델입니다. 유럽 언어 25개에서 음성 구간 전체를 전사합니다.',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'NVIDIA의 소형 4비트 모델입니다. 음성 구간 전체를 전사하며, 지원되는 유럽 언어 25개 중 하나를 선택해야 합니다.',
+        },
         'funasr-nano-int8': {
           tagline:
             '중국어 회의에 최적. 중국어 인식 정확도가 높고 광둥어 등 중국어 방언, 지역 억양, 영어를 지원합니다.',
@@ -14310,6 +14387,22 @@
         },
       },
       fr: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            'Transcription légère en anglais pour les appareils modestes. Traite localement des segments de parole complets.',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            'Téléchargement plus léger pour l’anglais, le français, l’allemand et 22 autres langues européennes.',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            'Modèle Parakeet axé sur la précision, pour transcrire des segments complets dans 25 langues européennes.',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'Le modèle compact 4 bits de NVIDIA transcrit des segments complets. Sélectionnez l’une des 25 langues européennes prises en charge.',
+        },
         'funasr-nano-int8': {
           tagline:
             'Idéal pour les réunions en chinois. Grande précision en chinois ; couvre le cantonais, d’autres dialectes chinois, les accents régionaux et l’anglais.',
@@ -14324,6 +14417,22 @@
         },
       },
       de: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            'Leichte englische Transkription für leistungsschwächere Geräte. Verarbeitet vollständige Sprachabschnitte lokal.',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            'Kleinerer Download für Englisch, Französisch, Deutsch und 22 weitere europäische Sprachen.',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            'Auf Genauigkeit ausgelegtes Parakeet-Modell für vollständige Sprachabschnitte in 25 europäischen Sprachen.',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'Das kompakte 4-Bit-Modell von NVIDIA verarbeitet vollständige Sprachabschnitte. Wählen Sie eine der 25 unterstützten europäischen Sprachen.',
+        },
         'funasr-nano-int8': {
           tagline:
             'Ideal für chinesische Besprechungen. Hohe Genauigkeit bei Chinesisch; deckt Kantonesisch, weitere chinesische Dialekte, regionale Akzente und Englisch ab.',
@@ -14338,6 +14447,22 @@
         },
       },
       ru: {
+        'parakeet-tdt-110m-int8': {
+          'tagline':
+            'Лёгкая модель распознавания английской речи для маломощных устройств. Обрабатывает целые фрагменты речи локально.',
+        },
+        'parakeet-redux-int8': {
+          'tagline':
+            'Меньший объём загрузки для английского, французского, немецкого и ещё 22 европейских языков.',
+        },
+        'parakeet-ultra-int8': {
+          'tagline':
+            'Модель Parakeet с упором на точность. Распознаёт целые фрагменты речи на 25 европейских языках.',
+        },
+        'nemotron-unified-0.6b-mlx': {
+          'tagline':
+            'Компактная 4-битная модель NVIDIA распознаёт целые фрагменты речи. Выберите один из 25 поддерживаемых европейских языков.',
+        },
         'funasr-nano-int8': {
           tagline:
             'Оптимально для встреч на китайском. Высокая точность для китайского; поддерживает кантонский и другие китайские диалекты, региональные акценты и английский.',
@@ -14444,41 +14569,57 @@
         '轻量高效，中文识别效果更佳。',
         '通用语音识别模型，支持多语言。',
         '在英语等西方语言上表现优异。',
+        '支持 30 种语言，体积大于 0.6B 版。',
+        '覆盖多种语言，自动检测语种。',
       ],
       en: [
         'Lightweight and efficient, with strong Chinese recognition.',
         'General speech recognition with multilingual support.',
         'Strong recognition for English and other European languages.',
+        'Supports 30 languages with a larger download than the 0.6B model.',
+        'Wide language coverage with automatic language detection.',
       ],
       es: [
         'Ligero y eficiente, con buen reconocimiento del chino.',
         'Reconocimiento de voz general en varios idiomas.',
         'Buen reconocimiento del inglés y otras lenguas europeas.',
+        'Admite 30 idiomas y ocupa más espacio que el modelo de 0.6B.',
+        'Amplia cobertura de idiomas con detección automática.',
       ],
       ja: [
         '軽量で効率的。中国語の認識に優れています。',
         '多言語に対応する汎用音声認識モデル。',
         '英語など欧州言語の認識に優れています。',
+        '30言語に対応。0.6B版よりダウンロード容量が大きくなります。',
+        '幅広い言語に対応し、話されている言語を自動検出します。',
       ],
       ko: [
         '가볍고 효율적이며 중국어 인식에 강합니다.',
         '여러 언어를 지원하는 범용 음성 인식 모델입니다.',
         '영어 등 유럽 언어 인식에 강합니다.',
+        '30개 언어를 지원하며 0.6B 모델보다 다운로드 용량이 큽니다.',
+        '다양한 언어를 지원하며 사용 언어를 자동으로 감지합니다.',
       ],
       fr: [
         'Léger et efficace, avec une bonne reconnaissance du chinois.',
         'Reconnaissance vocale générale et multilingue.',
         'Bonne reconnaissance de l’anglais et des autres langues européennes.',
+        'Prend en charge 30 langues et nécessite un téléchargement plus volumineux que la version 0.6B.',
+        'Large couverture linguistique avec détection automatique de la langue.',
       ],
       de: [
         'Leicht und effizient, mit guter chinesischer Spracherkennung.',
         'Allgemeine Spracherkennung für mehrere Sprachen.',
         'Gute Erkennung für Englisch und andere europäische Sprachen.',
+        'Unterstützt 30 Sprachen und benötigt einen größeren Download als die 0.6B-Version.',
+        'Breite Sprachabdeckung mit automatischer Spracherkennung.',
       ],
       ru: [
         'Лёгкая и эффективная модель с хорошим распознаванием китайского.',
         'Универсальная модель распознавания речи на разных языках.',
         'Хорошо распознаёт английский и другие европейские языки.',
+        'Поддерживает 30 языков и требует больше места, чем версия 0.6B.',
+        'Поддерживает множество языков и автоматически определяет язык речи.',
       ],
     };
     for (const locale of LOCALES) {
@@ -14488,6 +14629,8 @@
       model[locale]['qwen3-asr-0.6b-mlx'].onboarding = onboardingDescriptions[locale][1];
       model[locale]['parakeet-tdt-0.6b-v3-int8'].onboarding = onboardingDescriptions[locale][2];
       model[locale]['parakeet-tdt-0.6b-v3-mlx'].onboarding = onboardingDescriptions[locale][2];
+      model[locale]['qwen3-asr-1.7b-mlx'].onboarding = onboardingDescriptions[locale][3];
+      model[locale]['whisper-large-v3-turbo-mlx'].onboarding = onboardingDescriptions[locale][4];
     }
 
     // 推荐角标。用户在首启第 ① 步刚选过界面语言，「按界面语言推荐」是自明的，
@@ -14614,6 +14757,16 @@
   })();
 
   const builtinModelIntro = {
+    'gemma-4-e4b-q4_0': {
+      zh: 'Google 多语言模型，可在本机生成包括阿拉伯语在内的会议纪要。',
+      en: 'Google’s multilingual model for on-device meeting notes, including in Arabic.',
+      es: 'Modelo multilingüe de Google para actas locales, también en árabe.',
+      ja: 'アラビア語にも対応する Google の多言語ローカル議事録モデルです。',
+      ko: '아랍어 회의록도 기기에서 생성할 수 있는 Google의 다국어 모델입니다.',
+      fr: 'Modèle multilingue de Google pour générer des comptes rendus en local, y compris en arabe.',
+      de: 'Mehrsprachiges Modell von Google für lokale Besprechungsprotokolle, auch auf Arabisch.',
+      ru: 'Многоязычная модель Google для локального создания протоколов, в том числе на арабском.',
+    },
     'qwen3.5-4b-q4km': {
       zh: '阿里云 Qwen 团队推出的语言模型，约 40 亿参数，定位于质量优先的会议纪要生成。可根据中英文会议内容归纳议题、串联讨论脉络，提炼关键决策与待办事项，适合内容较多、讨论较复杂的会议。采用本地量化版本，运行时需要较多内存与计算资源，适合性能较强的设备；分析过程在本机完成。',
       en: 'Flagship of the Qwen3.5 small series. At 4B it rivals much larger models, giving the best Chinese/English notes. Best on a capable machine.',
@@ -15355,6 +15508,36 @@
       'Langue d’interface',
       'Anzeigesprache',
       'Язык интерфейса',
+    ],
+    '纪要语言': [
+      '纪要语言',
+      'Meeting notes language',
+      'Idioma del acta',
+      '議事録の言語',
+      '회의록 언어',
+      'Langue du compte rendu',
+      'Protokollsprache',
+      'Язык протокола',
+    ],
+    '跟随界面语言': [
+      '跟随界面语言',
+      'Use interface language',
+      'Usar el idioma de la interfaz',
+      '表示言語に合わせる',
+      '인터페이스 언어 사용',
+      'Utiliser la langue de l’interface',
+      'Anzeigesprache verwenden',
+      'Использовать язык интерфейса',
+    ],
+    '请先下载所需模型。': [
+      '请先下载所需模型。',
+      'Download the required model first.',
+      'Descarga primero el modelo necesario.',
+      '先に必要なモデルをダウンロードしてください。',
+      '먼저 필요한 모델을 다운로드하세요.',
+      'Téléchargez d’abord le modèle requis.',
+      'Laden Sie zuerst das benötigte Modell herunter.',
+      'Сначала скачайте нужную модель.',
     ],
     '浏览 {n} 次': [
       '浏览 {n} 次',

@@ -512,9 +512,16 @@ let expandedSpeakerProfileId = null;
 let editingSpeakerProfileId = null;
 const speakerSamples = new Map();
 const speakerSampleAudio = new Audio();
-speakerSampleAudio.addEventListener('ended', () => {
-  if (speakerSampleAudio._button) speakerSampleAudio._button.innerHTML = interfaceIcon('play');
-});
+let speakerSamplePlayback;
+function stopSpeakerSamplePlayback() {
+  if (!speakerSamplePlayback) return;
+  speakerSamplePlayback.button.innerHTML = interfaceIcon('play');
+  speakerSamplePlayback = undefined;
+  speakerSampleAudio.pause();
+  speakerSampleAudio.removeAttribute('src');
+  speakerSampleAudio.load();
+}
+speakerSampleAudio.addEventListener('ended', stopSpeakerSamplePlayback);
 function renderSpeakerProfileCard() {
   const copy = speakerProfileCopy[locale] || speakerProfileCopy.en;
   speakerProfileCard.querySelector('h2').textContent = t('声纹管理');
@@ -666,6 +673,7 @@ function currentSummaryConfig() {
   return {
     version: 2,
     enabled: summaryConfig.enabled,
+    language: summaryConfig.language,
     provider: summaryConfig.provider,
     providers: summaryConfig.providers,
   };
@@ -682,6 +690,7 @@ function applySummaryConfig(config) {
   summaryConfig = {
     version: 2,
     enabled: config?.enabled !== false,
+    language: config?.language,
     provider: summaryProviders.includes(config?.provider) ? config.provider : 'built-in',
     providers: config?.providers && typeof config.providers === 'object' ? config.providers : {},
   };
@@ -2148,7 +2157,11 @@ function refreshLocalizedTaskCards() {
     );
   }
 }
-async function generateMeetingSummary(meetingId, config = requestConfig(summaryConfig)) {
+async function generateMeetingSummary(
+  meetingId,
+  config = requestConfig(summaryConfig),
+  language = summaryConfig.language || locale,
+) {
   if (!meetingId) return;
   if (meetingActive) {
     showToast(t('实时会议中，结束后再生成会议纪要。'));
@@ -2160,7 +2173,7 @@ async function generateMeetingSummary(meetingId, config = requestConfig(summaryC
   }
   if (!config || (config.provider === 'built-in' && !modelPaths.has(config.model))) {
     if (config?.provider === 'built-in')
-      queueModelTask('summary.generate', { meeting_id: meetingId }, [config.model]);
+      queueModelTask('summary.generate', { meeting_id: meetingId, language }, [config.model]);
     showSummaryConfigCard();
     return;
   }
@@ -2175,7 +2188,7 @@ async function generateMeetingSummary(meetingId, config = requestConfig(summaryC
       model: config.model,
       format: config.format,
       key_reference: config.keyReference,
-      language: locale,
+      language,
       consent: true,
     });
     if (summary?.configuration_required) {
@@ -2251,11 +2264,15 @@ async function resumeReadyModelTasks() {
         if (currentMeetingDetail?.id === pending.payload.meeting_id)
           uiData.detail.summary.waitingModels = false;
         // 下载前用户选择了本地处理。即使等待期间切换到远程供应商，也只用该本地模型。
-        await generateMeetingSummary(pending.payload.meeting_id, {
-          provider: 'built-in',
-          model: pending.models[0],
-          format: summaryProviderPresets['built-in'].format,
-        });
+        await generateMeetingSummary(
+          pending.payload.meeting_id,
+          {
+            provider: 'built-in',
+            model: pending.models[0],
+            format: summaryProviderPresets['built-in'].format,
+          },
+          pending.payload.language,
+        );
       } else if (pending.task === 'meeting.refine') {
         await requestRefinement(pending.payload);
       } else if (pending.task === 'meeting.reconfigure') {
@@ -2405,7 +2422,7 @@ function renderModelDownloadQueue() {
       .map(([id, progress]) => {
         const itemRatio = progress.total ? Math.min(1, progress.received / progress.total) : 0;
         const status = progress.error
-          ? `<small class="download-error">${t('下载失败')}</small><p class="download-error-detail">${escapeHtml(progress.error)}</p>`
+          ? `<small class="download-error">${t('下载失败')}</small><p class="download-error-detail">${escapeHtml(userFacingError(progress.error))}</p>`
           : progress.cancelled
             ? ''
             : `<small>${progress.cancelling ? t('正在取消') : progress.paused ? t('暂停') : progress.total ? `${Math.round(itemRatio * 100)}%` : t('准备中')}</small>`;
@@ -2812,61 +2829,46 @@ prepareForm.addEventListener('click', (event) => {
 });
 /** 内置纪要模型的推荐项。与模型库、首启页一样只推荐一个，避免三处口径漂移。 */
 const RECOMMENDED_BUILTIN_MODEL_ID = 'qwen3.5-2b-q4km';
-/** 渲染内置纪要模型选择器。设置页仅列已安装模型；首启允许选择和下载。
- * @param {string} currentModelId 当前模型 id。@param {object[]} installed 候选模型。
- * @param {string} [hint] 说明文案。@param {boolean} [allowDownload] 是否提供首启下载入口。
- * @returns {string} 选择器标记。 */
-function builtinModelPicker(currentModelId, installed, hint, allowDownload = false) {
-  const copy = summaryModelCopy[locale] || summaryModelCopy.en;
+function builtinModelDownloadState(id) {
+  const progress = modelDownloads.get(id);
+  const inFlight = Boolean(progress && !progress.error && !progress.cancelled);
+  const labels = modelLabels[locale] || modelLabels.en;
+  return {
+    inFlight,
+    label: inFlight ? labels.downloading : labels.download,
+    detail:
+      (progress?.error && userFacingError(progress.error)) ||
+      (inFlight && progress.total
+        ? `${Math.round(Math.min(1, progress.received / progress.total) * 100)}%`
+        : ''),
+  };
+}
+function builtinModelPicker(selected, models) {
   const recommendedWord =
     (asrCopy.recommended || {})[locale] || (asrCopy.recommended || {}).en || '';
-  const options = installed.map((model) => [
+  const options = models.map((model) => [
     model.id,
     model.name,
     model.id === RECOMMENDED_BUILTIN_MODEL_ID ? recommendedWord : '',
   ]);
-  const selected = installed.find((model) => model.id === currentModelId) || installed[0];
-  const progress = modelDownloads.get(selected.id);
-  const inFlight = progress && !progress.error && !progress.cancelled;
-  const labels = modelLabels[locale] || modelLabels.en;
-  const downloadAction =
-    allowDownload && !modelPaths.has(selected.id)
-      ? `<button class="modal-action" type="button" data-download-model="${escapeHtml(selected.id)}"${inFlight ? ' disabled' : ''}>${interfaceIcon('download')}${escapeHtml(inFlight ? labels.downloading : labels.download)} · ${formatBytes(selected.size_bytes || 0)}</button>` +
-        (progress?.error
-          ? `<p class="summary-model-hint">${escapeHtml(progress.error)}</p>`
-          : inFlight && progress.total
-            ? `<p class="summary-model-hint">${Math.round(Math.min(1, progress.received / progress.total) * 100)}%</p>`
-            : '')
-      : '';
+  const { inFlight, label, detail } = builtinModelDownloadState(selected.id);
+  const installed = modelPaths.has(selected.id);
   const intro =
     builtinModelIntro[selected.id]?.[locale] || builtinModelIntro[selected.id]?.en || '';
-  return (
-    `<section class="preferences-model-picker">${renderPreferenceRow('本地模型', intro, desktopSelect('model', selected.id, options))}<div class="preferences-model-details">` +
-    `<div class="preferences-model-footer">${renderModelLibraryRatings(selected)}` +
-    (allowDownload
-      ? downloadAction +
-        (settingsModal.classList.contains('settings-page')
-          ? `<button class="text-button" type="button" data-open-models-from-config>${escapeHtml(t('管理模型库'))}</button>`
-          : '')
-      : `<button class="text-button" type="button" data-open-models-from-config>${escapeHtml(t('管理模型库'))}</button>`) +
-    '</div></div></section>' +
-    (allowDownload
-      ? ''
-      : `<p class="summary-model-hint">${escapeHtml(hint || copy.builtinHint)}</p>`)
-  );
+  return `<section class="preferences-model-picker">${renderPreferenceRow('本地模型', intro, desktopSelect('model', selected.id, options))}<div class="preferences-model-details"><div class="preferences-model-footer">${renderModelLibraryRatings(selected)}<button class="modal-action" type="button" data-download-model="${escapeHtml(selected.id)}" data-config-model-download${installed ? ' hidden' : ''}${inFlight ? ' disabled' : ''}>${interfaceIcon('download')}<span>${escapeHtml(label)}</span> · ${formatBytes(selected.size_bytes || 0)}</button><p class="summary-model-hint" data-config-model-progress${installed || !detail ? ' hidden' : ''}>${escapeHtml(detail)}</p>${!onboardingBuiltinProvider ? `<button class="text-button" type="button" data-open-models-from-config>${escapeHtml(t('管理模型库'))}</button>` : ''}</div></div></section>`;
 }
-/** 一个内置模型都没装时的空状态：不留死路，直接给去模型库的路。@param {string} storedModelId 配置里记着的模型 id（回填用，可能未安装）。@returns {string} 空状态标记。 */
-function builtinModelEmptyState(storedModelId) {
+/** 模型清单未就绪时保留模型库入口。 */
+function builtinModelEmptyState() {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   return (
-    `<input type="hidden" name="model" value="${escapeHtml(storedModelId)}" />` +
+    '<input type="hidden" name="model" value="" />' +
     `<div class="preferences-model-empty"><p class="summary-model-hint">${escapeHtml(t('还没有下载内置 AI 模型。'))}</p>` +
     `<button class="modal-action" type="button" data-open-models-from-config>${escapeHtml(t('管理模型库'))}</button></div>` +
     `<p class="summary-model-hint">${escapeHtml(copy.builtinHint)}</p>`
   );
 }
 /** 渲染纪要模型配置表单：单选供应商 + 按供应商条件显示的字段。@returns {string} */
-function renderModelConfigFields(config, selectedModel, { required = true, hint } = {}) {
+function renderModelConfigFields(config, selectedModel, { required = true } = {}) {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const provider = config.provider;
   const preset = summaryProviderPresets[provider];
@@ -2889,30 +2891,16 @@ function renderModelConfigFields(config, selectedModel, { required = true, hint 
   let builtinModelList = '';
   let currentModelId = '';
   if (isBuiltin) {
-    const installed = modelCatalog.filter(
-      (model) =>
-        model.kind === 'llama-chat' &&
-        (onboardingBuiltinProvider ||
-          settingsModal.classList.contains('settings-page') ||
-          modelPaths.has(model.id)),
-    );
-    const stored = modelPaths.has(entry.model) ? entry.model : '';
-    currentModelId = installed.some((model) => model.id === selectedModel)
-      ? selectedModel
-      : stored ||
-        (onboardingBuiltinProvider &&
-          installed.find((model) => model.id === RECOMMENDED_BUILTIN_MODEL_ID)?.id) ||
-        installed.find((model) => modelPaths.has(model.id))?.id ||
-        installed[0]?.id ||
-        '';
-    builtinModelList = installed.length
-      ? builtinModelPicker(
-          currentModelId,
-          installed,
-          hint,
-          onboardingBuiltinProvider || settingsModal.classList.contains('settings-page'),
-        )
-      : builtinModelEmptyState(stored);
+    const models = modelCatalog.filter((model) => model.kind === 'llama-chat' && !model.retired);
+    const selected =
+      models.find((model) => model.id === selectedModel) ||
+      models.find((model) => model.id === entry.model) ||
+      (onboardingBuiltinProvider &&
+        models.find((model) => model.id === RECOMMENDED_BUILTIN_MODEL_ID)) ||
+      models.find((model) => modelPaths.has(model.id)) ||
+      models[0];
+    currentModelId = selected?.id || '';
+    builtinModelList = selected ? builtinModelPicker(selected, models) : builtinModelEmptyState();
   } else {
     // 固定供应商的请求地址由代码派生，只有自定义供应商才让用户填写。
     const requiredAttr = required ? ' required' : '';
@@ -2934,8 +2922,24 @@ function renderModelConfigFields(config, selectedModel, { required = true, hint 
 function renderModelConfigForm(config, formClass, selectedModel) {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const fields = renderModelConfigFields(config, selectedModel);
-  const state = JSON.stringify(config) === JSON.stringify(summaryConfig) ? 'saved' : 'dirty';
-  return `<form class="${formClass} preferences-form">${fields.markup}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${config.provider !== 'built-in' ? `<button class="secondary" type="button" data-test-model-connection>${t('测试连接')}</button>` : ''}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
+  const state =
+    JSON.stringify(config) === JSON.stringify(summaryConfig) &&
+    (!selectedModel || selectedModel === providerEntry(summaryConfig).model)
+      ? 'saved'
+      : 'dirty';
+  const languages = [
+    ['', t('跟随界面语言')],
+    ...[...BreviaI18n.languageCodes, 'ar'].map((code) => [
+      code,
+      BreviaI18n.languageName(locale, code),
+    ]),
+  ];
+  const language = renderPreferenceRow(
+    '纪要语言',
+    '',
+    desktopSelect('summary-language', config.language || '', languages),
+  );
+  return `<form class="${formClass} preferences-form">${fields.markup}${language}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${config.provider !== 'built-in' ? `<button class="secondary" type="button" data-test-model-connection>${t('测试连接')}</button>` : ''}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
 }
 function renderSummaryModelForm() {
   return renderModelConfigForm(
@@ -3013,6 +3017,7 @@ function renderAiServiceChoice(config) {
 function replaceModalBody(kind, markup) {
   settingsModal.querySelector('.modal-title > .summary-enabled-control')?.remove();
   const body = settingsModal.querySelector('.modal-body');
+  if (body.dataset.contentKind === 'speaker-profiles') stopSpeakerSamplePlayback();
   const panel = settingsModal.querySelector('.modal-panel');
   const same = !settingsModal.hidden && body.dataset.contentKind === kind;
   const scrollTop = body.scrollTop;
@@ -3114,7 +3119,7 @@ function renderAiAssistModal() {
   });
   replaceModalBody(
     'ai-assist',
-    `${renderAiSettingsTabs('ai-assist')}${page ? '<div class="preferences-ai-panel">' : ''}<form id="ai-assist-config-form" class="ai-assist-config-form preferences-form"><label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(t('让 AI 在会议中帮你发现重点、提取待办并整理笔记。'))}"><b>${t('AI 笔记')}</b></span><span class="preference-control"><input aria-label="${escapeHtml(t('AI 笔记'))}" type="checkbox" name="enabled" form="ai-assist-config-form" data-ai-settings-enabled${config.enabled ? ' checked' : ''} /></span></label>${renderAiServiceChoice(config)}${fields.markup}<fieldset class="preferences-choice-row"><legend>${t('主动性')}</legend><div class="preference-copy" aria-hidden="true">${t('主动性')}</div><div class="preferences-choice-options">${levels}</div></fieldset>${warning}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(JSON.stringify(config) === JSON.stringify(aiAssistConfig) ? 'saved' : 'dirty')}<button class="secondary" data-cancel-model-config type="button">${t('取消')}</button><button class="modal-action" type="submit"${fields.saveDisabled && config.enabled ? ' disabled' : ''}>${t('保存配置')}</button></footer></form>${page ? '</div>' : ''}`,
+    `${renderAiSettingsTabs('ai-assist')}${page ? '<div class="preferences-ai-panel">' : ''}<form id="ai-assist-config-form" class="ai-assist-config-form preferences-form"><label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(t('让 AI 在会议中帮你发现重点、提取待办并整理笔记。'))}"><b>${t('AI 笔记')}</b></span><span class="preference-control"><input aria-label="${escapeHtml(t('AI 笔记'))}" type="checkbox" name="enabled" form="ai-assist-config-form" data-ai-settings-enabled${config.enabled ? ' checked' : ''} /></span></label>${renderAiServiceChoice(config)}${fields.markup}<fieldset class="preferences-choice-row"><legend>${t('主动性')}</legend><div class="preference-copy" aria-hidden="true">${t('主动性')}</div><div class="preferences-choice-options">${levels}</div></fieldset>${warning}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(JSON.stringify(config) === JSON.stringify(aiAssistConfig) && (!selectedAiAssistBuiltinModel || selectedAiAssistBuiltinModel === providerEntry(aiAssistConfig).model) ? 'saved' : 'dirty')}<button class="secondary" data-cancel-model-config type="button">${t('取消')}</button><button class="modal-action" type="submit"${fields.saveDisabled && config.enabled ? ' disabled' : ''}>${t('保存配置')}</button></footer></form>${page ? '</div>' : ''}`,
   );
   if (!page) {
     const toggle = settingsModal.querySelector('.modal-body .summary-enabled-control');
@@ -3175,7 +3180,8 @@ function renderSpeakerProfileModal() {
   );
 }
 speakerSampleAudio.addEventListener('timeupdate', () => {
-  const id = speakerSampleAudio._button?.dataset.playSpeakerSample;
+  const id = speakerSamplePlayback?.button.dataset.playSpeakerSample;
+  if (!id) return;
   const input = [...settingsModal.querySelectorAll('[data-speaker-sample-seek]')].find(
     (item) => item.dataset.speakerSampleSeek === id,
   );
@@ -3263,22 +3269,25 @@ function shareTranscriptText() {
 // 按「编码后长度」而非字符数截断,保证最终 URL 稳定落在安全范围(远低于 8000)。整篇正文
 // 应通过附件或「复制到剪贴板」传递,mailto 只带开头。
 function buildMailto(subject, body, maxEncodedBody = 1600) {
-  let text = body || '';
-  while (text && encodeURIComponent(text).length > maxEncodedBody) {
-    // 每次砍掉约 10%,直到编码后长度达标;CJK 下几次即可收敛。
-    text = text.slice(0, Math.max(1, Math.floor(text.length * 0.9)));
-  }
-  if (text && text.length < (body || '').length) text = `${text.trimEnd()}…`;
-  return `mailto:?subject=${encodeURIComponent(subject || '')}&body=${encodeURIComponent(text)}`;
+  const title = makeExcerpt(subject, 120);
+  const text = makeExcerpt(body, maxEncodedBody, maxEncodedBody);
+  return `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(text)}`;
 }
-// 通用截断：先按字符数,再按「URL 编码后长度」二次截断,避免 CJK 编码膨胀后超过主进程 URL 上限。
-function makeExcerpt(text, limit) {
+// 按 Unicode 码点截断，并为省略号留出字符和 URL 编码预算。
+function makeExcerpt(text, limit, maxEncoded = 7000) {
   if (!text) return '';
-  let value = text.length > limit ? `${text.slice(0, Math.max(1, limit - 1)).trimEnd()}…` : text;
-  const maxEncoded = 7000;
-  while (value && encodeURIComponent(value).length > maxEncoded)
-    value = value.slice(0, Math.max(1, Math.floor(value.length * 0.9)));
-  if (value && value.length < text.length) value = `${value.trimEnd()}…`;
+  let value = '';
+  let encoded = 0;
+  let ellipsisAt = 0;
+  for (const point of text) {
+    const character = point.replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+    encoded += encodeURIComponent(character).length;
+    if (value.length + character.length > limit || encoded > maxEncoded) {
+      return `${value.slice(0, ellipsisAt).trimEnd()}…`;
+    }
+    value += character;
+    if (value.length < limit && encoded <= maxEncoded - 9) ellipsisAt = value.length;
+  }
   return value;
 }
 // 把当前勾选的内容项交给主进程导出/打包/分享。mode: save 保存对话框, reveal 在文件夹中显示, system 系统分享面板。
@@ -3523,15 +3532,23 @@ function updateExportBuilderState() {
     btn.disabled = count === 0 || (kind === 'text' && !hasText);
   });
 }
-/** 模型事件只刷新内置模型选择，不打断在线配置表单的输入和焦点。 */
-function refreshModelConfigModels() {
-  const config =
-    activeModal === 'summary-model'
-      ? summaryConfigDraft
-      : activeModal === 'ai-assist'
-        ? aiAssistConfigDraft
-        : null;
-  if (config?.provider === 'built-in') renderModal(activeModal);
+/** 下载事件只更新当前模型的状态，避免拆掉已展开的下拉和保存反馈。 */
+function refreshModelConfigModels(modelId) {
+  const button = settingsModal.querySelector('[data-config-model-download]');
+  if (!button || button.dataset.downloadModel !== modelId) return;
+  const form = button.form;
+  if (!form || form.dataset.savePending === 'true') return;
+  const installed = modelPaths.has(modelId);
+  const { inFlight, label, detail } = builtinModelDownloadState(modelId);
+  button.hidden = installed;
+  button.disabled = inFlight;
+  const caption = button.querySelector('span');
+  if (caption.textContent !== label) caption.textContent = label;
+  const status = form.querySelector('[data-config-model-progress]');
+  status.hidden = installed || !detail;
+  if (status.textContent !== detail) status.textContent = detail;
+  const required = activeModal !== 'ai-assist' || aiAssistConfigDraft?.enabled;
+  form.querySelector('[type="submit"]').disabled = Boolean(required && !installed);
 }
 
 /** 渲染一个设置模态框。@param {'models'|'storage'|'summary-model'} kind 请求的模态框。@returns {void} */
@@ -3597,7 +3614,10 @@ function renderModal(kind) {
     settingsModal.querySelector('.modal-title p').textContent = t(
       '手机录音，电脑转写。也可以离线录音，稍后确认上传。',
     );
-    if (!same) body.replaceChildren(mobileConnectionContent);
+    if (!same) {
+      stopSpeakerSamplePlayback();
+      body.replaceChildren(mobileConnectionContent);
+    }
     body.dataset.contentKind = kind;
     mobileConnectionContent.hidden = false;
     return;
@@ -3812,7 +3832,7 @@ function renderModelLibrary() {
           }
           let status = '';
           if (progress?.error) {
-            status = `<p class="model-transfer-error">${interfaceIcon('warning')}${escapeHtml(progress.error)}</p>`;
+            status = `<p class="model-transfer-error">${interfaceIcon('warning')}${escapeHtml(userFacingError(progress.error))}</p>`;
           } else if (inFlight) {
             status =
               '<div class="model-transfer"><div><span data-transfer-state></span><span data-transfer-quantity></span></div><progress max="100"></progress></div>';
@@ -4006,6 +4026,7 @@ let confirmationAction;
 let storageConfirmationPage;
 function openConfirmation(title, detail, action, anchor, subject) {
   modalRequestRevision += 1;
+  stopSpeakerSamplePlayback();
   clearTimeout(modalDismissTimer);
   closeMeetingMenus(true);
   if (
@@ -4086,6 +4107,10 @@ async function openModal(kind) {
     settingsModal.querySelector('.modal-body').dataset.contentKind === kind &&
     !settingsModal.classList.contains('modal-leave');
   if (same) return;
+  if (previousModal === 'models' && kind !== 'models') {
+    modelsReturnTo = null;
+    modelsReturnToPending = null;
+  }
   if (kind === 'glossary') {
     await glossaryUI.refresh();
     if (revision !== modalRequestRevision) return;
@@ -4193,6 +4218,7 @@ function refreshPermissionSettings() {
 function closeModal() {
   modalRequestRevision += 1;
   if (settingsModal.hidden) return;
+  stopSpeakerSamplePlayback();
   if (storageConfirmationPage) {
     clearTimeout(modalDismissTimer);
     const { page, kind, returnFocus, returnDeviceId, scrollTop } = storageConfirmationPage;
@@ -4645,12 +4671,9 @@ function dismissOnboardingPage(next) {
 // 识别模型文案（8 语种）由 asr-copy.js 提供；这里只做取值与回退。
 const asrText = (group, fallback = 'en') =>
   (asrCopy[group] || {})[locale] || (asrCopy[group] || {})[fallback] || {};
-/** 首启只列出承担默认语言的模型，其余模型在设置中按需下载。@returns {object[]} */
+/** 首启使用当前平台的识别模型清单，随应用安装的模型另行展示。 */
 function onboardingAsrModels() {
-  const defaults = new Set(
-    asrCopy.LOCALES.map((language) => manifestDefaultRefinedModelId(language)),
-  );
-  return refinedModels().filter((model) => !model.bundled && defaults.has(model.id));
+  return refinedModels().filter((model) => !model.bundled);
 }
 /** 首启默认勾选：按界面语言推导的推荐模型。
  *
@@ -5386,6 +5409,7 @@ speakerProfileCard
 // 去凑 i18n 里的名字），但它没有任何读者：installModel / deleteInstalledModel /
 // isModelInstalled 三个函数只是为了喂它。整条链路已删除。
 const modelPaths = new Map();
+const modelPathLookups = new Map();
 /** 热切换当前会议的实时配置（语言/整句识别模型）。@param {object} changes 部分配置。@returns {Promise<void>} */
 async function reconfigureLive(changes) {
   const meetingId = breviaClient?.state.meeting?.id;
@@ -5953,6 +5977,17 @@ settingsModal.addEventListener('click', async (event) => {
       if (aiForm) selectedAiAssistBuiltinModel = value;
       else selectedBuiltinModel = value;
       renderModal(activeModal === 'ai-assist' ? 'ai-assist' : 'summary-model');
+      settingsModal
+        .querySelector('.preferences-model-picker [data-flow-select-toggle]')
+        ?.focus({ preventScroll: true });
+      return;
+    }
+    if (choiceName === 'summary-language') {
+      summaryConfigDraft.language = value || undefined;
+      renderModal('summary-model');
+      settingsModal
+        .querySelector('[name="summary-language"]')
+        ?.previousElementSibling?.focus({ preventScroll: true });
       return;
     }
     // 导出与分享面板里的格式选择。
@@ -5970,7 +6005,9 @@ settingsModal.addEventListener('click', async (event) => {
     modelsReturnTo = activeModal === 'ai-assist' ? 'ai-assist' : 'summary-model';
     modelsReturnToPending = new Set(
       modelCatalog
-        .filter((model) => model.kind === 'llama-chat' && !modelPaths.has(model.id))
+        .filter(
+          (model) => model.kind === 'llama-chat' && !model.retired && !modelPaths.has(model.id),
+        )
         .map((model) => model.id),
     );
     activeModal = 'models';
@@ -5996,26 +6033,38 @@ settingsModal.addEventListener('click', async (event) => {
   }
   const playSpeakerSample = event.target.closest('[data-play-speaker-sample]');
   if (playSpeakerSample) {
-    if (speakerSampleAudio._button === playSpeakerSample && !speakerSampleAudio.paused) {
+    if (speakerSamplePlayback?.button === playSpeakerSample && !speakerSampleAudio.paused) {
+      speakerSamplePlayback = { button: playSpeakerSample };
       speakerSampleAudio.pause();
       playSpeakerSample.innerHTML = interfaceIcon('play');
       return;
     }
-    speakerSampleAudio.pause();
-    if (speakerSampleAudio._button) speakerSampleAudio._button.innerHTML = interfaceIcon('play');
-    const sample = [...speakerSamples.values()]
-      .flat()
-      .find((item) => item.id === playSpeakerSample.dataset.playSpeakerSample);
+    const shownProfile = settingsModal.querySelector(
+      '[data-toggle-speaker-samples][aria-pressed="true"]',
+    );
+    const sample = speakerSamples
+      .get(shownProfile?.dataset.toggleSpeakerSamples)
+      ?.find((item) => item.id === playSpeakerSample.dataset.playSpeakerSample);
     if (!sample?.audio_path) {
       showToast(t('未找到录音文件'));
       return;
     }
+    const resume =
+      speakerSamplePlayback?.button === playSpeakerSample && speakerSampleAudio.hasAttribute('src');
+    if (!resume) stopSpeakerSamplePlayback();
+    const playback = { button: playSpeakerSample };
+    speakerSamplePlayback = playback;
     try {
-      speakerSampleAudio.src = await window.brevia.audioUrl(sample.audio_path);
-      speakerSampleAudio._button = playSpeakerSample;
+      if (!resume) {
+        const url = await window.brevia.audioUrl(sample.audio_path);
+        if (speakerSamplePlayback !== playback) return;
+        speakerSampleAudio.src = url;
+      }
       await speakerSampleAudio.play();
-      playSpeakerSample.innerHTML = interfaceIcon('pause');
+      if (speakerSamplePlayback === playback) playSpeakerSample.innerHTML = interfaceIcon('pause');
     } catch (error) {
+      if (speakerSamplePlayback !== playback) return;
+      stopSpeakerSamplePlayback();
       showToast(error.message, undefined, 'error');
     }
     return;
@@ -6044,9 +6093,9 @@ settingsModal.addEventListener('click', async (event) => {
   const deleteSpeakerProfile = event.target.closest('[data-delete-speaker-profile]');
   if (deleteSpeakerProfile) {
     try {
-      await window.brevia?.speakerProfile.delete({
-        profile_id: deleteSpeakerProfile.dataset.deleteSpeakerProfile,
-      });
+      const profileId = deleteSpeakerProfile.dataset.deleteSpeakerProfile;
+      await window.brevia?.speakerProfile.delete({ profile_id: profileId });
+      speakerSamples.delete(profileId);
       speakerProfiles = await window.brevia.speakerProfile.list();
     } catch (error) {
       showToast(error.message, undefined, 'error');
@@ -6079,7 +6128,8 @@ settingsModal.addEventListener('click', async (event) => {
     dismissedModelDownloadIds = [];
     modelDownloads.set(modelId, { received: 0, total: 0 });
     const downloadModal = activeModal;
-    renderModal(downloadModal);
+    if (download.matches('[data-config-model-download]')) refreshModelConfigModels(modelId);
+    else renderModal(downloadModal);
     renderModelDownloadQueue();
     try {
       if (window.brevia) await window.brevia.models.download(modelDownloadPayload(modelId));
@@ -6088,7 +6138,10 @@ settingsModal.addEventListener('click', async (event) => {
       modelDownloads.set(modelId, { error: error.message });
       showToast(error.message, undefined, 'error');
     }
-    if (activeModal === downloadModal) renderModal(downloadModal);
+    if (activeModal === downloadModal) {
+      if (download.matches('[data-config-model-download]')) refreshModelConfigModels(modelId);
+      else renderModal(downloadModal);
+    }
     return;
   }
   const deleteModel = event.target.closest('[data-delete-model]');
@@ -6096,11 +6149,13 @@ settingsModal.addEventListener('click', async (event) => {
     const modelId = deleteModel.dataset.deleteModel;
     try {
       if (window.brevia) await window.brevia.models.delete({ model_id: modelId });
+      modelPathLookups.delete(modelId);
       modelPaths.delete(modelId);
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
-    renderModal('models');
+    if (activeModal === 'models') renderModal('models');
+    else refreshModelConfigModels(modelId);
     return;
   }
   const openModelFolder = event.target.closest('[data-open-model-folder]');
@@ -6133,7 +6188,7 @@ settingsModal.addEventListener('input', (event) => {
   }
   if (event.target.matches('[data-speaker-sample-seek]')) {
     if (
-      speakerSampleAudio._button?.dataset.playSpeakerSample ===
+      speakerSamplePlayback?.button.dataset.playSpeakerSample ===
       event.target.dataset.speakerSampleSeek
     )
       speakerSampleAudio.currentTime = Number(event.target.value);
@@ -6246,6 +6301,10 @@ function saveModelConfig(form, config, keyPrefix, values = Object.fromEntries(ne
   const entry = { model: (values.model || '').trim() };
   if (!entry.model) {
     showToast(modelMissingMessage);
+    return false;
+  }
+  if (provider === 'built-in' && !modelPaths.has(entry.model)) {
+    showToast(t('请先下载所需模型。'));
     return false;
   }
   if (preset.needsEndpoint) {
@@ -6373,9 +6432,9 @@ settingsModal.addEventListener('submit', async (event) => {
         const enabled = values.enabled === 'on';
         const configured = Boolean(
           values.model?.trim() &&
-            (aiAssistConfigDraft.provider === 'built-in' ||
-              values.apiKey ||
-              providerEntry(aiAssistConfigDraft).keyReference),
+            (aiAssistConfigDraft.provider === 'built-in'
+              ? modelPaths.has(values.model)
+              : values.apiKey || providerEntry(aiAssistConfigDraft).keyReference),
         );
         if (
           (enabled || configured) &&
@@ -6424,6 +6483,7 @@ settingsModal.addEventListener('submit', async (event) => {
         event.preventDefault();
         if (!saveModelConfig(event.target, summaryConfigDraft, 'summary', formValues)) return;
         summaryConfig.provider = summaryConfigDraft.provider;
+        summaryConfig.language = summaryConfigDraft.language;
         summaryConfig.providers = summaryConfigDraft.providers;
         summaryConfigRevision += 1;
         selectedBuiltinModel = '';
@@ -6462,6 +6522,8 @@ settingsModal.addEventListener('submit', async (event) => {
       });
       const status = form.querySelector('[data-save-state="saving"]');
       if (status) status.outerHTML = renderSaveState('dirty');
+      const model = form.querySelector('[data-config-model-download]');
+      if (form.isConnected && model) refreshModelConfigModels(model.dataset.downloadModel);
     }
     return;
   }
@@ -11755,6 +11817,7 @@ function applyInitializationResult(result) {
     .filter((model) => model.status === 'ready' && model.path)
     .forEach((model) => modelPaths.set(model.id, model.path));
   deviceReport = result.device || null;
+  modelPathLookups.clear();
   renderSpeakerProfileCard();
   renderMeetingList();
   renderPrepareSelects();
@@ -12298,36 +12361,63 @@ if (window.brevia) {
       paused: false,
     });
     scheduleModelLibraryRender(model_id);
-    refreshModelConfigModels();
+    refreshModelConfigModels(model_id);
     scheduleRequiredModelsCardRender();
   });
   window.brevia.on('model.status', ({ model_id, status, error }) => {
     if (status === 'ready') {
-      modelDownloads.delete(model_id);
-      requiredModelIds.delete(model_id);
-      if (onboardingModelIds.includes(model_id) && window.BreviaOnboarding.modelReady(model_id))
-        showOfflineTranscriptionReady();
+      const lookup = Symbol();
+      modelPathLookups.set(model_id, lookup);
       window.brevia.models
         .list()
         .then((models) => {
+          if (modelPathLookups.get(model_id) !== lookup) return;
+          modelDownloads.delete(model_id);
           modelCatalog = models;
           const model = models.find((item) => item.id === model_id);
-          if (model?.path) modelPaths.set(model_id, model.path);
+          const ready = model?.status === 'ready' && model.path;
+          if (ready) {
+            modelPaths.set(model_id, model.path);
+            requiredModelIds.delete(model_id);
+            if (
+              onboardingModelIds.includes(model_id) &&
+              window.BreviaOnboarding.modelReady(model_id)
+            )
+              showOfflineTranscriptionReady();
+          } else modelPaths.delete(model_id);
           // 从功能设置跳来装模型的：装完直接跳回去，配置草稿还在。
           // 只认「跳过来时确实缺失」的那个模型，跳一次即作废（见 modelsReturnToPending）。
-          if (modelsReturnTo && modelsReturnToPending?.has(model_id)) {
+          if (
+            ready &&
+            activeModal === 'models' &&
+            modelsReturnTo &&
+            modelsReturnToPending?.has(model_id)
+          ) {
             activeModal = modelsReturnTo;
             modelsReturnTo = null;
             modelsReturnToPending = null;
-          }
-          if (activeModal === 'models') renderModal('models');
-          refreshModelConfigModels();
+            renderModal(activeModal);
+          } else if (activeModal === 'models') renderModal('models');
+          else refreshModelConfigModels(model_id);
           renderRequiredModelsCard();
           renderPrepareSelects();
           void resumeReadyModelTasks();
         })
-        .catch(() => {});
-    } else if (status === 'paused' && modelDownloads.has(model_id))
+        .catch(() => {
+          if (modelPathLookups.get(model_id) !== lookup) return;
+          modelDownloads.delete(model_id);
+          refreshModelConfigModels(model_id);
+          scheduleModelLibraryRender(model_id);
+          scheduleRequiredModelsCardRender();
+        })
+        .finally(() => {
+          if (modelPathLookups.get(model_id) === lookup) modelPathLookups.delete(model_id);
+        });
+      return;
+    }
+    // 删除、重试状态先到达时，旧的模型清单响应不能覆盖新状态。
+    modelPathLookups.delete(model_id);
+    if (status === 'paused' && modelDownloads.has(model_id))
       modelDownloads.set(model_id, { ...modelDownloads.get(model_id), paused: true });
     else if (status === 'downloading' && modelDownloads.has(model_id))
       modelDownloads.set(model_id, { ...modelDownloads.get(model_id), paused: false });
@@ -12339,7 +12429,7 @@ if (window.brevia) {
     else if (status === 'not_installed') modelPaths.delete(model_id);
     if (status === 'paused' || status === 'downloading') refreshModelCardProgress(model_id);
     else if (activeModal === 'models') renderModal('models');
-    refreshModelConfigModels();
+    refreshModelConfigModels(model_id);
     renderRequiredModelsCard();
   });
   window.brevia.on('worker.warning', ({ code, message: warning, meeting_id: warningMeetingId }) => {

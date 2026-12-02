@@ -49,6 +49,8 @@ Le programme d’installation pèse environ 43 Mio (45,5 Mo) sur Mac et 38 Mo su
 
 Les longues réunions en chinois ou en anglais peuvent produire un compte rendu thématique, vérifié point par point dans les propos d’origine ; les autres cas conservent sept rubriques. Le diagramme des causes permet de vérifier les citations et de réécouter les interventions. Le compte rendu et l’analyse sont exportables séparément. Filtrez la transcription par intervenant ou modifiez son nom pour toute la réunion.
 
+La langue du compte rendu peut être choisie séparément dans les réglages d’IA, avec l’arabe parmi les options. Gemma 4 E4B peut être téléchargé pour générer des comptes rendus en local.
+
 ### Notes IA
 
 Prenez des notes et laissez l’IA extraire décisions et tâches. Revenez aux propos d’origine et à l’enregistrement depuis vos notes.

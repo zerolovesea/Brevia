@@ -17,6 +17,15 @@ const SUMMARY_HEADINGS = {
     'Open Questions',
     'Key Figures',
   ],
+  ar: [
+    'ملخص الاجتماع',
+    'الاستنتاجات الرئيسية',
+    'الموضوعات التي نوقشت',
+    'القرارات المؤكدة',
+    'بنود العمل',
+    'المسائل المعلقة',
+    'الأرقام الرئيسية',
+  ],
   ja: [
     '会議概要',
     '主な結論',
@@ -142,7 +151,8 @@ function evidenceInstructions(template, language) {
   if (!Object.hasOwn(TEMPLATES, template)) throw new Error('Unknown meeting template');
   if (language === 'zh')
     return `按业务议题组织（${TEMPLATES[template]}）。摘要综合整场会议，每条用自己的话说明一个业务主题、重要变化及其意义。议题讨论展开方案、比较依据、限制和未定事项；发言解释了原因时，以包含具体主体和结果的独立问题作三级标题，下面每条用完整句解释背景、机制、如何影响该结果，保留推测与分歧。只将明确拍板的选择列为决定，试验结果列为结论。每条正文末尾附支撑整条总结的原始段号，如 [[conclusion:S1,S5]]；决定、行动、因果解释分别用 decision、action、cause。用多段发言共同支撑跨轮总结；不要另抄逐字稿，应用会按段号展示原话。保留原文的数字、专名及日期表述。`;
-  return `Write in ${language}. ${TEMPLATES[template]} Preserve facts, decisions, actions, open questions, figures and explicitly stated causes during compression. End each substantive bullet with its supporting transcript IDs, e.g. [[decision:S1,S3]]. Use conclusion, decision, action or cause. Never guess IDs. Under Topic Discussion use a level-three problem heading and a distinct [[cause:...]] bullet only when the source explicitly connects that problem and cause. Preserve uncertainty, relative date wording and supplied calendar annotations. Never infer deadlines or causes from chronology. Preserve explicit terminology corrections.`;
+  const outputLanguage = language === 'ar' ? 'Arabic' : language;
+  return `Write in ${outputLanguage}. ${TEMPLATES[template]} Preserve facts, decisions, actions, open questions, figures and explicitly stated causes during compression. End each substantive bullet with its supporting transcript IDs, e.g. [[decision:S1,S3]]. Use conclusion, decision, action or cause. Never guess IDs. Under Topic Discussion use a level-three problem heading and a distinct [[cause:...]] bullet only when the source explicitly connects that problem and cause. Preserve uncertainty, relative date wording and supplied calendar annotations. Never infer deadlines or causes from chronology. Preserve explicit terminology corrections.`;
 }
 function snapshot(row, seekable = true) {
   return {
@@ -182,21 +192,22 @@ function restrictSources(markdown, allowed) {
 }
 // Match reason and outcome on their respective sides of a spoken causal connection.
 const causalLink =
-  /导致|造成|致使|因此|从而|所以(?:嗯)?(?:导致)?|因为|是由于|原因是|缘于|のため|によって|때문에|из-за|поэтому|привело к|\b(?:because(?: of)?|due to|led to|resulted in|therefore|caused|debido a|por eso|provocó|à cause de|entraîné|car|deshalb|wegen|verursachte)\b/iu;
-const reverseLink = /因为|是由于|原因是|缘于|because|due to|debido a|à cause de|car|wegen|из-за/iu;
+  /导致|造成|致使|因此|从而|所以(?:嗯)?(?:导致)?|因为|是由于|原因是|缘于|のため|によって|때문에|из-за|поэтому|привело к|\b(?:because(?: of)?|due to|led to|resulted in|therefore|caused|debido a|por eso|provocó|à cause de|entraîné|car|deshalb|wegen|verursachte)\b|(?<!\p{L})(?:بسبب|لأن|أدى إلى|نتج عنه|لذلك)(?!\p{L})/iu;
+const reverseLink =
+  /因为|是由于|原因是|缘于|because|due to|debido a|à cause de|car|wegen|из-за|بسبب|لأن/iu;
 function supportedRelation(statement, heading, sources, marked) {
   const split = (text) => {
     const pairs = [];
     for (const link of text.matchAll(new RegExp(causalLink, 'giu'))) {
       const left = text
         .slice(0, link.index)
-        .replace(/[，,\s]+$/gu, '')
-        .split(/[：:。，,；;！？.!?]/u)
+        .replace(/[，,،\s]+$/gu, '')
+        .split(/[：:。，,،；;؛！？.!?؟]/u)
         .at(-1)
         .trim();
       const right = text
         .slice(link.index + link[0].length)
-        .split(/[。，,；;！？.!?]/u)[0]
+        .split(/[。，,،；;؛！？.!?؟]/u)[0]
         .trim();
       if (!left || !right || /(?:一开始|当时|之前|之后|的时候)$/u.test(left)) continue;
       const outcome = left
@@ -245,9 +256,9 @@ function supportedRelation(statement, heading, sources, marked) {
     );
   };
   const negative =
-    /并非|并不是|不是.{0,16}(?:导致|造成)|不会导致|未导致|没有导致|not (?:because|due to)|did not cause/iu;
+    /并非|并不是|不是.{0,16}(?:导致|造成)|不会导致|未导致|没有导致|not (?:because|due to)|did not cause|ليس بسبب|لم يؤد/iu;
   const uncertain =
-    /可能|怀疑|猜测|是不是|是否|并非|并不是|不一定|未必|might|perhaps|possibly|not because|did not cause/iu;
+    /可能|怀疑|猜测|是不是|是否|并非|并不是|不一定|未必|might|perhaps|possibly|not because|did not cause|ربما|من المحتمل|قد يكون/iu;
   if (marked) {
     const attributed = statement.match(/^(?:因为|由于)([^，,。]{2,})[，,]/u)?.[1];
     if (attributed) {
@@ -276,7 +287,7 @@ function supportedRelation(statement, heading, sources, marked) {
     !(split(statement).length && sources.some((source) => source.text.includes(statement.trim())))
   ) {
     for (const source of sources) {
-      const sentences = source.text.match(/[^。！？.!?]+[。！？.!?]?/gu) || [];
+      const sentences = source.text.match(/[^。！？.!?؟]+[。！？.!?؟]?/gu) || [];
       for (let i = 0; i < sentences.length; i++) {
         const sentence = sentences[i];
         const previous = sentences[i - 1];
@@ -285,11 +296,11 @@ function supportedRelation(statement, heading, sources, marked) {
           const before = /[\p{L}\p{N}]/u.test(prefix.replace(/可能|也许|[嗯呃啊哦]/gu, ''))
             ? prefix
             : previous;
-          if (!before || /[？?]/u.test(before + sentence)) continue;
+          if (!before || /[？?؟]/u.test(before + sentence)) continue;
           const after = sentence.slice(connector.index + connector[0].length);
           const near = (value, end) => {
             const clauses = value
-              .split(/[，,；;]/u)
+              .split(/[，,،；;؛]/u)
               .map((item) => item.trim())
               .filter(Boolean);
             return (end ? clauses.slice(-2) : clauses.slice(0, 2)).join(' ');
@@ -319,9 +330,9 @@ function supportedRelation(statement, heading, sources, marked) {
     }
   }
   for (const source of sources) {
-    for (const match of source.text.matchAll(/[^。！？.!?]+[。！？.!?]?/gu)) {
+    for (const match of source.text.matchAll(/[^。！？.!?؟]+[。！？.!?؟]?/gu)) {
       const sentence = match[0];
-      if (/[？?]$/.test(sentence) || negative.test(sentence) || negative.test(statement)) continue;
+      if (/[？?؟]$/.test(sentence) || negative.test(sentence) || negative.test(statement)) continue;
       const quoted = statement.trim() === source.text.trim();
       if (quoted && /我在想|是否|是不是|怀疑|不知道/u.test(sentence)) continue;
       const evidence = split(sentence);

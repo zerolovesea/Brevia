@@ -16,12 +16,13 @@ async function main() {
   const out = path.join(root, 'dist/native-linux');
   const sources = path.join(out, 'sources');
   const native = path.join(out, 'build');
-  const sherpaName = 'sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib';
+  const sherpaName = 'sherpa-onnx-v2.0.3-linux-x64-shared-no-tts-lib';
   const sherpa = path.join(sources, sherpaName);
   await require('../windows/build.cjs').prepareSources(
     sources,
     sherpaName,
-    'ce437357915491e6f2754b52bec7dcf62ff6fc6aaed9cdcd66f17807bbaef374',
+    '7e8dcc277dfab8efdb4a3461df46983fa565a95313732ecb4ae1682f0b3ff58d',
+    '778870087',
   );
   run('cmake', [
     '-S',
@@ -98,19 +99,19 @@ async function main() {
     run('patchelf', ['--set-rpath', '$ORIGIN', path.join(engines, 'libsherpa-onnx-c-api.so')]);
     copy(path.join(root, 'LICENSE'), path.join(stage, 'usr/share/doc/brevia/copyright'));
     await copyLicenses(sources, engines);
-    const archive = path.join(out, 'node-v22.23.1-linux-x64.tar.xz');
+    const archive = path.join(out, 'node-v22.23.5-linux-x64.tar.xz');
     await download(
-      'https://nodejs.org/dist/v22.23.1/node-v22.23.1-linux-x64.tar.xz',
+      'https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz',
       archive,
-      '9749e988f437343b7fa832c69ded82a312e41a03116d766797ac14f6f9eee578',
+      'cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8',
     );
     run(
       'tar',
-      ['xf', archive, 'node-v22.23.1-linux-x64/bin/node', 'node-v22.23.1-linux-x64/LICENSE'],
+      ['xf', archive, 'node-v22.23.5-linux-x64/bin/node', 'node-v22.23.5-linux-x64/LICENSE'],
       { cwd: out },
     );
-    copy(path.join(out, 'node-v22.23.1-linux-x64/bin/node'), path.join(control, 'node'));
-    copy(path.join(out, 'node-v22.23.1-linux-x64/LICENSE'), path.join(control, 'node-LICENSE'));
+    copy(path.join(out, 'node-v22.23.5-linux-x64/bin/node'), path.join(control, 'node'));
+    copy(path.join(out, 'node-v22.23.5-linux-x64/LICENSE'), path.join(control, 'node-LICENSE'));
     for (const file of [
       'backend/models.json',
       'backend/settings.json',

@@ -1,5 +1,5 @@
 {
-  "originHash" : "6d35cfea337882cb9a95d5c9cdbc6ca2b713582ce119a5cbdf5d85912f1166a1",
+  "originHash" : "ae98207be7097d95ce43a8514088138aa51484c3bfb148f75688d157581b03c1",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Neywa-Labs/mlx-audio-swift.git",
       "state" : {
-        "revision" : "df2a2546705f50ca267037702a34cd63aa6e35a6",
-        "version" : "0.1.8"
+        "revision" : "ff174ab2e961aa7516dedecf273be54c24b6426d",
+        "version" : "0.2.1"
       }
     },
     {
@@ -60,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/huggingface/swift-huggingface.git",
       "state" : {
-        "revision" : "f0a0cb43cb1b402d2bbf6fb10d8981328c449c48",
-        "version" : "0.13.0"
+        "revision" : "84ced3d4fa31b1bc8c74f420d346f690cb6b0f35",
+        "version" : "1.0.1"
       }
     },
     {
