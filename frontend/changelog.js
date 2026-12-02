@@ -42,6 +42,10 @@
             'text': '避免迟到的模型列表恢复已删除的模型。离开声纹设置页时停止试听并释放音频。',
             'commit': '4a70d4de',
           },
+          {
+            'text': '恢复 ERes2Net 声纹和 Windows Parakeet v3 的下载，继续使用原有权重。',
+            'commit': '49458dc6',
+          },
         ],
         'security': [
           {
@@ -90,6 +94,11 @@
             'text':
               'Prevent late model lists from restoring deleted entries. Stop voice samples and release their audio when leaving voice profile settings.',
             'commit': '4a70d4de',
+          },
+          {
+            'text':
+              'Restore downloads for ERes2Net voiceprint matching and Windows Parakeet v3 using the original model weights.',
+            'commit': '49458dc6',
           },
         ],
         'security': [
