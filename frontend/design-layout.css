@@ -1511,18 +1511,6 @@ details.advanced-settings-section[open]::details-content {
   margin: 0;
   border-bottom: 1px solid var(--color-line);
 }
-.permission-setting-row {
-  display: grid !important;
-  grid-template-columns: 24px minmax(0, 1fr) auto !important;
-  gap: 16px;
-  padding: 6px 16px;
-}
-.permission-setting-row b {
-  font-size: 16px;
-}
-.permission-setting-row small {
-  font-size: 14px;
-}
 .permission-badge {
   display: flex;
   gap: 8px;
@@ -5426,19 +5414,6 @@ textarea,
 .settings-page .advanced-settings-section.permission-settings-section {
   margin-bottom: 16px;
 }
-.settings-page .permission-setting-row {
-  padding-block: 8px;
-  min-height: 44px;
-}
-.settings-page .permission-setting-row > span:not(.permission-setting-control) {
-  display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-}
-.settings-page .permission-setting-row small {
-  margin: 0;
-}
 .settings-page .advanced-fields label {
   min-height: 44px;
   padding-block: 8px;
@@ -5530,7 +5505,6 @@ textarea,
   color: var(--color-danger);
 }
 @media (max-width: 1000px) {
-  .settings-page .permission-setting-row > span:not(.permission-setting-control),
   .settings-page .advanced-fields label > span {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -5626,7 +5600,6 @@ textarea,
   font-size: 12px;
   color: var(--color-text-muted);
 }
-.permission-setting-row small,
 .advanced-fields small {
   font-size: 13px;
 }
