@@ -2,9 +2,129 @@
 (() => {
   const releases = [
     {
+      'version': '2.1.4',
+      'date': '2026-12-25',
+      'current': true,
+      'previousVersion': '2.1.3',
+      'contributors': [],
+      'zh': {
+        'summary':
+          '新增提示词模板和 AI 优化，改进 Mac 麦克风录音，加快长会议回看与搜索，并修复笔记同步、翻译和存储迁移问题。',
+        'improved': [
+          {
+            'text':
+              '会议纪要、AI 笔记和翻译可分别保存提示词模板。AI 优化后先预览，确认并保存后才会应用。',
+            'commit': 'e82bead8',
+          },
+          {
+            'text': 'Mac 默认麦克风启用语音处理，改善通话时的拾音，并支持三声道麦克风。',
+            'commit': '9abf4121',
+          },
+          {
+            'text':
+              '加快长会议逐字稿和大型会议库的打开速度。窄窗口下，逐字稿工具栏为说话人姓名留出更多空间。',
+            'commit': '7d6d7138',
+          },
+          {
+            'text':
+              'Windows 和 Linux 新增可选的 CUDA 13 测试构建。正式版 GPU 安装包继续使用 CUDA 12。',
+            'commit': '0beff8f1',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              '搜索和统计以当前稿为准，排除被精修或手动编辑替换的旧内容。减少手机同步和保存长会议笔记时传输的数据。',
+            'commit': 'b087ba79',
+          },
+          {
+            'text':
+              '修复回放字幕停在首句、单句翻译菜单无法显示，以及从任务卡打开逐字稿时跳到纪要的问题。手机笔记有更新时保留本地草稿并提示核对。',
+            'commit': '7d6d7138',
+          },
+          {
+            'text': '切换翻译语言后，迟到的结果不会再改回原语言。旧译文会标记为过期。',
+            'commit': '6cc755ba',
+          },
+          {
+            'text': '修复准备或暂停录音时立即停止可能失败，以及后台模型下载被意外中断的问题。',
+            'commit': 'd02bb357',
+          },
+        ],
+        'security': [
+          {
+            'text': '迁移录音和模型时，删除原件前核对副本。清理自选目录时保留无关文件。',
+            'commit': 'b8da7847',
+          },
+          {
+            'text': '在线模型地址或密钥格式错误时，诊断信息不再回显输入内容。',
+            'commit': '9bfcce9e',
+          },
+        ],
+      },
+      'en': {
+        'summary':
+          'Save prompt templates and refine them with AI. This update improves Mac microphone capture, speeds up transcript review and search, and fixes note syncing, translation and storage moves.',
+        'improved': [
+          {
+            'text':
+              'Save separate prompt templates for minutes, AI notes and translation. Preview AI suggestions before applying and saving them.',
+            'commit': 'e82bead8',
+          },
+          {
+            'text':
+              'Use voice processing on the default Mac input for clearer microphone capture during calls. Three-channel microphones are also supported.',
+            'commit': '9abf4121',
+          },
+          {
+            'text':
+              'Open long transcripts and large meeting libraries faster. In narrow windows, transcript controls leave more room for speaker names.',
+            'commit': '7d6d7138',
+          },
+          {
+            'text':
+              'Windows and Linux now offer optional experimental CUDA 13 builds. The standard GPU installers continue to use CUDA 12.',
+            'commit': '0beff8f1',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              'Search and statistics use the current transcript and exclude text replaced by refinement or manual edits. Phone sync and note saves transfer less data.',
+            'commit': 'b087ba79',
+          },
+          {
+            'text':
+              'Fix playback captions getting stuck on the first line, a hidden translation menu and task cards opening the wrong tab. Keep local drafts when notes change on the phone.',
+            'commit': '7d6d7138',
+          },
+          {
+            'text':
+              'Late translations can no longer switch the target language back. Previous translations are marked as out of date.',
+            'commit': '6cc755ba',
+          },
+          {
+            'text':
+              'Fix failures when stopping during recording setup or pause, and prevent unexpected interruptions to background model downloads.',
+            'commit': 'd02bb357',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              'Verify copies before removing original recordings or models during a move. Preserve unrelated files when clearing custom folders.',
+            'commit': 'b8da7847',
+          },
+          {
+            'text': 'Keep invalid online model addresses and API keys out of diagnostic messages.',
+            'commit': '9bfcce9e',
+          },
+        ],
+      },
+    },
+    {
       'version': '2.1.3',
       'date': '2026-12-02',
-      'current': true,
       'previousVersion': '2.1.2',
       'contributors': [],
       'zh': {
