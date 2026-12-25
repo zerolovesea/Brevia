@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const {
   cp,
   lstat,
@@ -114,6 +115,51 @@ async function setFirstRunDirectories(dataDir, { models, recordings }, overrides
   return changed;
 }
 
+async function digest(file) {
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+// 迁移标记只能证明目录来源。逐文件核对副本，避免崩溃恢复或复制期间的新写入被递归删除。
+async function verifiedSource(source, target) {
+  const entries = [];
+  async function visit(file, copy) {
+    const original = await lstat(file, { bigint: true });
+    const saved = await lstat(copy, { bigint: true });
+    if (original.isDirectory() && saved.isDirectory()) {
+      for (const name of await readdir(file))
+        await visit(path.join(file, name), path.join(copy, name));
+    } else if (
+      !original.isFile() ||
+      !saved.isFile() ||
+      original.size !== saved.size ||
+      (await digest(file)) !== (await digest(copy))
+    ) {
+      throw new Error('Migration source changed. Original files kept.');
+    }
+    entries.push({ file, original });
+  }
+  if (fs.existsSync(source)) {
+    if (nested(source, target) || nested(target, source))
+      throw new Error('Overlapping migration folders');
+    await visit(source, target);
+  }
+  return async () => {
+    for (const { file, original } of entries) {
+      const current = await lstat(file, { bigint: true });
+      if (
+        current.dev !== original.dev ||
+        current.ino !== original.ino ||
+        (!original.isDirectory() && current.ctimeNs !== original.ctimeNs)
+      )
+        throw new Error('Migration source changed. Original file kept.');
+      if (original.isDirectory()) await rmdir(file);
+      else await rm(file);
+    }
+  };
+}
+
 async function applyOneMove(
   dataDir,
   { currentKey, pendingKey, cleanupKey, fallback, markerName, label },
@@ -127,7 +173,13 @@ async function applyOneMove(
       (await readFile(path.join(location[currentKey], markerName), 'utf8')) !== location[cleanupKey]
     )
       throw new Error('Migration source does not match');
-    await rm(location[cleanupKey], { recursive: true, force: true });
+    // 已提交迁移后目标可能继续被使用。副本不再一致时停止自动清理，不能反复阻止启动。
+    try {
+      const cleanup = await verifiedSource(location[cleanupKey], location[currentKey]);
+      await cleanup();
+    } catch (error) {
+      console.warn('Migration cleanup skipped. Check the original folder.', error);
+    }
     await saveLocation(dataDir, { [cleanupKey]: null });
     await rm(path.join(location[currentKey], markerName), { force: true });
   }
@@ -170,7 +222,7 @@ async function applyOneMove(
           force: false,
         });
     }
-    await writeFile(path.join(staging, markerName), source);
+    await writeFile(path.join(staging, markerName), source, { flag: 'wx' });
     await rm(stagingSource);
     // rmdir 原子地拒绝非空目录，保护复制期间由用户新放入的文件。
     await rmdir(target);
@@ -178,8 +230,9 @@ async function applyOneMove(
   }
   if ((await readFile(marker, 'utf8')) !== source)
     throw new Error('Migration source does not match');
+  const cleanup = await verifiedSource(source, target);
   await saveLocation(dataDir, { [currentKey]: target, [cleanupKey]: source, [pendingKey]: null });
-  await rm(source, { recursive: true, force: true });
+  await cleanup();
   await saveLocation(dataDir, { [cleanupKey]: null });
   await rm(marker);
 }

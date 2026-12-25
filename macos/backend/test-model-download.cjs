@@ -233,9 +233,16 @@ test('清空模型保留自选目录中的其他文件、空目录和外部链�
   fs.mkdirSync(path.join(manager.root, 'old'));
   fs.writeFileSync(path.join(manager.root, 'old/.brevia.json'), JSON.stringify({ id: model.id }));
   fs.mkdirSync(path.join(manager.root, 'personal'));
+  fs.mkdirSync(path.join(manager.root, '.download-abc123'));
+  fs.writeFileSync(path.join(manager.root, '.download-abc123/.brevia-download.json'), 'null');
   fs.writeFileSync(path.join(manager.root, 'notes.txt'), 'keep');
   fs.symlinkSync(root, path.join(manager.root, 'link'), 'junction');
   manager.cleanup({ includeInstalled: true });
-  assert.deepEqual(fs.readdirSync(manager.root).sort(), ['link', 'notes.txt', 'personal']);
+  assert.deepEqual(fs.readdirSync(manager.root).sort(), [
+    '.download-abc123',
+    'link',
+    'notes.txt',
+    'personal',
+  ]);
   assert.deepEqual(events, [['model.status', { model_id: model.id, status: 'not_installed' }]]);
 });

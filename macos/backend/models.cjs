@@ -301,7 +301,7 @@ class ModelManager {
         } catch {
           continue;
         }
-        if (typeof owner.id !== 'string' || !Number.isSafeInteger(owner.pid) || owner.pid < 1)
+        if (typeof owner?.id !== 'string' || !Number.isSafeInteger(owner.pid) || owner.pid < 1)
           continue;
         if (activeInstallations.has(directory)) continue;
         if (owner.pid !== process.pid)

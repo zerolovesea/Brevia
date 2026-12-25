@@ -142,6 +142,23 @@ try {
   );
   await assert.rejects(applyPendingMove(data), { code: 'ENOENT' });
   assert.equal(await readFile(path.join(cleanupSource, 'keep'), 'utf8'), 'only copy');
+  const restored = path.join(modelLocationRoot, 'offline');
+  await mkdir(restored);
+  await writeFile(path.join(restored, '.brevia-models-migration'), cleanupSource);
+  await writeFile(path.join(restored, 'keep'), 'different');
+  await applyPendingMove(data);
+  assert.equal(readLocation(data).cleanup, undefined);
+  assert.equal(await readFile(path.join(cleanupSource, 'keep'), 'utf8'), 'only copy');
+  await writeFile(path.join(restored, 'keep'), 'only copy');
+  await writeFile(
+    path.join(data, 'models-location.json'),
+    JSON.stringify({ current: cleanupSource, pending: restored }),
+  );
+  await writeFile(path.join(restored, '.brevia-models-migration'), cleanupSource);
+  await writeFile(path.join(cleanupSource, 'added'), 'keep this too');
+  await assert.rejects(applyPendingMove(data), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(cleanupSource, 'added'), 'utf8'), 'keep this too');
+  assert.equal(await readFile(path.join(cleanupSource, 'keep'), 'utf8'), 'only copy');
 
   const racingData = path.join(modelLocationRoot, 'racing-data');
   const racingTarget = path.join(modelLocationRoot, 'racing-target');
