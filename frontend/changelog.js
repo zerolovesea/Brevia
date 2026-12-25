@@ -60,6 +60,10 @@
             'text': '在线模型地址或密钥格式错误时，诊断信息不再回显输入内容。',
             'commit': '9bfcce9e',
           },
+          {
+            'text': '更新桌面应用的 JSON 解析组件和分享页的 HTML 清理组件，修复已知安全问题。',
+            'commit': 'b45af18f',
+          },
         ],
       },
       'en': {
@@ -118,6 +122,11 @@
           {
             'text': 'Keep invalid online model addresses and API keys out of diagnostic messages.',
             'commit': '9bfcce9e',
+          },
+          {
+            'text':
+              'Update the desktop JSON parser and the shared meeting viewer’s HTML sanitizer to address security issues.',
+            'commit': 'b45af18f',
           },
         ],
       },
