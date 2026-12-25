@@ -45,7 +45,7 @@
   "description": "Private, local-first meeting memory.",
   "devDependencies": {
     "@tailwindcss/cli": "^4.3.3",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.2",
     "esbuild": "0.25.12",
     "marked": "18.2.0",
     "playwright": "1.65.0",
