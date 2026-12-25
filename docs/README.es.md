@@ -49,7 +49,7 @@ El instalador ocupa unos 43 MiB (45,5 MB) en Mac y 38 MB en Windows. Los modelos
 
 Las reuniones largas en chino o inglés pueden generar actas por temas, verificadas con las intervenciones originales; los demás casos mantienen siete secciones. El diagrama de causas permite comprobar las citas y escuchar la grabación. El acta y el análisis se exportan por separado. Puedes filtrar la transcripción por hablante o cambiar su nombre en toda la reunión.
 
-El idioma del acta se puede elegir por separado en los ajustes de IA, incluido el árabe. Gemma 4 E4B está disponible como descarga opcional para generar actas localmente.
+El idioma del acta se puede elegir por separado en los ajustes de IA, incluido el árabe. Gemma 4 E4B está disponible como descarga opcional para generar actas localmente. Guarda plantillas de instrucciones para actas, notas de IA y traducciones por separado. Revisa las sugerencias de la IA antes de aplicarlas.
 
 ### Notas con IA
 
