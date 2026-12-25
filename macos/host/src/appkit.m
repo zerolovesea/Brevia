@@ -346,7 +346,14 @@ void brevia_watch_minimize(void *window, void (*notify)(_Bool)) {
     NSWindow *view = (__bridge NSWindow *)window;
     dispatch_async(dispatch_get_main_queue(), ^{
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-        [center addObserverForName:NSWindowDidMiniaturizeNotification object:view queue:nil usingBlock:^(NSNotification *note){ (void)note; notify(1); }];
-        [center addObserverForName:NSWindowDidDeminiaturizeNotification object:view queue:nil usingBlock:^(NSNotification *note){ (void)note; notify(0); }];
+        id minimized = [center addObserverForName:NSWindowDidMiniaturizeNotification object:view queue:nil usingBlock:^(NSNotification *note){ (void)note; notify(1); }];
+        id restored = [center addObserverForName:NSWindowDidDeminiaturizeNotification object:view queue:nil usingBlock:^(NSNotification *note){ (void)note; notify(0); }];
+        __block __weak id closed;
+        closed = [center addObserverForName:NSWindowWillCloseNotification object:view queue:nil usingBlock:^(NSNotification *note) {
+            (void)note;
+            [NSNotificationCenter.defaultCenter removeObserver:minimized];
+            [NSNotificationCenter.defaultCenter removeObserver:restored];
+            [NSNotificationCenter.defaultCenter removeObserver:closed];
+        }];
     });
 }

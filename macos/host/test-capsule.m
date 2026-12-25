@@ -38,6 +38,12 @@ static void waitUntil(BOOL (^finished)(void)) {
     assert(finished());
 }
 
+static int windowEvents;
+static void recordWindowEvent(_Bool minimized) {
+    (void)minimized;
+    windowEvents++;
+}
+
 int main(void) {
     @autoreleasepool {
         assert([UTTypeApplicationBundle conformsToType:dialogFileType(@"app")]);
@@ -47,6 +53,17 @@ int main(void) {
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(100,100,344,80)
             styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
         window.opaque = NO;
+        brevia_watch_minimize((__bridge void *)window, recordWindowEvent);
+        __block BOOL observing = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{ observing = YES; });
+        waitUntil(^BOOL { return observing; });
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center postNotificationName:NSWindowDidMiniaturizeNotification object:window];
+        [center postNotificationName:NSWindowDidDeminiaturizeNotification object:window];
+        assert(windowEvents == 2);
+        [center postNotificationName:NSWindowWillCloseNotification object:window];
+        [center postNotificationName:NSWindowDidMiniaturizeNotification object:window];
+        assert(windowEvents == 2);
         window.backgroundColor = NSColor.clearColor;
         CapsuleTestWebView *web = [[CapsuleTestWebView alloc] initWithFrame:window.contentView.bounds];
         web.snapshotsBeforeStall = -1;

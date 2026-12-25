@@ -88,6 +88,18 @@ function fixture({ native = true } = {}) {
   return { action, worker, mobileServer, nativeAudio, desktop, calls, events };
 }
 
+test('达到去重上限时仍可停录并安全重试', async () => {
+  const f = fixture();
+  await f.action({ action: 'start', request_id: 'start' });
+  for (let i = 1; i < 4095; i++)
+    await f.action({ action: i % 2 ? 'pause' : 'resume', request_id: String(i) });
+  assert.throws(() => f.action({ action: 'pause', request_id: 'over' }), { code: 'REQUEST_LIMIT' });
+  const stop = { action: 'stop', request_id: 'stop' };
+  assert.equal(await f.action(stop), await f.action(stop));
+  assert.equal(f.calls.filter(([name]) => name === 'audio.stop').length, 1);
+  assert.equal(f.worker.active, null);
+});
+
 test('同一请求复用结果；不同参数拒绝；并发开始只能打开一次设备', async () => {
   const f = fixture();
   const payload = { action: 'start', request_id: 'start-1' };

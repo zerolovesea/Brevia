@@ -84,6 +84,7 @@ window.breviaClient = window.brevia
       starting: false,
       stopping: false,
       preview: null,
+      previewRevision: 0,
       onLevel: null,
       onCaptureError: null,
       micDeviceId: '',
@@ -176,6 +177,15 @@ window.breviaClient = window.brevia
         }
       },
       async previewMic() {
+        const revision = this.previewRevision;
+        if (this.previewRelease) await this.previewRelease;
+        if (
+          revision !== this.previewRevision ||
+          this.starting ||
+          this.stopping ||
+          this.state.meeting
+        )
+          return false;
         if (!this.preview) {
           this.preview = new NativeAudioCapture(this.onLevel);
           this.preview.micDeviceId = this.micDeviceId;
@@ -183,10 +193,31 @@ window.breviaClient = window.brevia
         return this.preview.previewMic();
       },
       async stopPreview() {
-        if (!this.preview) return;
+        ++this.previewRevision;
+        if (!this.preview) return this.previewRelease;
         const preview = this.preview;
         this.preview = null;
-        await preview.stop();
+        // 返回首页和开始录音可能同时等待同一台设备释放。
+        this.previewRelease = preview.stop();
+        try {
+          await this.previewRelease;
+        } finally {
+          this.previewRelease = null;
+        }
+      },
+      async interrupt(meetingId) {
+        if (this.state.meeting?.id !== meetingId) return false;
+        const capture = this.capture;
+        try {
+          await capture?.stop();
+        } catch (error) {
+          console.error('Audio capture cleanup failed', error);
+        }
+        if (this.capture !== capture || this.state.meeting?.id !== meetingId) return false;
+        this.capture = null;
+        this.state.meeting = null;
+        this.state.inputs = null;
+        return true;
       },
       async pause(paused) {
         const meetingId = this.state.meeting?.id || this.capture?.meetingId;

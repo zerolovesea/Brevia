@@ -201,6 +201,18 @@ class Tray extends EventEmitter {
     const main = new Window();
     main.visible = true;
     controller.attach(main);
+    let released = 0;
+    controller.nativeAudio = {
+      session: { preview: false },
+      cancelMeetingProbe() {},
+      dispose: () => released++,
+    };
+    main.webContents.emit('render-process-gone');
+    assert.equal(released, 0);
+    controller.nativeAudio.session.preview = true;
+    main.webContents.emit('render-process-gone');
+    assert.equal(released, 1);
+    controller.nativeAudio = null;
     const state = {
       ready: true,
       meetingId: 'one',

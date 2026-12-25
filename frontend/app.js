@@ -1765,7 +1765,13 @@ async function refreshPrepareAudioSources() {
     await refreshMicDevices();
 }
 async function previewMicrophone() {
-  if (!breviaClient || !captureModeInputs().mic) return;
+  if (
+    !breviaClient ||
+    activeView !== 'prepare' ||
+    prepareView.dataset.mode === 'import' ||
+    !captureModeInputs().mic
+  )
+    return;
   try {
     const fellBack = await breviaClient.previewMic();
     if (fellBack) {
@@ -1851,7 +1857,7 @@ async function onMicDeviceChange() {
   saveMicDeviceId(deviceId);
   breviaClient?.setMicDevice(deviceId);
   await breviaClient?.stopPreview();
-  if (captureModeInputs().mic) await previewMicrophone();
+  await previewMicrophone();
 }
 let refinementMeetingTitle = '';
 let refinementBusyMeetingId = null;
@@ -12080,12 +12086,7 @@ if (window.brevia) {
     clearInterval(timer);
     resetAiNoteSuggestions();
     miniMeeting.hidden = true;
-    if (breviaClient?.capture) await breviaClient.capture.stop();
-    if (breviaClient) {
-      breviaClient.capture = null;
-      breviaClient.state.meeting = null;
-      breviaClient.state.inputs = null;
-    }
+    if (!(await breviaClient.interrupt(meetingId))) return;
     showView('home');
     void refreshBackendMeetings();
   });

@@ -268,6 +268,9 @@ class DesktopController {
       this.destroy();
     });
     window.webContents.on('render-process-gone', () => {
+      // 预览没有会议接管，页面崩溃后不能继续占用麦克风。
+      if (this.mainWindow === window && this.nativeAudio?.session?.preview)
+        this.nativeAudio.dispose();
       this.editShortcuts(false);
       for (const request of this.pending.values())
         request.reject(

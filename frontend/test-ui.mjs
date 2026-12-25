@@ -782,6 +782,38 @@ runInNewContext(text(backendClient), phoneContext);
   assert.equal(await client.start({}, { mic: true }), meeting);
   assert.equal(handlers.size, 0);
   assert.equal(calls.filter(([name]) => name === 'stop').length, 2);
+  const stop = native.stop;
+  let release;
+  native.stop = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  await client.previewMic();
+  const closing = client.stopPreview();
+  const pendingPreview = client.previewMic();
+  const starting = client.start({}, { mic: true });
+  await new Promise(setImmediate);
+  assert.equal(calls.filter(([name]) => name === 'prepare').length, 3);
+  native.stop = stop;
+  release();
+  await closing;
+  assert.equal(await pendingPreview, false);
+  assert.equal(await starting, meeting);
+  assert.equal(client.preview, null);
+  assert.equal(handlers.size, 0);
+  client.adoptNativeRecording({ id: 'interrupted' }, { mic: true });
+  native.stop = async () => {
+    throw new Error('capture already gone');
+  };
+  const errors = [];
+  context.console = { error: (...args) => errors.push(args) };
+  assert.equal(await client.interrupt('interrupted'), true);
+  assert.equal(errors.length, 1);
+  assert.equal(client.state.meeting, null);
+  assert.equal(client.capture, null);
+  assert.equal(handlers.size, 0);
+  native.stop = stop;
+  context.console = console;
   meeting = { id: 'native' };
   await client.start({}, { mic: true, system: true });
   for (const previous of [false, true]) {

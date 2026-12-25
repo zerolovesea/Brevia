@@ -229,7 +229,7 @@ function createRecordingController({
   }
 
   return function action(payload) {
-    const { request_id: requestId } = control.parse(payload);
+    const { request_id: requestId, action } = control.parse(payload);
     const prior = requests.get(requestId);
     if (prior) {
       if (!isDeepStrictEqual(prior.payload, payload))
@@ -240,7 +240,8 @@ function createRecordingController({
       return prior.promise;
     }
     // 去重记录在当前应用会话内保留；到达上限时明确拒绝，不能静默重放旧指令。
-    if (requests.size >= 4096)
+    // 最后一条配额留给停录，避免已确认的开始指令无法收尾。
+    if (requests.size >= (action === 'stop' ? 4096 : 4095))
       throw failure(
         'REQUEST_LIMIT',
         'Recording request limit reached; restart Brevia after stopping recording',
