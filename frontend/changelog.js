@@ -34,6 +34,11 @@
         'fixed': [
           {
             'text':
+              '修复 DeepSeek V4.1 Flash 和 Pro 可能不显示实时 AI 笔记、长会议纪要生成失败的问题。纪要、实时笔记和提示词优化都会请求关闭思考模式。',
+            'commit': 'fb42a859',
+          },
+          {
+            'text':
               '搜索和统计以当前稿为准，排除被精修或手动编辑替换的旧内容。减少手机同步和保存长会议笔记时传输的数据。',
             'commit': 'b087ba79',
           },
@@ -92,6 +97,11 @@
           },
         ],
         'fixed': [
+          {
+            'text':
+              'Fix missing live AI notes and failed minutes for long meetings with DeepSeek V4.1 Flash and Pro. Minutes, live notes and prompt optimization now request that thinking be disabled.',
+            'commit': 'fb42a859',
+          },
           {
             'text':
               'Search and statistics use the current transcript and exclude text replaced by refinement or manual edits. Phone sync and note saves transfer less data.',
