@@ -4,7 +4,75 @@
 
   @main
   struct AudioTests {
+    // 模拟缺失布局的 48 kHz 三声道 Float32 采集，检查拷贝及真实单声道下混。
+    static func checkThreeChannelCapture() throws {
+      var asbd = AudioStreamBasicDescription(
+        mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM,
+        mFormatFlags: kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        mBytesPerPacket: 12, mFramesPerPacket: 1, mBytesPerFrame: 12,
+        mChannelsPerFrame: 3, mBitsPerChannel: 32, mReserved: 0)
+      var description: CMAudioFormatDescription?
+      precondition(
+        CMAudioFormatDescriptionCreate(
+          allocator: nil, asbd: &asbd, layoutSize: 0,
+          layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil,
+          formatDescriptionOut: &description) == noErr)
+      var sample: CMSampleBuffer?
+      precondition(
+        CMAudioSampleBufferCreateWithPacketDescriptions(
+          allocator: nil, dataBuffer: nil,
+          dataReady: false, makeDataReadyCallback: nil, refcon: nil,
+          formatDescription: description!,
+          sampleCount: 2400, presentationTimeStamp: .zero, packetDescriptions: nil,
+          sampleBufferOut: &sample) == noErr)
+      let data = [Float](repeating: 0.25, count: 2400 * 3)
+      try data.withUnsafeBytes { bytes in
+        var list = AudioBufferList(
+          mNumberBuffers: 1,
+          mBuffers: AudioBuffer(
+            mNumberChannels: 3,
+            mDataByteSize: UInt32(bytes.count),
+            mData: UnsafeMutableRawPointer(mutating: bytes.baseAddress)))
+        try sample!.setDataBuffer(fromAudioBufferList: &list)
+      }
+      precondition(CMSampleBufferSetDataReady(sample!) == noErr)
+      let pcm = try sampleBufferAudio(sample!, microphone: true)
+      precondition(
+        pcm.format.isInterleaved && pcm.format.channelCount == 3 && pcm.frameLength == 2400)
+      let track = Track("mic")
+      try track.append(pcm, position: 0)
+      precondition(track.samples.count == 800 * 2)
+      precondition(
+        track.samples.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 800, as: Int16.self) }
+          > 1000)
+    }
+
+    static func checkVoiceCapture() {
+      let mono = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1)!
+      let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_DiscreteInOrder | 9)!
+      for packed in [false, true] {
+        let format = AVAudioFormat(
+          commonFormat: .pcmFormatFloat32, sampleRate: 48000,
+          interleaved: packed, channelLayout: layout)
+        let input = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 64)!
+        input.frameLength = 64
+        for channel in 0..<9 {
+          for frame in 0..<64 {
+            input.floatChannelData![channel][frame * input.stride] = channel == 0 ? 0.5 : 0
+          }
+        }
+        let copy = voiceChannel(input, mono: mono)!
+        input.floatChannelData![0][0] = 0
+        precondition(copy.frameLength == 64 && copy.format == mono)
+        precondition((0..<64).allSatisfy { copy.floatChannelData![0][$0] == 0.5 })
+        let previous = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+        precondition(voiceChannel(input, mono: previous)?.format == mono)
+      }
+    }
+
     static func main() throws {
+      try checkThreeChannelCapture()
+      checkVoiceCapture()
       // 短帧检查重采样、恢复前裁剪和非整包收尾；用生成的恒幅音频，不访问用户设备。
       precondition(meetingApp("com.cloudMeeting.iflyMeeting") == "讯飞会议")
       precondition(meetingApp("com.electron.iflyrecclient") == nil)

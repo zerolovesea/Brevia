@@ -215,17 +215,51 @@ private func visibleMeetBrowsers() -> Set<String> {
     })
 }
 
-private func sampleBufferAudio(_ buffer: CMSampleBuffer) throws -> AVAudioPCMBuffer {
+// 三声道内置麦克风可能不提供声道布局。保留原始采样格式和交错方式，
+// 显式指定可混到单声道的布局；离散声道布局会让 AVAudioConverter 输出静音。
+func captureFormat(_ asbd: UnsafePointer<AudioStreamBasicDescription>) -> AVAudioFormat? {
+  if let format = AVAudioFormat(streamDescription: asbd) { return format }
+  guard asbd.pointee.mFormatID == kAudioFormatLinearPCM, asbd.pointee.mChannelsPerFrame == 3,
+    let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_3_0_A)
+  else { return nil }
+  return AVAudioFormat(streamDescription: asbd, channelLayout: layout)
+}
+
+func sampleBufferAudio(_ buffer: CMSampleBuffer, microphone: Bool = false) throws
+  -> AVAudioPCMBuffer
+{
   guard let desc = buffer.formatDescription,
     let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc),
-    let format = AVAudioFormat(streamDescription: asbd),
+    let format = captureFormat(asbd),
     let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(buffer.numSamples))
-  else { throw CaptureError("系统音频格式无效") }
+  else { throw CaptureError(microphone ? "不支持输入设备的音频格式" : "系统音频格式无效") }
   output.frameLength = UInt32(buffer.numSamples)
   let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(
     buffer, at: 0, frameCount: Int32(buffer.numSamples), into: output.mutableAudioBufferList)
-  guard status == noErr else { throw CaptureError("无法读取系统音频") }
+  guard status == noErr else { throw CaptureError(microphone ? "无法打开所选麦克风" : "无法读取系统音频") }
   return output
+}
+
+// VoiceProcessingIO 在部分设备上交付多个重复声道，取第一路并在回调返回前复制。
+func voiceChannel(_ buffer: AVAudioPCMBuffer, mono: AVAudioFormat) -> AVAudioPCMBuffer? {
+  let frames = buffer.frameLength
+  let rate = buffer.format.sampleRate
+  guard frames > 0, rate.isFinite, rate > 0, let source = buffer.floatChannelData?[0] else {
+    return nil
+  }
+  // 部分路由切换不停止引擎，按新帧的实际采样率让 Track 重建转换器。
+  let format =
+    rate == mono.sampleRate ? mono : AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1)
+  guard let format, let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+    let destination = copy.floatChannelData?[0]
+  else { return nil }
+  copy.frameLength = frames
+  if buffer.stride == 1 {
+    destination.update(from: source, count: Int(frames))
+  } else {
+    for frame in 0..<Int(frames) { destination[frame] = source[frame * buffer.stride] }
+  }
+  return copy
 }
 
 private final class MeetingSample: NSObject, SCStreamOutput {
@@ -558,16 +592,19 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
   private let failureLock = NSLock()
   private var failed = false
   private let mic = Track("mic"), system = Track("system")
+  private let micControl = DispatchQueue(label: "brevia.audio.microphone")
+  private var voiceEngine: AVAudioEngine?
   private var microphoneSession: AVCaptureSession?
   private var stream: SCStream?
   // AnyObject 使 macOS 14.0 仍能加载宿主；仅在 14.4+ 构造 Tap。
   private var systemTap: AnyObject?
   private var configurationObserver: NSObjectProtocol?
-  private let firstMicBuffer = DispatchSemaphore(value: 0)
-  private var microphoneFlowing = false
+  // 在写入队列核对采集来源，回退或停止后不接纳旧引擎的迟到帧。
+  private var voiceSource: AVAudioEngine?
+  private var firstMicBuffer: DispatchSemaphore?
   private var startTime: Double?
   private var elapsed = 0.0
-  private var stopped = false
+  private var stopping = false
 
   private var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
 
@@ -578,7 +615,7 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
     failureLock.unlock()
     if first {
       queue.async {
-        if self.stopped { return }
+        if self.stopping { return }
         self.mic.flush()
         self.system.flush()
         emit(["type": "error", "message": error.localizedDescription])
@@ -588,7 +625,8 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
   }
 
   private func submit(
-    _ track: Track, timestamp: Double, _ load: @escaping () throws -> AVAudioPCMBuffer
+    _ track: Track, timestamp: Double, source: AVAudioEngine? = nil,
+    _ load: @escaping () throws -> AVAudioPCMBuffer
   ) {
     guard slots.wait(timeout: .now()) == .success else {
       fail(CaptureError("error.audio_backpressure"))
@@ -596,9 +634,10 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
     }
     queue.async {
       defer { self.slots.signal() }
-      if track === self.mic && !self.microphoneFlowing {
-        self.microphoneFlowing = true
-        self.firstMicBuffer.signal()
+      if track === self.mic {
+        guard source === self.voiceSource else { return }
+        self.firstMicBuffer?.signal()
+        self.firstMicBuffer = nil
       }
       guard let start = self.startTime, timestamp.isFinite else { return }
       do {
@@ -610,42 +649,145 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
     }
   }
 
+  private func awaitMicrophone(_ start: () throws -> Void) throws {
+    let ready = DispatchSemaphore(value: 0)
+    guard
+      queue.sync(execute: {
+        guard !stopping else { return false }
+        firstMicBuffer = ready
+        voiceSource = voiceEngine
+        return true
+      })
+    else { return }
+    try start()
+    // 有些已断开的设备仍会成功启动采集，至少收到一帧才向界面报告就绪。
+    guard ready.wait(timeout: .now() + 3) == .success else {
+      throw CaptureError("麦克风未产生音频数据")
+    }
+  }
+
+  private func startSession(_ device: AVCaptureDevice) throws {
+    // 独立采集输入，避免 AVAudioEngine 的默认输出路由覆盖所选麦克风及其采样格式。
+    let session = AVCaptureSession()
+    let input = try AVCaptureDeviceInput(device: device)
+    let output = AVCaptureAudioDataOutput()
+    guard session.canAddInput(input) else { throw CaptureError("无法打开所选麦克风") }
+    session.addInput(input)
+    guard session.canAddOutput(output) else { throw CaptureError("不支持输入设备的音频格式") }
+    session.addOutput(output)
+    output.setSampleBufferDelegate(self, queue: delivery)
+    microphoneSession = session
+    configurationObserver = NotificationCenter.default.addObserver(
+      forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
+    ) { [weak self] _ in self?.fail(CaptureError("无法打开所选麦克风")) }
+    try awaitMicrophone { session.startRunning() }
+  }
+
+  private func stopMicrophone() {
+    if let observer = configurationObserver {
+      NotificationCenter.default.removeObserver(observer)
+      configurationObserver = nil
+    }
+    if let engine = voiceEngine {
+      engine.inputNode.removeTap(onBus: 0)
+      engine.stop()
+      voiceEngine = nil
+      queue.sync { voiceSource = nil }
+    }
+    if let session = microphoneSession {
+      session.stopRunning()
+      delivery.sync {}
+      microphoneSession = nil
+    }
+  }
+
+  // 其他应用开启语音隔离时，普通输入可能被系统大幅压低。只有“系统默认”
+  // 允许跟随引擎路由；明确指定设备时始终使用独立 AVCaptureSession。
+  private func startDefaultMicrophone(_ device: AVCaptureDevice, retry: Bool = true) throws {
+    do {
+      try startVoiceInput(retry: retry)
+    } catch {
+      stopMicrophone()
+      fputs("Voice processing unavailable, using AVCaptureSession\n", stderr)
+      try startSession(device)
+    }
+  }
+
+  private func startVoiceInput(retry: Bool) throws {
+    let engine = AVAudioEngine()
+    let input = engine.inputNode
+    try input.setVoiceProcessingEnabled(true)
+    input.voiceProcessingOtherAudioDuckingConfiguration = .init(
+      enableAdvancedDucking: false, duckingLevel: .min)
+    let hardware = input.inputFormat(forBus: 0)
+    let format = input.outputFormat(forBus: 0)
+    guard input.isVoiceProcessingEnabled, hardware.sampleRate > 0, hardware.channelCount > 0,
+      format.sampleRate == hardware.sampleRate, format.channelCount > 0,
+      format.commonFormat == .pcmFormatFloat32,
+      let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1)
+    else { throw CaptureError("不支持输入设备的音频格式") }
+    input.installTap(onBus: 0, bufferSize: 1024, format: nil) {
+      [weak self, weak engine] buffer, when in
+      guard let self, let engine, let copy = voiceChannel(buffer, mono: mono) else { return }
+      let time = when.isHostTimeValid ? AVAudioTime.seconds(forHostTime: when.hostTime) : self.now
+      self.submit(self.mic, timestamp: time, source: engine) { copy }
+    }
+    voiceEngine = engine
+    configurationObserver = NotificationCenter.default.addObserver(
+      forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+    ) { [weak self, weak engine] _ in
+      // 路由改变可能停止引擎。与停止命令串行处理，避免在通知回调中销毁引擎。
+      self?.micControl.async { [weak self, weak engine] in
+        guard let self, let engine, self.voiceEngine === engine, !engine.isRunning else { return }
+        guard !self.queue.sync(execute: { self.stopping }) else { return }
+        self.stopMicrophone()
+        guard let device = AVCaptureDevice.default(for: .audio) else {
+          self.fail(CaptureError("无法打开所选麦克风"))
+          return
+        }
+        do {
+          // 通话接入可能改变路由。先重建一次语音处理，持续变动时退回独立采集。
+          if retry {
+            try self.startDefaultMicrophone(device, retry: false)
+          } else {
+            try self.startSession(device)
+          }
+        } catch { self.fail(error) }
+      }
+    }
+    try awaitMicrophone {
+      engine.prepare()
+      try engine.start()
+    }
+  }
+
   func prepare(microphone: Bool, desktop: Bool, uid: String, preview: Bool) async throws -> Bool {
     var fellBack = false
     if microphone {
       guard await AVCaptureDevice.requestAccess(for: .audio) else {
         throw CaptureError("麦克风访问被拒绝，请在系统设置中允许应用使用麦克风后重试")
       }
-      let devices = AVCaptureDevice.DiscoverySession(
-        deviceTypes: [.microphone], mediaType: .audio, position: .unspecified
-      ).devices
-      let selected = devices.first(where: { $0.uniqueID == uid })
-      fellBack = !uid.isEmpty && selected == nil
-      guard let device = selected ?? AVCaptureDevice.default(for: .audio) else {
-        throw CaptureError("未检测到麦克风设备，请在系统设置中开启麦克风访问权限")
-      }
-      // 独立采集输入，避免 AVAudioEngine 的默认输出路由覆盖所选麦克风及其采样格式。
-      let session = AVCaptureSession()
-      let input = try AVCaptureDeviceInput(device: device)
-      let output = AVCaptureAudioDataOutput()
-      guard session.canAddInput(input) else { throw CaptureError("无法打开所选麦克风") }
-      session.addInput(input)
-      guard session.canAddOutput(output) else { throw CaptureError("不支持输入设备的音频格式") }
-      session.addOutput(output)
-      output.setSampleBufferDelegate(self, queue: delivery)
-      microphoneSession = session
-      configurationObserver = NotificationCenter.default.addObserver(
-        forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
-      ) { [weak self] _ in self?.fail(CaptureError("无法打开所选麦克风")) }
-      session.startRunning()
-      // 有些已断开的设备仍会成功启动采集，至少收到一帧才向界面报告就绪。
-      let received = await withCheckedContinuation { continuation in
-        DispatchQueue.global().async {
-          continuation.resume(returning: self.firstMicBuffer.wait(timeout: .now() + 3) == .success)
+      fellBack = try await withCheckedThrowingContinuation { continuation in
+        micControl.async {
+          do {
+            let devices = AVCaptureDevice.DiscoverySession(
+              deviceTypes: [.microphone], mediaType: .audio, position: .unspecified
+            ).devices
+            let selected = devices.first(where: { $0.uniqueID == uid })
+            guard let device = selected ?? AVCaptureDevice.default(for: .audio) else {
+              throw CaptureError("未检测到麦克风设备，请在系统设置中开启麦克风访问权限")
+            }
+            if let selected {
+              try self.startSession(selected)
+            } else {
+              try self.startDefaultMicrophone(device)
+            }
+            continuation.resume(returning: !uid.isEmpty && selected == nil)
+          } catch {
+            self.stopMicrophone()
+            continuation.resume(throwing: error)
+          }
         }
-      }
-      guard received else {
-        throw CaptureError("麦克风未产生音频数据")
       }
     }
     if desktop {
@@ -698,7 +840,7 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
       buffer.presentationTimeStamp, from: clock, to: CMClockGetHostTimeClock())
     guard timestamp.isNumeric else { return }
     submit(mic, timestamp: timestamp.seconds) {
-      try sampleBufferAudio(buffer)
+      try sampleBufferAudio(buffer, microphone: true)
     }
   }
 
@@ -715,14 +857,15 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
 
   func command(_ command: String) async throws {
     if command == "stop" {
-      if let observer = configurationObserver {
-        NotificationCenter.default.removeObserver(observer)
+      // 先冻结录音时钟，再等待路由切换和设备关闭，避免把重启等待时间录入系统轨。
+      queue.sync {
+        stopping = true
+        if let startTime { elapsed += now - startTime }
+        startTime = nil
+        firstMicBuffer?.signal()
+        firstMicBuffer = nil
       }
-      if let session = microphoneSession {
-        session.stopRunning()
-        delivery.sync {}
-        microphoneSession = nil
-      }
+      micControl.sync { stopMicrophone() }
       if let stream {
         try await stream.stopCapture()
         delivery.sync {}
@@ -745,7 +888,6 @@ private final class Capture: NSObject, SCStreamOutput, SCStreamDelegate,
         self.startTime = nil
         try mic.finish()
         try system.finish()
-        if command == "stop" { stopped = true }
       default: throw CaptureError("未知音频控制命令")
       }
       emit(["type": "ack", "command": command])

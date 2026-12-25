@@ -67,7 +67,9 @@ npm run test:mac:webkit
 
 `npm test` 包括死代码检查、桌面控制器、UI、Playwright 端到端、Node 后端、Agent 与发布回归；首次运行前执行 `npx playwright install chromium`。Playwright 只用于开发检查，不进入安装包。`npm run test:backend` 可单独验证业务后端；`npm run test:mac:webkit` 使用临时会议库检查真实 WKWebView、包内控制层、PDF 导出、录音暂停恢复和最后一批 PCM 落盘。`macos/inference/smoke.cjs` 使用本地真实模型验证各引擎。
 
-麦克风使用独立的 `AVCaptureSession`，避免蓝牙输出路由覆盖所选输入设备的采样格式。修改采集入口后，用 `node macos/test-audio-devices.cjs <brevia-audio 路径> [设备 UID ...]` 验证默认／指定输入、失效设备回退、预览转双轨、暂停恢复和收尾；此命令实际使用麦克风和系统音频，仅核对电平事件与 PCM 帧数，不保存音频。设备 UID 可通过 `<brevia-audio 路径> devices` 查询。
+macOS 系统默认麦克风优先使用 `AVAudioEngine` 的语音处理输入，减轻其他应用开启语音隔离时的音量衰减。语音处理启动失败或未收到首帧时回退到独立的 `AVCaptureSession`。明确选择设备时直接使用独立采集，避免蓝牙输出路由覆盖所选输入的采样格式。三声道 PCM 缺少声道布局且无法直接构造格式时，用 MPEG 3.0 A 布局混到单声道。
+
+修改采集入口后，用 `node macos/test-audio-devices.cjs <brevia-audio 路径> [设备 UID ...]` 验证默认／指定输入、失效设备回退、预览转双轨、暂停恢复和收尾。此命令实际使用麦克风和系统音频，仅核对电平事件与 PCM 帧数，不保存音频。设备 UID 可通过 `<brevia-audio 路径> devices` 查询。另在开启语音隔离的微信或 FaceTime 测试通话中，对比接通前、通话中和挂断后的两轨电平，并确认切换音频路由后继续收到数据。
 
 macOS 14.4+ 的系统声音使用公开 Core Audio Tap API，仅申请音频录制权限；14.0–14.3 保留 ScreenCaptureKit。权限查询不会探录音，也不以录屏权限代替音频权限；公开 API 无法查询时返回 `screen: "unknown"`（保留既有协议字段），界面显示“录音时确认”。主动请求通过临时启动并释放 Tap 触发系统授权，检测到真实声音时返回 `true`，没有检测到声音时返回 `null`，首次尚未确认时，界面保留申请记录与重新检测入口；实际采集成功后本地记住确认结果，后续启动显示“已允许”。该记录表示上次确认成功，公开 API 无法同步用户在系统设置里的撤销操作。系统静音时不能推断授权结果。发布前额外验证延迟确认、拒绝后恢复、耳机／扬声器切换、采样率变化及双轨暂停收尾。
 
