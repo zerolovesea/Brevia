@@ -247,7 +247,8 @@ async function main() {
   context = await chromium.launchPersistentContext(process.env.BREVIA_TEST_USER_DATA, {
     headless: true,
     viewport: { width: 1280, height: 800 },
-    args: port ? [port] : [],
+    // 使用 Chromium 的无设备音频输出，系统休眠唤醒后的离线声卡会冻结媒体时钟。
+    args: ['--disable-audio-output', ...(port ? [port] : [])],
   });
   for (const page of context.pages()) await page.close();
   control = spawn(
