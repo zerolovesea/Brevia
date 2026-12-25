@@ -173,12 +173,12 @@ function createAgentHandlers(worker) {
             if (value.operation === 'translate') {
               for (const [index, segment] of segments.entries()) {
                 await control.wait();
-                emit('translating', index, segments.length);
                 // 分段保留字幕时间；长文本分块避免上下文静默截断。
                 const characters = Array.from(segment.text),
                   translated = [];
                 for (let at = 0; at < characters.length; at += 256) {
                   await control.wait();
+                  emit('translating', index, segments.length);
                   const part = await worker.translateText(
                     characters.slice(at, at + 256).join(''),
                     value.target_language,

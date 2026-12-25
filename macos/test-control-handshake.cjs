@@ -137,3 +137,31 @@ test('disposing audio terminates an in-flight meeting probe', async () => {
   await assert.rejects(probe, { name: 'AbortError' });
   assert.equal(audio.meetingProbe, null);
 });
+
+test('stop waits for audio readiness or pause acknowledgement and drains exactly once', async () => {
+  const { NativeAudio } = require('./native-audio.cjs');
+  for (const initial of ['ready', 'pause']) {
+    const audio = new NativeAudio(),
+      commands = [];
+    const state = (audio.session = {
+      proc: {
+        stdin: { write: (name) => commands.push(name.trim()), end: () => commands.push('end') },
+        kill: () => commands.push('kill'),
+      },
+    });
+    const pending =
+      initial === 'ready' ? audio.waitFor(state, initial, 5000) : audio.command(initial);
+    const stop = audio.command('stop'),
+      again = audio.command('stop');
+    assert.equal(state.waiter.name, initial);
+    await assert.rejects(audio.command('start', 'other'), /in progress/);
+    assert.equal(state.meeting, undefined);
+    state.waiter.resolve();
+    await pending;
+    assert.equal(state.waiter.name, 'stop');
+    state.waiter.resolve();
+    await Promise.all([stop, again]);
+    assert.deepEqual(commands, initial === 'ready' ? ['stop', 'end'] : ['pause', 'stop', 'end']);
+    assert.equal(audio.session, null);
+  }
+});

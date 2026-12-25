@@ -107,7 +107,7 @@ class NativeAudio {
   }
   waitFor(state, name, timeout) {
     if (state.waiter) throw new Error('Audio operation is in progress');
-    return new Promise((resolve, reject) => {
+    state.pending = new Promise((resolve, reject) => {
       const finish = (fn, value) => {
         clearTimeout(timer);
         state.waiter = null;
@@ -124,6 +124,7 @@ class NativeAudio {
         reject: (error) => finish(reject, error),
       };
     });
+    return state.pending;
   }
   async command(name, meeting) {
     const state = this.session;
@@ -131,14 +132,37 @@ class NativeAudio {
       if (name === 'stop') return;
       throw new Error('Audio capture is not prepared');
     }
-    if (name === 'start') state.meeting = meeting;
-    const ack = this.waitFor(state, name, 30000);
-    state.proc.stdin.write(name + '\n');
-    await ack;
-    if (name === 'stop') {
+    if (name !== 'stop') {
+      if (state.stopping) throw new Error('Audio operation is in progress');
+      return this.send(state, name, meeting);
+    }
+    // 并发停止共用同一次收尾。先等待准备、暂停或恢复的确认，不能覆盖其 waiter。
+    state.stopping ??= this.stopSession(state);
+    return state.stopping;
+  }
+  async stopSession(state) {
+    try {
+      if (state.waiter) await state.pending;
+      if (this.session !== state || state.error)
+        throw state.error || new Error('Audio recorder exited');
+      await this.send(state, 'stop');
       state.proc.stdin.end();
+    } catch (error) {
+      state.proc.kill();
+      throw error;
+    } finally {
       if (this.session === state) this.session = null;
     }
+  }
+  async send(state, name, meeting) {
+    const ack = this.waitFor(state, name, 30000);
+    if (name === 'start') state.meeting = meeting;
+    try {
+      state.proc.stdin.write(name + '\n');
+    } catch (error) {
+      state.waiter.reject(error);
+    }
+    await ack;
   }
   dispose() {
     this.cancelMeetingProbe();

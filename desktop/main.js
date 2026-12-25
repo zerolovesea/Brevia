@@ -556,6 +556,7 @@ class WorkerClient {
     this.starting = null;
     this.refinement = refinement;
     this.recycleRequested = false;
+    this.downloads = new Set();
     this.hasSpawned = false;
   }
 
@@ -654,6 +655,11 @@ class WorkerClient {
       (message.type === 'model.status' && message.payload.status === 'failed')
     )
       writeLog('ERROR', message.payload);
+    if (message.type === 'model.status') {
+      const { model_id, status } = message.payload;
+      if (status === 'downloading' || status === 'paused') this.downloads.add(model_id);
+      else if (this.downloads.delete(model_id)) this.recycleIfIdle();
+    }
     if (message.type === 'worker.warning') writeLog('WARNING', message.payload);
     if (message.type === 'summary.progress') mobileServer?.updateSummaryProgress(message.payload);
     if (message.type === 'app.maintenance' && mobileServer) {
@@ -678,7 +684,11 @@ class WorkerClient {
     if (message.type) {
       this.pending.forEach((pending, requestId) => {
         if (pending.meetingId !== message.payload.meeting_id) return;
-        if (message.type === 'task.status' && message.payload.task === pending.type) {
+        if (
+          message.type === 'task.status' &&
+          (message.payload.task === pending.type ||
+            (pending.type === 'agent.run' && message.payload.task === 'meeting.refine'))
+        ) {
           pending.paused = message.payload.status === 'paused';
           this.armTimeout(requestId);
         }
@@ -783,15 +793,20 @@ class WorkerClient {
   }
 
   recycleIfIdle() {
-    if (!this.recycleRequested || this.active || this.pending.size) return;
     const child = this.process;
-    this.recycleRequested = false;
-    if (!child) return;
-    this.process = null;
-    this.stopping = new Promise((resolve) => child.once('exit', resolve)).finally(() => {
-      this.stopping = null;
+    if (!child || !this.recycleRequested || this.recycleScheduled) return;
+    // 收到响应后，调用方需要先登记刚启动的录音。下载在请求返回后仍可能运行。
+    this.recycleScheduled = true;
+    setImmediate(() => {
+      this.recycleScheduled = false;
+      if (this.process !== child || this.active || this.pending.size || this.downloads.size) return;
+      this.recycleRequested = false;
+      this.process = null;
+      this.stopping = new Promise((resolve) => child.once('exit', resolve)).finally(() => {
+        this.stopping = null;
+      });
+      stopProcess(child);
     });
-    stopProcess(child);
   }
 
   async stopForMigration() {
@@ -842,6 +857,10 @@ class WorkerClient {
     if (child !== this.process) return;
     this.process = null;
     if (app.isQuitting) return;
+    this.recycleRequested = false;
+    for (const model_id of this.downloads)
+      this.sendEvent('model.status', { model_id, status: 'failed', error: 'error.worker_exited' });
+    this.downloads.clear();
     const reason = signal || `code ${code}`;
     this.fail(new Error(`Worker exited with ${reason}`));
     if (this.refinement) {

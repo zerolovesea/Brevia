@@ -829,6 +829,8 @@ const asyncFn = (name) => sourceFn(name, 'async ');
 const timers = new Map();
 let nextTimer = 0;
 const workerClientContext = {
+  setImmediate,
+  stopProcess: (child) => child.emit('exit'),
   nativeBackend: undefined,
   mobileServer: undefined,
   Buffer,
@@ -859,6 +861,30 @@ runInNewContext(
   ].join('\n'),
   workerClientContext,
 );
+{
+  const client = new workerClientContext.WorkerClient();
+  const child = (client.process = new EventEmitter());
+  client.sendEvent = () => {};
+  const started = new Promise((resolve) =>
+    client.pending.set('start', { resolve, type: 'meeting.start' }),
+  ).then((result) => (client.active = result));
+  client.recycle();
+  client.receive({ id: 'start', ok: true, result: { meeting_id: 'recording' } });
+  await started;
+  await new Promise(setImmediate);
+  assert.equal(client.process, child);
+  const status = (status) =>
+    client.receive({ type: 'model.status', payload: { model_id: 'asr', status } });
+  status('downloading');
+  client.active = null;
+  client.recycle();
+  status('paused');
+  await new Promise(setImmediate);
+  assert.equal(client.process, child);
+  status('ready');
+  await new Promise(setImmediate);
+  assert.equal(client.process, null);
+}
 const requests = new workerClientContext.WorkerClient();
 requests.sendEvent = () => {};
 requests.active = { meeting_id: 'recording' };
