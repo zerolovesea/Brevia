@@ -75,6 +75,33 @@ test('installer tools rebuild from verified archives and preserve tools on downl
   assert.equal(fs.readFileSync(plugin, 'utf8'), 'verified plugin');
 });
 
+test('GitHub Raw 503 retries the pinned source on a mirror and still requires its digest', async (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-source-mirror-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const name = 'extras/decoders/libopus/miniaudio_libopus.h';
+  const file = path.join(scratch, 'miniaudio_libopus.h');
+  const direct = 'https://raw.githubusercontent.com/mackron/miniaudio/0.11.23/' + name;
+  const mirror = 'https://cdn.jsdelivr.net/gh/mackron/miniaudio@0.11.23/' + name;
+  const calls = [];
+  const sha = createHash('sha256').update('verified').digest('hex');
+  let body = 'wrong bytes';
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url);
+    const response = url === direct ? new Response(null, { status: 503 }) : new Response(body);
+    return Object.defineProperty(response, 'url', { value: url });
+  });
+  fs.writeFileSync(file, 'old cache');
+  await assert.rejects(download(direct, file, sha), /Checksum mismatch/);
+  assert.deepEqual(calls, [direct, mirror]);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'old cache');
+  assert.ok(!fs.existsSync(file + '.part'));
+  calls.length = 0;
+  body = 'verified';
+  await download(direct, file, sha);
+  assert.deepEqual(calls, [direct, mirror]);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'verified');
+});
+
 test('native downloads recover bounded network failures without accepting corrupt artifacts', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-download-'));
   const payload = Buffer.from('verified native dependency\n');

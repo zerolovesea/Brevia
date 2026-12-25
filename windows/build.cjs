@@ -19,7 +19,15 @@ async function digest(file) {
   for await (const part of fs.createReadStream(file)) hash.update(part);
   return hash.digest('hex');
 }
-async function download(url, file, sha, alternate) {
+// GitHub Raw 暂时不可用时，第二次尝试同一版本的镜像。所有来源共用固定的 SHA-256。
+function sourceMirror(url) {
+  const match =
+    /^https:\/\/raw\.githubusercontent\.com\/([\w.-]+\/[\w.-]+)\/(v?\d+\.\d+\.\d+|[a-f0-9]{40})\/([\w./-]+)$/.exec(
+      url,
+    );
+  if (match) return `https://cdn.jsdelivr.net/gh/${match[1]}@${match[2]}/${match[3]}`;
+}
+async function download(url, file, sha, alternate = sourceMirror(url)) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file) && (await digest(file)) === sha) return;
   const temporary = file + '.part';
