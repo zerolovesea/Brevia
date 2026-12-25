@@ -52,8 +52,10 @@ function legacyEntries() {
   );
 }
 
-function closeApp(child, executable) {
-  // 新建的隔离资料默认关闭即退出；走真实窗口关闭/flush 链路，不用 TerminateProcess。
+function checkMainWindow(child, executable, action) {
+  // Agent 凭据可能在 WebView2 启动前写好。先等目标进程的主窗口显示，退出时重新核验。
+  const closing = action === 'close';
+  const waitSeconds = closing ? 10 : 60;
   const script = `
     $ErrorActionPreference = 'Stop'
     Add-Type -TypeDefinition @'
@@ -89,20 +91,29 @@ public static class BreviaTestWindow {
 }
 '@
     try { $app = [Diagnostics.Process]::GetProcessById([int]$env:BREVIA_TEST_PID) }
-    catch [ArgumentException] { exit 0 }
+    catch [ArgumentException] {
+      if ($env:BREVIA_TEST_ACTION -eq 'close') { exit 0 }
+      throw 'Installed native app exited before showing its main window'
+    }
     try {
       if ($app.MainModule.FileName -ne $env:BREVIA_TEST_EXE) { throw 'Test process identity changed' }
       $watch = [Diagnostics.Stopwatch]::StartNew()
       $handle = [BreviaTestWindow]::Find($app.Id, $true)
-      while (!$app.HasExited -and $handle -eq [IntPtr]::Zero -and $watch.Elapsed.TotalSeconds -lt 10) {
+      while (!$app.HasExited -and $handle -eq [IntPtr]::Zero -and $watch.Elapsed.TotalSeconds -lt ${waitSeconds}) {
         [Threading.Thread]::Sleep(100)
         $app.Refresh()
         $handle = [BreviaTestWindow]::Find($app.Id, $false)
       }
-      if (!$app.HasExited) {
-        if ($handle -eq [IntPtr]::Zero) { throw 'Test app has no visible Brevia main window' }
-        [BreviaTestWindow]::Close($handle)
+      if ($app.HasExited) {
+        if ($env:BREVIA_TEST_ACTION -eq 'close') { exit 0 }
+        throw 'Installed native app exited before showing its main window'
       }
+      if ($handle -eq [IntPtr]::Zero) { throw 'Test app has no visible Brevia main window' }
+      if ($env:BREVIA_TEST_ACTION -eq 'ready') {
+        Write-Output "Brevia main window visible: hwnd=$handle after $($watch.ElapsedMilliseconds) ms"
+        exit 0
+      }
+      [BreviaTestWindow]::Close($handle)
       if (!$app.WaitForExit(20000)) { throw 'Test app did not quit normally' }
     } finally { $app.Dispose() }
   `;
@@ -114,16 +125,17 @@ public static class BreviaTestWindow {
         ...process.env,
         BREVIA_TEST_PID: String(child.pid),
         BREVIA_TEST_EXE: executable,
+        BREVIA_TEST_ACTION: action,
         // Add-Type 使用 Windows PowerShell 自带模块，不能继承 runner 的 PowerShell 7 模块。
         PSModulePath: path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/Modules'),
       },
       encoding: 'utf8',
       windowsHide: true,
-      timeout: 35000,
+      timeout: (waitSeconds + (closing ? 20 : 0) + 15) * 1000,
     },
   );
   if (result.stdout) console.error(result.stdout.trim());
-  assert.equal(result.status, 0, result.stderr || result.error?.message || 'Quit test app');
+  assert.equal(result.status, 0, result.stderr || result.error?.message || action);
 }
 
 async function main(version, assetId, installerHash, uninstallerHash) {
@@ -142,6 +154,7 @@ async function main(version, assetId, installerHash, uninstallerHash) {
   assert.ok(!fs.existsSync(profile), 'Refusing to touch an existing user profile');
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-upgrade-'));
   const directory = path.join(scratch, 'Custom Brevia Location');
+  const executable = path.join(directory, 'Brevia.exe');
   const oldInstaller = path.join(scratch, 'old-setup.exe');
   const runtimeProfile = path.join(scratch, 'isolated-runtime');
   let app;
@@ -234,7 +247,7 @@ async function main(version, assetId, installerHash, uninstallerHash) {
     // 重复安装应无副作用；实际宿主正在运行时静默安装必须退出而不强杀进程。
     install(installer, ['/S']);
     console.log('Windows upgrade: starting the installed native app');
-    app = spawn(path.join(directory, 'Brevia.exe'), [], {
+    app = spawn(executable, [], {
       env: { ...process.env, BREVIA_DATA_DIR: runtimeProfile },
       stdio: 'inherit',
     });
@@ -245,23 +258,19 @@ async function main(version, assetId, installerHash, uninstallerHash) {
       await delay(250);
     }
     assert.ok(fs.existsSync(ready), 'Installed native app did not start its Agent service');
+    checkMainWindow(app, executable, 'ready');
     install(installer, ['/S'], 1618);
     assert.ok(process.kill(app.pid, 0), 'Installer terminated the running native app');
     assert.equal(
       fs.readFileSync(sentinel, 'utf8'),
       'user meetings and models must survive migration',
     );
-    console.log(
-      'Windows upgrade passed: real v' +
-        version +
-        ', custom directory, retained profile, removed legacy registration, repeat install, running-app protection.',
-    );
   } finally {
     try {
       if (app && app.exitCode === null) {
         console.log('Windows upgrade: closing the native app normally');
         const exited = once(app, 'exit');
-        closeApp(app, path.join(directory, 'Brevia.exe'));
+        checkMainWindow(app, executable, 'close');
         await exited;
         console.log('Windows upgrade: native host exited');
       }
@@ -275,6 +284,11 @@ async function main(version, assetId, installerHash, uninstallerHash) {
       app?.unref();
     }
   }
+  console.log(
+    'Windows upgrade passed: real v' +
+      version +
+      ', custom directory, retained profile, removed legacy registration, repeat install, running-app protection and normal exit.',
+  );
 }
 main(
   '1.4.3',
