@@ -155,7 +155,17 @@ async function verifiedSource(source, target) {
     )
       throw new Error('Migration file changed. Original file kept.');
   }
-  return async () => {
+  return async (beforeRemoval) => {
+    // 提交元数据后先检查整份清单。只有在尚未删过任何源文件时才能安全回退。
+    if (beforeRemoval) {
+      try {
+        for (const { file, original, copy, saved } of entries)
+          await Promise.all([check(file, original), check(copy, saved)]);
+      } catch (error) {
+        await beforeRemoval();
+        throw error;
+      }
+    }
     for (const { file, original, copy, saved } of entries) {
       await Promise.all([check(file, original), check(copy, saved)]);
       if (original.isDirectory()) await rmdir(file);
@@ -236,7 +246,7 @@ async function applyOneMove(
     throw new Error('Migration source does not match');
   const cleanup = await verifiedSource(source, target);
   await saveLocation(dataDir, { [currentKey]: target, [cleanupKey]: source, [pendingKey]: null });
-  await cleanup();
+  await cleanup(() => saveLocation(dataDir, { [currentKey]: source, [cleanupKey]: null }));
   await saveLocation(dataDir, { [cleanupKey]: null });
   await rm(marker);
 }

@@ -202,6 +202,8 @@ try {
         : require(name),
   });
   await assert.rejects(disappearingCopy.exports.applyPendingMove(racingData), { code: 'ENOENT' });
+  assert.equal(readLocation(racingData).current, await realpath(path.join(racingData, 'models')));
+  assert.equal(readLocation(racingData).cleanup, undefined);
   assert.equal(await readFile(path.join(racingData, 'models', 'model'), 'utf8'), 'keep source');
 } finally {
   await rm(modelLocationRoot, { recursive: true, force: true });
