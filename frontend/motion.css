@@ -127,7 +127,7 @@ html .task-card-leave {
 html :is(.save-state, .summary-feedback, .ai-suggestion-card) {
   animation: brevia-fade-in var(--motion-feedback) var(--motion-ease-out);
 }
-html :is(.processing-bar > i, .task-progress > i) {
+html .processing-bar > i {
   transition: transform var(--motion-feedback) linear;
 }
 html :is(.toast, .caption-text, .caption-controls) {

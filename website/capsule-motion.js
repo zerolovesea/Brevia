@@ -22,7 +22,12 @@ async function createCapsuleScene(stage, locale) {
   stage.append(app);
   await appLoaded;
   // 子页面在字体就绪后才公布逐帧接口。
-  while (!app.contentWindow.productMotion) await new Promise((resolve) => setTimeout(resolve, 20));
+  const deadline = performance.now() + 15000;
+  while (!app.contentWindow?.productMotion) {
+    if (!app.isConnected || performance.now() >= deadline)
+      throw Error('Meeting preview did not load');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   const templateURL = new URL('../frontend/recording-capsule.html', location.href);
   const response = await fetch(templateURL);
   if (!response.ok) throw Error(`Capsule template: ${response.status}`);

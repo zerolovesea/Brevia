@@ -7902,11 +7902,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
     color 150ms ease,
     border-color 150ms ease;
 }
-.mobile-install-toggle {
-  align-self: start;
-  margin-left: auto;
-  white-space: nowrap;
-}
 #mobile-dialog .mobile-install {
   padding: 20px;
   border: 1px solid var(--color-line);
@@ -8124,7 +8119,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   .icon-button,
   .modal-close,
   .task-card-close,
-  .onboarding-back,
   .text-button,
   .player-icon-button,
   .pause-button,
@@ -8146,7 +8140,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
     .icon-button,
     .modal-close,
     .task-card-close,
-    .onboarding-back,
     .text-button,
     .player-icon-button,
     .pause-button,
@@ -8168,7 +8161,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
     .icon-button,
     .modal-close,
     .task-card-close,
-    .onboarding-back,
     .text-button,
     .player-icon-button
   ):active:not(:disabled, [aria-disabled="true"]) {
@@ -8182,7 +8174,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
       .icon-button,
       .modal-close,
       .task-card-close,
-      .onboarding-back,
       .text-button,
       .player-icon-button,
       .pause-button,
@@ -9464,31 +9455,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 [data-desktop-settings] {
   display: contents;
 }
-.preference-switch {
-  width: 44px;
-  height: 25px;
-  padding: 3px;
-  border: 1px solid var(--color-line);
-  background: var(--color-selected);
-  border-radius: 20px;
-  display: flex;
-  align-items: center;
-}
-.preference-switch i {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: var(--color-text-muted);
-  transition: transform var(--motion-state) var(--motion-ease-out);
-}
-.preference-switch[aria-checked="true"] {
-  background: var(--color-text);
-  border-color: var(--color-text);
-}
-.preference-switch[aria-checked="true"] i {
-  background: var(--color-surface);
-  transform: translateX(18px);
-}
 .desktop-settings-status {
   min-height: 22px;
   font-size: 13px;
@@ -9516,11 +9482,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   #detail-view .summary-body .summary-reading-section {
     grid-template-columns: 120px minmax(0, 1fr);
     gap: 16px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .preference-switch i {
-    transition: none;
   }
 }
 #transcript-scroll .segment:not(:has(.segment-text-input)) {

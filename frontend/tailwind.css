@@ -2559,9 +2559,6 @@
   .onboarding-page .modal-action {
     @apply justify-self-start px-5 py-3 text-[14px];
   }
-  .onboarding-back {
-    @apply grid size-9 place-items-center border border-(--color-line) text-[18px] text-[#444444] transition-opacity duration-300 hover:opacity-70;
-  }
   .onboarding-page-enter {
     animation: overlay-in 260ms ease both;
   }
@@ -2584,9 +2581,6 @@
     @apply justify-items-start gap-3 text-left;
   }
 
-  .onboarding-setup-page .onboarding-back {
-    @apply justify-self-start;
-  }
   .onboarding-setup-page header {
     @apply grid justify-items-start gap-3 text-left;
   }
@@ -2770,9 +2764,6 @@
     line-height: 1.6;
     color: #666666;
   }
-  .onboarding-ai-setup-page .onboarding-back {
-    margin-bottom: 4px;
-  }
   .onboarding-ai-setup-page .onboarding-actions {
     margin-top: 8px;
   }
@@ -2807,10 +2798,6 @@
     overflow: hidden;
   }
   /* AI 会议纪要窗口：直接展示最终内容，方便对比两项功能。 */
-  .app-demo-summary {
-    min-height: 190px;
-    padding: 22px;
-  }
   .app-demo-summary-body .eyebrow {
     margin: 0 0 4px;
     font-size: 10px;
@@ -3427,9 +3414,6 @@
     justify-self: stretch;
     width: 100%;
   }
-  .app-demo-summary {
-    min-height: 160px;
-  }
   #live-view.active {
     padding-bottom: 120px;
   }
@@ -3608,7 +3592,6 @@
   border-radius: 8px;
 }
 .icon-button,
-.onboarding-back,
 .brand-mark,
 .task-card-close {
   border-radius: 8px;
@@ -4013,18 +3996,6 @@ html[data-theme="dark"] .modal-danger {
   border-color: var(--color-danger);
   background: var(--color-danger);
   color: #fff;
-}
-html[data-theme="dark"] .language-wheel button[aria-selected="true"] {
-  color: #fff;
-}
-html[data-theme="dark"] .language-wheel button {
-  color: #767676;
-}
-html[data-theme="dark"] .language-wheel {
-  border-color: var(--color-line);
-}
-html[data-theme="dark"] .language-wheel::before {
-  border-color: #666666;
 }
 html[data-theme="dark"] .onboarding-page {
   background: #191919;
@@ -4583,10 +4554,6 @@ html[data-theme="dark"] .speaker-sample-form {
 html[data-theme="dark"] .sample-play {
   border-color: #fff;
   background: #fff;
-}
-html[data-theme="dark"] .onboarding-back {
-  border-color: #555;
-  color: #f2f2f2;
 }
 
 /* 角色色令牌的暗色取值：只在这一处。 */

@@ -1,7 +1,5 @@
 /* 桌面控件的独立外观；原事件属性仅连接已有业务。 */
 :root {
-  --ui-control: 32px;
-  --ui-radius: 6px;
   --ui-menu-shadow: 0 8px 28px #00000012, 0 1px 3px #00000008;
 }
 html[data-theme="dark"] {
@@ -255,27 +253,6 @@ body .meeting-workspace-menu {
 }
 body .modal-backdrop:not(.settings-page) {
   z-index: 300;
-}
-body .modal-backdrop.workspace-dialog {
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: #00000024;
-  backdrop-filter: blur(2px);
-}
-body .workspace-dialog > .ui-dialog {
-  display: block;
-  width: 420px;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100dvh - 80px);
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  background: var(--color-overlay);
-  box-shadow: 0 20px 70px #00000026;
-  overflow: auto;
 }
 body .ui-dialog-header {
   display: flex;

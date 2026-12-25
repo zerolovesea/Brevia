@@ -352,9 +352,6 @@ body[data-focus]:not([data-focus=""]) .summary-body li {
   font-size: 20px;
   line-height: 1.7;
 }
-body[data-focus]:not([data-focus=""]) #home-view .meeting-row-title {
-  font-size: 22px;
-}
 .motion-cursor {
   position: absolute;
   left: 0;
@@ -427,14 +424,6 @@ body.is-compact #live-view .live-control-bar {
   gap: 10px;
   min-height: 60px;
 }
-body.is-compact #live-view .live-control-bar .control-source {
-  display: flex;
-  gap: 5px;
-  font-size: 13px;
-}
-body.is-compact #live-view #live-input-label {
-  font-size: 13px;
-}
 body.is-compact #live-view .control-secondary {
   display: none;
 }
@@ -481,12 +470,6 @@ body.is-compact #home-view .page-head > button {
 }
 body.is-compact #home-view .meeting-row {
   padding: 16px 12px;
-}
-body.is-compact #home-view .meeting-row-title {
-  font-size: 18px;
-}
-body.is-compact .meeting-row-meta {
-  font-size: 12px;
 }
 body.is-compact .meeting-menu {
   max-width: 240px;

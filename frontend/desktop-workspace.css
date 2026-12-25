@@ -201,6 +201,13 @@
   padding-inline-end: calc(var(--segment-tool-count) * 30px + 14px);
 }
 @container (max-width: 490px) {
+  #detail-view .transcript-body .segment:has(.segment-tools) .segment-meta {
+    padding-inline-end: 140px;
+  }
+  #detail-view
+    .transcript-body
+    .segment-tools
+    :is([data-segment-tool="speaker"], [data-segment-tool="note"], [data-segment-tool="profile"]),
   #live-view
     #transcript-scroll
     .segment-tools
@@ -1694,10 +1701,6 @@ html:lang(zh) #mobile-dialog .mobile-page-intro h1 {
   font-size: 13px;
 }
 
-@container (max-width: 520px) {
-}
-@container (max-width: 380px) {
-}
 @media (max-width: 1050px) {
   #detail-view :is(.detail-notes-panel, .transcript-body, .summary-body, .summary-inline-edit),
   #detail-view .detail-notes-panel:has(.detail-notes-edit) {
