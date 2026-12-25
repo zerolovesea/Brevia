@@ -69,7 +69,7 @@
         </g>
       </svg>
     </div>
-    <main class="app-shell" id="desktop-app" aria-live="polite">
+    <main class="app-shell" id="desktop-app">
       <aside
         class="sidebar library-panel navigation-sidebar"
         id="library-panel"
@@ -200,7 +200,7 @@
             ><header class="task-card-heading"
               ><span class="task-kind-icon" data-interface-icon="recording"></span
               ><p class="mini-recording"><i></i> 正在录制</p></header
-            ><strong id="mini-title">会议</strong><time id="mini-timer">00:00:00</time
+            ><strong id="mini-title">会议</strong><time id="mini-timer" role="timer">00:00:00</time
             ><span class="mini-resume"><span>继续会议</span></span></button
           ><section class="mini-playback" id="mini-playback" hidden
             ><header class="task-card-heading"
@@ -446,7 +446,7 @@
               ><strong id="live-name">会议</strong
               ><div class="live-status"
                 ><span class="recording" id="live-recording-state"><i></i> 正在录制</span
-                ><time id="timer">00:00:00</time
+                ><time id="timer" role="timer">00:00:00</time
                 ><span class="save-state" id="save-state"
                   ><svg
                     class="check-icon"

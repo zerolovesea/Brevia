@@ -4832,7 +4832,7 @@ try {
       }
       meetingActive=false;miniMeeting.hidden=true;miniPlayback.hidden=true;refinementCard.hidden=true;
       await showView('home');await showLibraryNav('all-meetings');
-      const row=document.querySelector('[data-meeting-action=delete]').closest('.meeting-row'),menu=row.querySelector('[data-meeting-menu]');
+      const row=meetingList.querySelector('.meeting-row:not(.is-recording):not(.is-paused)'),menu=row.querySelector('[data-meeting-menu]');
       const ids=uiData.meetings.map(m=>m.id).join(',');
       document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
       menu.click();row.querySelector('[data-meeting-action=delete]').click();
@@ -5697,7 +5697,7 @@ try {
       ['desktop-live-tasks-expanded', `document.querySelector('.sidebar .brand').focus()`],
       [
         'desktop-meeting-delete',
-        `(async()=>{meetingActive=false;await showLibraryNav('all-meetings');const row=document.querySelector('[data-meeting-action=delete]').closest('.meeting-row');row.querySelector('[data-meeting-menu]').click();row.querySelector('[data-meeting-action=delete]').click();})()`,
+        `(async()=>{meetingActive=false;await showLibraryNav('all-meetings');const row=meetingList.querySelector('.meeting-row:not(.is-recording):not(.is-paused)');row.querySelector('[data-meeting-menu]').click();row.querySelector('[data-meeting-action=delete]').click();})()`,
       ],
       [
         'desktop-tasks-paused',

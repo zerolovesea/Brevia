@@ -109,7 +109,8 @@ const promptSettings = (() => {
       ${rows ? `<section class="prompt-templates"><h3>${tLabel('自定义模板')}</h3>${rows}</section>` : ''}
     </fieldset>`,
     );
-    settingsModal.querySelector('[name=prompt-draft]').value = drafts[kind];
+    const editor = settingsModal.querySelector('[name=prompt-draft]');
+    if (editor instanceof HTMLTextAreaElement) editor.value = drafts[kind];
     updateControls();
   }
 

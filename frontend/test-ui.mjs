@@ -1363,7 +1363,7 @@ componentContext.t = (value) => value;
 componentContext.editingMeetingIndex = null;
 componentContext.categories = [];
 assert.doesNotMatch(
-  componentContext.renderNavigationMeeting(
+  componentContext.renderMeetingMenu(
     {
       id: 'active',
       tone: 'violet',
@@ -4586,7 +4586,7 @@ assert.match(text(js), /segment\.classList\.remove\('is-active'\)/);
 assert.match(text(js), /示例会议及录音已删除/);
 assert.match(text(js), /function syncPlaybackTranscript/);
 assert.match(text(js), /function syncPlaybackFloatingCaption/);
-assert.match(text(js), /translation: segment\?\.translation \|\| null/);
+assert.match(text(js), /translation: segment\?\.translation\?\.slice\(0, 4000\) \|\| null/);
 assert.match(text(js), /function renderPlaybackFloatingCaptionToggle\(\)/);
 assert.match(
   text(html),
@@ -4698,6 +4698,35 @@ const summaryFn = (name) => {
   const start = summaryAppSource.indexOf(`function ${name}(`);
   return summaryAppSource.slice(start, summaryAppSource.indexOf('\n}\n', start) + 2);
 };
+{
+  const updates = [];
+  const context = {
+    window: { brevia: { floatingCaption: { update: (value) => updates.push(value) } } },
+    floatingCaptionMode: 'playback',
+    floatingCaptionLocale: 'en',
+    playbackCaptionSegmentId: undefined,
+    playerAudio: { currentTime: 1 },
+    uiData: {
+      detail: {
+        transcript: [
+          { segmentId: 'a', startSeconds: 0, endSeconds: 2, text: 'a'.repeat(4100) },
+          { segmentId: 'b', startSeconds: 2, endSeconds: 3, text: 'b' },
+        ],
+      },
+    },
+  };
+  runInNewContext(summaryFn('syncPlaybackFloatingCaption'), context);
+  for (const time of [1, 1, 2, 5]) {
+    context.playerAudio.currentTime = time;
+    context.syncPlaybackFloatingCaption();
+  }
+  assert.deepEqual(
+    updates.map((row) => row.segmentId),
+    ['a', 'b', null],
+  );
+  assert.equal(updates[0].text.length, 4000);
+}
+
 // 取消嵌套确认要恢复原设置节点、滚动与焦点；轮询替换设备按钮后仍要回到对应入口。
 for (const [kind, anchorState] of [
   ['storage', 'connected'],
@@ -7917,6 +7946,9 @@ const viewA = viewNode('a-view'),
   viewC = viewNode('c-view');
 let visibleView = viewA;
 const navigationContext = {
+  closeSegmentContextMenu() {},
+  closeSearchPopup() {},
+  closeMeetingPopovers() {},
   syncCurrentMeetingNavigation() {},
   pageTransition: null,
   pageTransitionRevision: 0,
@@ -8794,6 +8826,46 @@ assert.equal(exportRefreshContext.exportSelection.transcript, null);
 
 // 匹配按出现位置选择；英文大小写、正则字符和表情都保持字面语义。
 const correctionSource = await readFile('transcript-corrections.js', 'utf8');
+{
+  const detail = { notesEditing: true, notesSaveState: 'dirty' };
+  const calls = [];
+  const context = {
+    uiData: { detail },
+    correctionSaving: false,
+    correctionPanelState: null,
+    correctionDraft: null,
+    currentMeetingDetail: { id: 'a', notes: 'remote' },
+    detailNotesBeforeEdit: 'base',
+    detailNotesEditor: { getMarkdown: () => 'local' },
+    chooseCorrectionDraft: async () => 'save',
+    persistNotes: async (...args) => {
+      calls.push(args);
+      throw Error('conflict');
+    },
+    showToast: (message) => calls.push(message),
+    userFacingError: (message) => message,
+    document: { querySelector: () => null },
+  };
+  runInNewContext(
+    correctionSource.slice(
+      correctionSource.indexOf('async function settleCorrectionDraft('),
+      correctionSource.indexOf('async function openLiveCorrection('),
+    ) + summaryFn('updateDetailNotesDraft'),
+    context,
+  );
+  context.updateDetailNotesDraft();
+  assert.equal(detail.notes, 'local');
+  assert.equal(await context.settleCorrectionDraft(), false);
+  assert.deepEqual(calls, [['a', 'local', 'base'], 'conflict']);
+  assert.equal(detail.notesEditing, true);
+  assert.equal(detail.notesSaveState, 'failed');
+  context.chooseCorrectionDraft = async () => {
+    context.currentMeetingDetail = { id: 'b' };
+    return 'save';
+  };
+  assert.equal(await context.settleCorrectionDraft(), false);
+  assert.equal(calls.length, 2);
+}
 const matchFunction = correctionSource.slice(
   correctionSource.indexOf('function correctionMatches('),
   correctionSource.indexOf('function correctionMeetingId('),
@@ -8865,6 +8937,7 @@ assert.ok(!renderCorrectionText('<script>x</script>', '<script>').includes('<scr
   let submit, resolveSave, rejectSave;
   const context = {
     structuredClone,
+    HTMLFormElement: Object,
     settingsModal: {
       classList: { contains: () => true },
       addEventListener: (_, callback) => {
@@ -10030,6 +10103,8 @@ for (const failure of ['notes', 'request', null]) {
   assert.equal(snapshot.elapsed, 12);
   assert.equal(snapshot.captions[0].text, '当前段落');
   assert.equal(snapshot.notes, '会议笔记');
+  context.uiData.detail.transcript[0].segmentId = 'current-10';
+  assert.equal(context.desktopRecordingSnapshot().activeCaptionId, 'current-10');
   assert.equal(snapshot.activeCaptionId, '10');
   context.uiData.detail.transcript.push({
     startSeconds: 16,

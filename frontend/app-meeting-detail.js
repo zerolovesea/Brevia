@@ -1,5 +1,10 @@
 /** 把 segment 转为可渲染数据（保留时间戳，供播放定位与逐句显示）。@param {object} segment 后端段落。@param {Map} speakerNames 说话人名称表。@returns {object} 渲染数据。 */
-function renderSegmentData(segment, speakerNames) {
+function renderSegmentData(segment, speakerNames, lookup) {
+  const current = lookup
+    ? lookup.current.get(segment.id)
+    : (currentMeetingDetail?.current_segments || currentMeetingDetail?.segments || []).find(
+        (row) => row.id === segment.id,
+      );
   const overlapSpeakers = [
     ...new Set((segment.word_timestamps || []).flatMap((word) => word.overlap_speakers || [])),
   ];
@@ -26,19 +31,14 @@ function renderSegmentData(segment, speakerNames) {
     revision: segment.revision,
     userEdited: Boolean(segment.user_edited),
     replacementHighlight: currentMeetingDetail?.correction?.highlights?.[segment.id] || '',
-    translationStale: Boolean(
-      currentMeetingDetail?.correction?.stale_translations?.includes(segment.id),
-    ),
+    translationStale: lookup
+      ? lookup.stale.has(segment.id)
+      : Boolean(currentMeetingDetail?.correction?.stale_translations?.includes(segment.id)),
     translation: segment.translation,
     translationPending: isSegmentTranslationPending(currentMeetingDetail?.id, segment.id),
     // 旧分段只供回看；翻译接口始终处理当前稿，避免把已精修的旧段重新写入。
-    translationAvailable: (
-      currentMeetingDetail?.current_segments ||
-      currentMeetingDetail?.segments ||
-      []
-    ).some(
-      (current) =>
-        current.id === segment.id &&
+    translationAvailable: Boolean(
+      current &&
         current.text === segment.text &&
         current.version === segment.version &&
         current.revision === segment.revision,
@@ -115,12 +115,15 @@ function applyBackendDetail(meeting) {
   uiData.detail.hasOriginalTranscript = original.length > 0 || revision === null;
   if (!uiData.detail.hasOriginalTranscript) uiData.detail.transcriptVersion = 'refined';
   // 没有精修版本时只有当前稿；其中可能同时含有实时段落和人工修订段落。
-  uiData.detail.originalTranscript = (revision === null ? ordered : original).map((segment) =>
-    renderSegmentData(segment, speakerNames),
-  );
-  uiData.detail.transcript = ordered.map((segment) => renderSegmentData(segment, speakerNames));
-  uiData.detail.refinedTranscript =
-    revision === null ? [] : ordered.map((segment) => renderSegmentData(segment, speakerNames));
+  const lookup = {
+    current: new Map(ordered.map((row) => [row.id, row])),
+    stale: new Set(meeting.correction?.stale_translations),
+  };
+  const render = (segment) => renderSegmentData(segment, speakerNames, lookup);
+  uiData.detail.transcript = ordered.map(render);
+  uiData.detail.originalTranscript =
+    revision === null ? uiData.detail.transcript : original.map(render);
+  uiData.detail.refinedTranscript = revision === null ? [] : uiData.detail.transcript;
   uiData.detail.refinedMode =
     revision === null
       ? null

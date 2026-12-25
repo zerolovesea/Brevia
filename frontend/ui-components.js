@@ -527,7 +527,7 @@ function renderTranscriptSegment({
 }
 /** 渲染会议库中的一行。@param {{tone: string, title: string, meta: string, tags: string[], status: object}} meeting 会议数据。@param {number} index 会议索引。@returns {string} 行标记。 */
 /** 桌面会议导航只展示标题；录音状态保留在标记与可访问名称中。 */
-function renderNavigationMeeting({ id, title, tags, status, statusCode, deleted = false }, index) {
+function renderMeetingMenu({ title, status, deleted = false }, index) {
   const workspaceMenu =
     !deleted && typeof showWorkspaceAssignMenu === 'function'
       ? `<button data-meeting-action="workspace" data-meeting-index="${index}">${interfaceIcon('folder')}<span>${t('移至工作区')}</span>${interfaceIcon('chevron-right')}</button>`
@@ -535,6 +535,10 @@ function renderNavigationMeeting({ id, title, tags, status, statusCode, deleted 
   const menu = deleted
     ? `<button data-meeting-action="restore" data-meeting-index="${index}">${interfaceIcon('restore')}<span>${t('恢复')}</span></button><button class="meeting-menu-danger" data-meeting-action="purge" data-meeting-index="${index}">${interfaceIcon('trash')}<span>${BreviaI18n.trashCopy(locale).purge}</span></button>`
     : `<button data-meeting-action="rename" data-meeting-index="${index}">${interfaceIcon('edit')}<span>${t('重命名')}</span></button>${workspaceMenu}<button data-meeting-action="open-folder" data-meeting-index="${index}">${interfaceIcon('folder')}<span>${t('从文件夹打开')}</span></button><button data-meeting-action="export" data-meeting-index="${index}">${interfaceIcon('upload')}<span>${t('导出')}</span></button>${status?.tone === 'processing' ? '' : `<button class="meeting-menu-danger" data-meeting-action="delete" data-meeting-index="${index}">${interfaceIcon('trash')}<span>${t('删除')}</span></button>`}`;
+  return `<p class="ui-menu-caption">${escapeHtml(title)}</p>${menu}`;
+}
+
+function renderNavigationMeeting({ id, title, tags, status, statusCode, deleted = false }, index) {
   const draft =
     typeof meetingRenameDraft !== 'undefined' && meetingRenameDraft?.key === (id || String(index))
       ? meetingRenameDraft
@@ -562,7 +566,7 @@ function renderNavigationMeeting({ id, title, tags, status, statusCode, deleted 
     active && editingMeetingIndex !== index
       ? `<span class="navigation-meeting-signal${stateClass}" aria-hidden="true"></span>`
       : '';
-  return `<article class="meeting-row navigation-meeting${stateClass}" aria-label="${escapeHtml(accessibleLabel)}" data-meeting-index="${index}" data-selection-key="${escapeHtml(id || String(index))}" tabindex="0" aria-selected="false"${id ? ` data-meeting-id="${escapeHtml(id)}"` : ''}${!deleted && id && editingMeetingIndex !== index ? ' draggable="true"' : ''}><input class="meeting-row-checkbox" type="checkbox" data-select-meeting aria-label="${escapeHtml(t('选择'))} ${escapeHtml(title)}" /><div class="meeting-main">${signal}${heading}</div><div class="meeting-actions"><button class="more" data-meeting-menu="${index}" aria-label="${t('更多操作')}" aria-expanded="false">${interfaceIcon('more')}</button><div class="meeting-menu ui-menu" hidden><p class="ui-menu-caption">${escapeHtml(title)}</p>${menu}</div></div></article>`;
+  return `<article class="meeting-row navigation-meeting${stateClass}" aria-label="${escapeHtml(accessibleLabel)}" data-meeting-index="${index}" data-selection-key="${escapeHtml(id || String(index))}" tabindex="0" aria-selected="false"${id ? ` data-meeting-id="${escapeHtml(id)}"` : ''}${!deleted && id && editingMeetingIndex !== index ? ' draggable="true"' : ''}><input class="meeting-row-checkbox" type="checkbox" data-select-meeting aria-label="${escapeHtml(t('选择'))} ${escapeHtml(title)}" /><div class="meeting-main">${signal}${heading}</div><div class="meeting-actions"><button class="more" data-meeting-menu="${index}" aria-label="${t('更多操作')}" aria-expanded="false">${interfaceIcon('more')}</button><div class="meeting-menu ui-menu" hidden></div></div></article>`;
 }
 /** 设置入口使用整行导航；数据与操作键继续由现有控制器管理。 */
 function renderSettingsCard({ title, description, action, modal }) {
@@ -1882,10 +1886,11 @@ function renderRefineStatus(d) {
         `<button type="button" data-detail-translation="${escapeHtml(code)}"${d.translationPending ? ' disabled' : ''}>${escapeHtml(name)}</button>`,
     )
     .join('')}</div></span>`;
+  const refineLabel = t(d.hasRefined ? '重新精修' : '开始精修');
   const refineMenu =
     typeof refinementBusyMeetingId !== 'undefined' && refinementBusyMeetingId
       ? `<span class="refine-state" role="status">${t('error.tasks.running')}</span>`
-      : `<span class="refine-wrap"><button class="detail-icon-action" data-refine-more type="button" aria-label="${t('重新精修')}" title="${t('重新精修')}" aria-expanded="false">${interfaceIcon('refresh')}${t(d.hasRefined ? '重新精修' : '开始精修')}</button><div class="refine-menu" hidden><header>${interfaceIcon('waveform')}<strong>${t('会后精修')}</strong></header>${languageSelect}${renderRefineModelRow(d.refinedModelOptions, d.refinedModelId)}<label class="refine-menu-speakers"><span>${t('会议人数')}</span><input type="number" min="1" step="1" inputmode="numeric" data-refine-num-speakers placeholder="${t('留空自动识别')}" /></label><footer><button class="primary-action" type="button" data-refine-action="${d.hasRefined ? 're-refine' : 'start'}">${d.hasRefined ? t('重新精修') : t('开始精修')}${interfaceIcon('arrow-right')}</button></footer></div></span>`;
+      : `<span class="refine-wrap"><button class="detail-icon-action" data-refine-more type="button" aria-label="${refineLabel}" title="${refineLabel}" aria-expanded="false">${interfaceIcon('refresh')}${refineLabel}</button><div class="refine-menu" hidden><header>${interfaceIcon('waveform')}<strong>${t('会后精修')}</strong></header>${languageSelect}${renderRefineModelRow(d.refinedModelOptions, d.refinedModelId)}<label class="refine-menu-speakers"><span>${t('会议人数')}</span><input type="number" min="1" step="1" inputmode="numeric" data-refine-num-speakers placeholder="${t('留空自动识别')}" /></label><footer><button class="primary-action" type="button" data-refine-action="${d.hasRefined ? 're-refine' : 'start'}">${refineLabel}${interfaceIcon('arrow-right')}</button></footer></div></span>`;
   return `${translationMenu}${refineMenu}`;
 }
 function detailTranscriptEntries(d) {
@@ -1979,6 +1984,16 @@ function renderDetailTabbar() {
 function resizeTranscriptField(field) {
   field.style.height = 'auto';
   field.style.height = Math.max(40, field.scrollHeight + 2) + 'px';
+}
+function resizeTranscriptFields() {
+  // 先集中读布局，再统一写入，避免逐行触发同步排版。
+  const fields = [...document.querySelectorAll('[data-segment-text]')].filter(
+    (field) => field instanceof HTMLTextAreaElement,
+  );
+  fields.forEach((field) => (field.style.height = 'auto'));
+  const heights = fields.map((field) => Math.max(40, field.scrollHeight + 2));
+  fields.forEach((field, i) => (field.style.height = heights[i] + 'px'));
+  return fields;
 }
 /** 刷新选定会议的逐字稿、笔记和摘要面板。@returns {void} */
 function renderMeetingDetail() {
@@ -2079,12 +2094,10 @@ function renderMeetingDetail() {
     });
     reading.querySelector('.detail-cause-scroll')?.scrollTo({ top: railState.scroll });
   }
-  document.querySelectorAll('[data-segment-text]').forEach((field) => resizeTranscriptField(field));
-  filterDetailTranscript();
+  const fields =
+    detailActiveTab === 'transcript' && d.transcriptEditing ? resizeTranscriptFields() : [];
   if (focusState) {
-    const restored = [...document.querySelectorAll('[data-segment-text]')].find(
-      (field) => field.dataset.segmentText === focusState.id,
-    );
+    const restored = fields.find((field) => field.dataset.segmentText === focusState.id);
     if (restored) {
       restored.focus();
       restored.setSelectionRange(focusState.start, focusState.end);

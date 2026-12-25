@@ -291,28 +291,55 @@ async function settleCorrectionDraft() {
     const d = uiData.detail;
     if (!d[`${scope}Editing`]) continue;
     if (d[`${scope}SaveState`] === 'saving') return false;
-    const text =
-      scope === 'notes' ? detailNotesEditor.getMarkdown() : inlineSummaryEditor.getMarkdown();
+    const meetingId = currentMeetingDetail.id;
+    const readDraft = () =>
+      scope === 'notes' ? detailNotesEditor?.getMarkdown() : inlineSummaryEditor?.getMarkdown();
+    const text = readDraft();
+    if (text === undefined) return false;
     const before =
       scope === 'notes'
-        ? currentMeetingDetail.notes || ''
+        ? detailNotesBeforeEdit
         : (d.summaryEditBase ?? currentMeetingDetail.summary?.data?.markdown ?? '');
     const choice = text !== before ? await chooseCorrectionDraft() : 'discard';
-    if (choice === 'cancel') return false;
-    if (choice === 'save') {
-      if (scope === 'notes') await persistNotes(currentMeetingDetail.id, text);
-      else
-        await window.brevia.summary.save({
-          meeting_id: currentMeetingDetail.id,
-          markdown: text,
-          expected_markdown: before,
-        });
-      scheduleLibraryMetrics();
+    const stillEditing = () => currentMeetingDetail?.id === meetingId && d[`${scope}Editing`];
+    if (choice === 'cancel' || !stillEditing() || readDraft() !== text) return false;
+    const setSaveState = (state) => {
+      d[`${scope}SaveState`] = state;
+      const toolbar = document.querySelector('#detail-view .detail-content-header');
+      if (toolbar && detailActiveTab === scope) toolbar.outerHTML = renderDetailTabbar();
+    };
+    setSaveState('saving');
+    try {
+      if (choice === 'save') {
+        if (scope === 'notes') await persistNotes(meetingId, text, before);
+        else
+          await window.brevia.summary.save({
+            meeting_id: meetingId,
+            markdown: text,
+            expected_markdown: before,
+          });
+        scheduleLibraryMetrics();
+        if (!stillEditing()) return false;
+        if (scope === 'notes') detailNotesBeforeEdit = text;
+        else d.summaryEditBase = text;
+      }
+      const refreshed = await window.brevia.meeting.get({ meeting_id: meetingId });
+      if (!stillEditing()) return false;
+      if (readDraft() !== text) {
+        setSaveState('dirty');
+        return false;
+      }
+      d[`${scope}Editing`] = false;
+      d[`${scope}SaveState`] = 'saved';
+      if (scope === 'summary') d.summaryDraft = undefined;
+      applyBackendDetail(refreshed);
+    } catch (error) {
+      if (stillEditing()) {
+        setSaveState('failed');
+        showToast(userFacingError(error.message), undefined, 'error');
+      }
+      return false;
     }
-    d[`${scope}Editing`] = false;
-    d[`${scope}SaveState`] = 'saved';
-    if (scope === 'summary') d.summaryDraft = undefined;
-    applyBackendDetail(await window.brevia.meeting.get({ meeting_id: currentMeetingDetail.id }));
   }
   return true;
 }

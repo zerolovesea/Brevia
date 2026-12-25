@@ -769,8 +769,6 @@ settingsFolders.hidden = true;
 document.body.append(settingsFolders);
 /** 同一表单在设置中作为连续页面，在会议中作为受保护的配置弹层。 */
 function configureSettingsPage(kind) {
-  if (kind !== 'device-connection')
-    settingsModal.querySelector('[data-mobile-install-toggle]')?.remove();
   const page =
     activeView === 'settings' &&
     !onboardingPage &&
@@ -1172,27 +1170,24 @@ function renderSidebarMeetingTree() {
   if (activeLibraryNav === 'recently-deleted') {
     const group = t('最近删除');
     return `<header class="library-group" data-library-group="${escapeHtml(group)}"><h2>${escapeHtml(group)}</h2><span>${meetings.length}</span></header>${meetings
-      .map(({ meeting, index }) =>
-        renderNavigationMeeting(localizeMeeting(meeting), index).replace(
-          'class="meeting-row"',
-          `class="meeting-row" data-library-group="${escapeHtml(group)}"`,
-        ),
-      )
+      .map(({ meeting, index }) => renderNavigationMeeting(localizeMeeting(meeting), index))
       .join('')}`;
   }
   const groups = [{ id: '', name: t('公开工作区') }, ...workspaces];
-  // 已恢复会议的原工作区元数据可能稍后才到；此时也不能隐藏可用的录音。
-  for (const { meeting } of meetings) {
-    const workspaceId = meeting.workspaceId || '';
-    if (!groups.some(({ id }) => id === workspaceId))
-      groups.push({
-        id: workspaceId,
-        name: meeting.workspace?.name || getWorkspaceName(workspaceId),
-      });
+  const byWorkspace = new Map(groups.map((group) => [group.id, []]));
+  for (const entry of meetings) {
+    const { meeting } = entry;
+    const id = meeting.workspaceId || '';
+    // 恢复的会议可能先于原工作区元数据到达。
+    if (!byWorkspace.has(id)) {
+      groups.push({ id, name: meeting.workspace?.name || getWorkspaceName(id) });
+      byWorkspace.set(id, []);
+    }
+    byWorkspace.get(id).push(entry);
   }
   return groups
     .map((workspace, groupIndex) => {
-      const items = meetings.filter(({ meeting }) => (meeting.workspaceId || '') === workspace.id);
+      const items = byWorkspace.get(workspace.id);
       const expanded = !collapsedSidebarWorkspaces.has(workspace.id);
       const current = workspace.id === activeWorkspaceId;
       const contentId = `sidebar-workspace-meetings-${groupIndex}`;
@@ -1203,33 +1198,14 @@ function renderSidebarMeetingTree() {
 /** 使用当前界面语言格式化后端会议元数据。@param {object} meeting 存储的 UI 会议。@returns {object} 显示就绪的会议。*/
 function localizeMeeting(meeting) {
   if (!meeting.createdAt) return meeting;
-  const languageTag = BreviaI18n.localeTag(locale);
-  const created = new Date(meeting.createdAt).toLocaleString(languageTag, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const minutes = Math.round(meeting.durationMs / 60000);
-  // 后端仍把暂停中的会议记为 recording，这里以界面的暂停状态为准，避免重绘后回到「正在录制」。
   const paused = meetingActive && meetingPaused() && meeting.id === breviaClient?.state.meeting?.id;
   return {
     ...meeting,
-    meta: `${created} · ${minutes} ${t('分钟')}`,
-    // label 一律存文案 key；detail 允许是 key（录制中）或已合成的译文（已完成）。
-    // renderNavigationMeeting 会统一走一次 t()：key 被翻译，已翻译文本原样返回。
     status:
       meeting.statusCode === 'recording'
-        ? { tone: 'processing', label: paused ? '已暂停' : '正在录制', paused, detail: '本地保存' }
-        : { tone: 'complete', label: '已整理', detail: meetingSecondaryInfo(meeting) },
+        ? { tone: 'processing', label: paused ? '已暂停' : '正在录制', paused }
+        : { tone: 'complete', label: '已整理' },
   };
-}
-/** 已完成会议的价值信息：参与者数与纪要状态，比“本地录音”更有判断价值。@param {object} meeting 会议数据。@returns {string} 次要信息文本。*/
-function meetingSecondaryInfo(meeting) {
-  const parts = [];
-  if (meeting.speakerCount > 0) parts.push(`${meeting.speakerCount} ${t('位参与者')}`);
-  if (meeting.hasSummary) parts.push(t('已生成纪要'));
-  return parts.length ? parts.join(' · ') : t('本地录音');
 }
 function renderHomeMeetings() {
   const panel = document.querySelector('[data-home-meetings]');
@@ -1335,7 +1311,7 @@ function renderMeetingList() {
 
 const prepareForm = document.querySelector('#meeting-form');
 let importAudioSelection = null;
-const prepareView = document.querySelector('#prepare-view');
+const prepareView = document.getElementById('prepare-view');
 const importRecording = document.querySelector('#import-recording');
 const meetingTitle = document.querySelector('#meeting-title');
 let meetingTitleEdited = false;
@@ -3602,7 +3578,6 @@ function renderModal(kind) {
     kind === 'storage' && !settingsModal.hidden && body.dataset.contentKind === kind
       ? body.scrollTop
       : 0;
-  settingsModal.querySelector('[data-mobile-install-toggle]')?.remove();
   settingsModal.classList.remove('confirmation-modal');
   settingsFolders.hidden = true;
   document.body.append(settingsFolders);
@@ -6386,15 +6361,16 @@ function completeSettingsSave(form) {
   if (status) status.outerHTML = renderSaveState('saved');
 }
 settingsModal.addEventListener('submit', async (event) => {
+  if (!(event.target instanceof HTMLFormElement)) return;
   if (event.target.matches('.advanced-settings-form')) {
     event.preventDefault();
     validateAdvancedSettings(event.target);
     if (!event.target.reportValidity()) return;
     const status = event.target.querySelector('.save-state');
     const save = event.target.querySelector('[type="submit"]');
-    if (save.disabled) return;
+    if (!save || ('disabled' in save && save.disabled)) return;
     const values = new FormData(event.target);
-    const controls = [...event.target.elements];
+    const controls = [...event.target.elements].filter((control) => 'disabled' in control);
     const previousDisabled = controls.map((control) => control.disabled);
     controls.forEach((control) => {
       control.disabled = true;
@@ -6446,10 +6422,10 @@ settingsModal.addEventListener('submit', async (event) => {
     if (pendingModelSaves.has(section)) return;
     pendingModelSaves.add(section);
     form.dataset.savePending = 'true';
-    const formValues = Object.fromEntries(new FormData(form));
-    const controls = [...form.elements].filter((control) =>
-      control.matches('button, input, select, textarea'),
+    const formValues = Object.fromEntries(
+      Array.from(new FormData(form), ([key, value]) => [key, String(value)]),
     );
+    const controls = [...form.elements].filter((control) => 'disabled' in control);
     const previousDisabled = controls.map((button) => button.disabled);
     controls.forEach((button) => {
       button.disabled = true;
@@ -6526,7 +6502,7 @@ settingsModal.addEventListener('submit', async (event) => {
         };
         const revision = ++summaryConfigRevision;
         const assistRevision = aiAssistConfigRevision;
-        const shareOnboarding = onboardingPage?.dataset.aiSettings === 'false';
+        const shareOnboarding = onboardingPage?.getAttribute('data-ai-settings') === 'false';
         await persistSummaryConfig(
           next.provider !== 'built-in' ? formValues.apiKey : undefined,
           next,
@@ -6577,7 +6553,8 @@ settingsModal.addEventListener('submit', async (event) => {
       const status = form.querySelector('[data-save-state="saving"]');
       if (status) status.outerHTML = renderSaveState('dirty');
       const model = form.querySelector('[data-config-model-download]');
-      if (form.isConnected && model) refreshModelConfigModels(model.dataset.downloadModel);
+      if (form.isConnected && model instanceof HTMLElement)
+        refreshModelConfigModels(model.dataset.downloadModel);
     }
     return;
   }
@@ -7043,6 +7020,12 @@ async function transitionPage(current, next, swap = () => {}) {
   const transition = (async () => {
     if (previous) await previous.catch(() => {});
     if (revision !== pageTransitionRevision) return false;
+    if (typeof closeCorrectionPanel === 'function') closeCorrectionPanel();
+    closeSearchPopup();
+    closeMeetingPopovers();
+    if (document.querySelector('.segment-context-menu')) closeSegmentContextMenu();
+    if (typeof closeSegmentProfilePanel === 'function') closeSegmentProfilePanel(true);
+    if (typeof glossaryUI !== 'undefined') glossaryUI.stopPlayback();
     if (
       !settingsModal.hidden &&
       (settingsModal.classList.contains('export-modal') ||
@@ -7134,16 +7117,10 @@ const showView = async (name) => {
     !(await settleCorrectionDraft())
   )
     return;
-  if (typeof closeCorrectionPanel === 'function') closeCorrectionPanel();
-  closeSearchPopup();
-  closeMeetingPopovers();
-  if (document.querySelector('.segment-context-menu')) closeSegmentContextMenu();
-  if (typeof closeSegmentProfilePanel === 'function') closeSegmentProfilePanel(true);
   const current = document.querySelector(`#${activeView}-view`);
   const next = document.querySelector(`#${name}-view`);
   const navigated = await transitionPage(current, next);
   if (!navigated) return;
-  if (typeof glossaryUI !== 'undefined') glossaryUI.stopPlayback();
   if (name !== 'live' && meetingActive && !miniMeeting.hidden)
     taskCards.scrollTop = taskCards.scrollHeight;
   if (name === 'prepare') {
@@ -7456,7 +7433,7 @@ function setLiveTranslationEnabled(enabled) {
     )
     .join('');
   if (!enabled)
-    document.querySelectorAll('.translation').forEach((line) => {
+    document.querySelectorAll('#transcript-scroll .translation').forEach((line) => {
       line.hidden = true;
     });
 }
@@ -7569,7 +7546,7 @@ function activateMeeting(meeting, payload) {
   document.querySelector('#end-meeting').innerHTML =
     `${interfaceIcon('stop')}<span>${escapeHtml(t('结束会议'))}</span>`;
   document.querySelector('#transcript-scroll').classList.remove('is-finishing');
-  const { title, workspace_id: workspaceId, language } = meeting || payload;
+  const { title, language } = meeting || payload;
   // 上一场遗留的「无实时字幕」卡片不能带到这一场；本场的卡片要保留（它的归属 id 与本次相同）。
   dismissLiveCaptionUnavailable(meeting?.id || payload?.id || breviaClient?.state.meeting?.id);
   liveConfig = {
@@ -7578,18 +7555,6 @@ function activateMeeting(meeting, payload) {
     refined_model_id: meeting?.refined_model_id || payload.refined_model_id || null,
   };
   document.querySelector('#live-name').textContent = title;
-  uiData.meetings = uiData.meetings.filter((item) => item.id !== meeting.id);
-  uiData.meetings.unshift({
-    id: meeting.id,
-    createdAt: meeting.created_at || new Date().toISOString(),
-    tone: 'violet',
-    title,
-    meta: `${t('刚刚')} · 0 ${t('分钟')}`,
-    workspaceId: workspaceId || '',
-    workspace: workspaceId ? { name: getWorkspaceName(workspaceId) } : null,
-    tags: meeting.tags || [],
-    status: { tone: 'processing', label: '正在录制', detail: t('本地保存') },
-  });
   document.querySelector('#transcript-scroll').innerHTML = '';
   const backToLatestButton = document.querySelector('#back-to-latest');
   if (backToLatestButton) backToLatestButton.hidden = true;
@@ -7609,12 +7574,17 @@ function activateMeeting(meeting, payload) {
   liveSegmentData.clear();
   clearDraftSegments();
   followLiveTranscript = true;
-  renderMeetingList();
   meetingActive = true;
   seconds = 0;
   const pauseButton = document.querySelector('#pause');
   pauseButton.dataset.paused = 'false';
   renderPauseButton();
+  syncBackendMeeting({
+    ...meeting,
+    created_at: meeting.created_at || new Date().toISOString(),
+    tags: meeting.tags || [],
+    status: 'recording',
+  });
   void startAiNoteForMeeting(meeting.id);
   miniMeeting.hidden = true;
   showView('live');
@@ -8497,7 +8467,7 @@ document.querySelector('.translation-menu').addEventListener('click', async (eve
   options.hidden = true;
   document.querySelector('#translation-toggle').setAttribute('aria-expanded', 'false');
   if ((await reconfigureLive({ target_language: targetLanguage })) && changed) {
-    document.querySelectorAll('.translation').forEach((line) => {
+    document.querySelectorAll('#transcript-scroll .translation').forEach((line) => {
       line.remove();
     });
   }
@@ -9043,7 +9013,7 @@ const positionMeetingMenu = (menu, toggle, opensLeft = false) => {
 const positionOpenMeetingMenus = () => {
   document
     .querySelectorAll(
-      '.meeting-menu:not([hidden]), .refine-menu:not([hidden]), .detail-translation-menu:not([hidden])',
+      '.meeting-actions > .meeting-menu:not([hidden]), .refine-menu:not([hidden]), .detail-translation-menu:not([hidden])',
     )
     .forEach((menu) => {
       const toggle =
@@ -9059,6 +9029,8 @@ const positionOpenMeetingMenus = () => {
 };
 const openMeetingMenu = (menu, toggle, opensLeft = false) => {
   BreviaMotion.cancel(menu);
+  const index = Number(toggle.dataset.meetingMenu);
+  menu.innerHTML = renderMeetingMenu(localizeMeeting(uiData.meetings[index]), index);
   menu.inert = false;
   menu.hidden = false;
   positionMeetingMenu(menu, toggle, opensLeft);
@@ -9066,12 +9038,12 @@ const openMeetingMenu = (menu, toggle, opensLeft = false) => {
 };
 const closeMeetingMenus = (immediate = false) => {
   document.querySelectorAll('.meeting-workspace-menu').forEach((menu) => menu.remove());
-  document.querySelectorAll('.meeting-menu').forEach((menu) => {
-    if (menu.hidden) return;
+  document.querySelectorAll('.meeting-actions > .meeting-menu:not([hidden])').forEach((menu) => {
     menu.inert = true;
     const hide = () => {
       menu.hidden = true;
       menu.inert = false;
+      menu.replaceChildren();
     };
     // 保护弹窗接手时立即退掉下层菜单，避免焦点和旧层在遮罩后滞留。
     if (immediate) {
@@ -9080,7 +9052,7 @@ const closeMeetingMenus = (immediate = false) => {
     } else BreviaMotion.leave(menu, hide);
   });
   document
-    .querySelectorAll('[data-meeting-menu]')
+    .querySelectorAll('[data-meeting-menu][aria-expanded="true"]')
     .forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
 };
 meetingList.addEventListener('scroll', positionOpenMeetingMenus);
@@ -9182,8 +9154,14 @@ async function openMeetingRow(row, meetingId = row.dataset.meetingId, documentTa
     if (request !== meetingListRequest || navigationRevision !== pageTransitionRevision) return;
     breviaClient.state.selectedMeetingId = meeting.id;
     applyBackendDetail(meeting);
-    if (documentTab || activeView === 'detail') switchDetailDocument(documentTab || 'summary');
     await showView('detail');
+    if (
+      activeView !== 'detail' ||
+      currentMeetingDetail?.id !== meetingId ||
+      request !== meetingListRequest
+    )
+      return;
+    switchDetailDocument(documentTab || 'summary');
     syncCurrentMeetingNavigation();
   } catch (error) {
     row.style.opacity = '';
@@ -9538,13 +9516,15 @@ function syncPlaybackFloatingCaption() {
     (item) =>
       playerAudio.currentTime >= item.startSeconds && playerAudio.currentTime < item.endSeconds,
   );
-  const segmentId = segment?.speaker?.segmentId ?? null;
+  const segmentId = segment
+    ? String(segment.segmentId ?? segment.speaker?.segmentId ?? segment.startSeconds)
+    : null;
   if (segmentId === playbackCaptionSegmentId) return;
   playbackCaptionSegmentId = segmentId;
   window.brevia.floatingCaption.update({
     segmentId,
-    text: segment?.text || '',
-    translation: segment?.translation || null,
+    text: segment?.text?.slice(0, 4000) || '',
+    translation: segment?.translation?.slice(0, 4000) || null,
     isRefined: true,
     locale: floatingCaptionLocale,
   });
@@ -9793,6 +9773,7 @@ let contextSegmentId;
 let contextMeetingId;
 let contextSegment;
 function closeSegmentContextMenu() {
+  segmentContextReturnFocus = undefined;
   contextSegmentId = undefined;
   contextMeetingId = undefined;
   contextSegment = undefined;
@@ -10252,12 +10233,17 @@ async function translateTranscriptSegment(meetingId, segmentId, targetLanguage) 
 const segmentTranslationMenu = document.createElement('div');
 let segmentTranslationAnchor;
 segmentTranslationMenu.className = 'meeting-popover meeting-menu segment-translation-menu';
+segmentTranslationMenu.hidden = true;
 segmentTranslationMenu.setAttribute('popover', 'auto');
 segmentTranslationMenu.setAttribute('role', 'menu');
 document.body.append(segmentTranslationMenu);
 segmentTranslationMenu.addEventListener('toggle', () => {
-  if (!segmentTranslationMenu.matches(':popover-open'))
-    segmentTranslationAnchor?.closest('.segment')?.classList.remove('has-segment-menu');
+  if (segmentTranslationMenu.matches(':popover-open')) return;
+  segmentTranslationAnchor?.closest('.segment')?.classList.remove('has-segment-menu');
+  segmentTranslationAnchor = undefined;
+  segmentTranslationMenu.hidden = true;
+  segmentTranslationMenu.onclick = null;
+  segmentTranslationMenu.onkeydown = null;
 });
 function openSegmentTranslation(meetingId, segmentId, anchor) {
   if (isSegmentTranslationPending(meetingId, segmentId)) return;
@@ -10302,6 +10288,7 @@ function openSegmentTranslation(meetingId, segmentId, anchor) {
     ]?.focus();
   };
   anchor.closest('.segment')?.classList.add('has-segment-menu');
+  segmentTranslationMenu.hidden = false;
   segmentTranslationMenu.showPopover();
   positionFloating(segmentTranslationMenu, anchor, ['bottom-end', 'top-end']);
   focusForKeyboard(segmentTranslationMenu.querySelector('button'));
@@ -10696,7 +10683,9 @@ for (const type of ['click', 'contextmenu']) {
   });
 }
 speakerMenu.addEventListener('beforetoggle', (event) => {
-  if (event.newState === 'closed') speakerMenuAnchor?.setAttribute('aria-expanded', 'false');
+  if (event.newState !== 'closed') return;
+  speakerMenuAnchor?.setAttribute('aria-expanded', 'false');
+  speakerMenuAnchor = speakerMenuReturnFocus = undefined;
 });
 speakerMenu.addEventListener('keydown', (event) => {
   const buttons = [...speakerMenu.querySelectorAll('button:not(:disabled)')];
@@ -10769,8 +10758,12 @@ function closeSegmentProfilePanel(force = false) {
   if (segmentProfileDraft?.saving && !force) return;
   const { transform, opacity } = getComputedStyle(segmentProfilePanel);
   segmentProfileMotion?.cancel();
-  segmentProfileAudio.pause();
-  segmentProfileAudio.removeAttribute('src');
+  clearTimeout(segmentProfilePreviewTimer);
+  if (segmentProfileAudio.hasAttribute('src')) {
+    segmentProfileAudio.pause();
+    segmentProfileAudio.removeAttribute('src');
+    segmentProfileAudio.load();
+  }
   segmentProfileDraft = undefined;
   segmentProfilePanel.inert = true;
   const complete = () => {
@@ -10781,6 +10774,7 @@ function closeSegmentProfilePanel(force = false) {
       .forEach((e) => e.classList.remove('is-profile-source'));
     if (segmentProfileReturnFocus?.isConnected)
       segmentProfileReturnFocus.focus({ preventScroll: true });
+    segmentProfileReturnFocus = undefined;
   };
   if (force || segmentProfilePanel.hidden) {
     complete();
@@ -11065,8 +11059,9 @@ document.addEventListener(
       event.preventDefault();
       event.stopImmediatePropagation();
       if (speakerMenu.matches(':popover-open')) {
+        const trigger = speakerMenuReturnFocus;
         speakerMenu.hidePopover();
-        speakerMenuReturnFocus?.focus({ preventScroll: true });
+        trigger?.focus({ preventScroll: true });
         return;
       }
       const anchor =
@@ -11080,8 +11075,9 @@ document.addEventListener(
     if (event.key === 'Escape' && !segmentContextMenu.hidden) {
       event.preventDefault();
       event.stopImmediatePropagation();
+      const trigger = segmentContextReturnFocus;
       closeSegmentContextMenu();
-      if (segmentContextReturnFocus?.isConnected) segmentContextReturnFocus.focus();
+      if (trigger?.isConnected) trigger.focus();
       return;
     }
     if (event.key === 'Escape' && settingsModal.hidden && !segmentProfilePanel.hidden) {
@@ -11704,12 +11700,10 @@ finalTranscript.addEventListener('click', async (event) => {
   const refineAction = event.target.closest('[data-refine-action]');
   if (refineAction) {
     const menu = refineAction.closest('.refine-menu');
-    if (refineAction.dataset.refineAction === 're-refine') {
-      if (menu) menu.hidden = true;
-      refineWithSelectedModel(refineNumSpeakers());
-      return;
-    }
-    if (refineAction.dataset.refineAction === 'start') {
+    if (
+      refineAction.dataset.refineAction === 'start' ||
+      refineAction.dataset.refineAction === 're-refine'
+    ) {
       if (menu) menu.hidden = true;
       refineWithSelectedModel(refineNumSpeakers());
       return;
@@ -11740,6 +11734,7 @@ function switchDetailDocument(target) {
     panel.hidden = panel.dataset.detailPanel !== target;
   });
   syncDetailSummaryPanel();
+  if (target === 'transcript' && uiData.detail.transcriptEditing) resizeTranscriptFields();
   filterDetailTranscript();
   BreviaMotion.enter(finalTranscript.querySelector(`[data-detail-panel="${target}"]`), 'tab');
   finalTranscript.querySelector(`[data-detail-tab="${target}"]`)?.focus({ preventScroll: true });
@@ -11752,17 +11747,17 @@ function filterDetailTranscript() {
   const transcript = document.querySelector('.final-transcript');
   const body = transcript.querySelector('.transcript-body');
   let matched = 0;
-  const rows = [...(body?.querySelectorAll('.segment') || [])];
+  const rows = [...(body?.querySelectorAll(query ? '.segment' : '.is-search-match') || [])];
   rows.forEach((row) => {
     row.hidden = false;
-    const match = row.textContent.toLocaleLowerCase().includes(query);
+    const match = query && row.textContent.toLocaleLowerCase().includes(query);
     row.classList.toggle('is-search-match', Boolean(query && match));
     if (match) matched++;
   });
   const fulltext = body?.querySelector('.refined-fulltext');
   if (fulltext) {
     fulltext.hidden = false;
-    matched = fulltext.textContent.toLocaleLowerCase().includes(query) ? 1 : 0;
+    matched = query && fulltext.textContent.toLocaleLowerCase().includes(query) ? 1 : 0;
   }
   const result = transcript.querySelector('[data-transcript-results]');
   if (result) result.textContent = query ? `${matched}` : '';
@@ -11778,6 +11773,7 @@ function filterDetailTranscript() {
     `${t('搜索结果')} · ${matched}`;
   const list = panel.querySelector('[data-transcript-result-list]');
   list.replaceChildren();
+  if (panel.hidden) return;
   const matches = fulltext
     ? matched
       ? [fulltext]
@@ -11865,7 +11861,8 @@ function updateDetailNotesDraft() {
   uiData.detail.notes = detailNotesEditor.getMarkdown(); // 即时同步，避免重建面板时丢失未保存内容
   if (uiData.detail.notesSaveState === 'saving') return;
   uiData.detail.notesSaveState = 'dirty';
-  document.querySelector('[data-notes-save-status]').innerHTML = renderSaveState('dirty');
+  const status = document.querySelector('[data-notes-save-status]');
+  if (status) status.innerHTML = renderSaveState('dirty');
 }
 function applyInitializationResult(result) {
   modelCatalog = result.models;
@@ -12114,7 +12111,7 @@ if (window.brevia) {
       refined_model_id: meeting.refined_model_id || null,
     };
     if (targetChanged)
-      document.querySelectorAll('.translation').forEach((line) => {
+      document.querySelectorAll('#transcript-scroll .translation').forEach((line) => {
         line.remove();
       });
     setLiveTranslationEnabled(Boolean(liveConfig.target_language));
@@ -12138,7 +12135,7 @@ if (window.brevia) {
   window.brevia.on(
     'app.maintenance',
     ({ meetings, speaker_profiles: profiles, storage, recoverable }) => {
-      uiData.meetings = meetings.map(backendMeeting);
+      if (activeLibraryNav !== 'recently-deleted') uiData.meetings = meetings.map(backendMeeting);
       speakerProfiles = profiles;
       storageUsage = storage;
       const storageSizes = [storage.meetings, storage.models].map(formatBytes);
@@ -12809,7 +12806,8 @@ function desktopRecordingSnapshot() {
       (item) =>
         playerAudio.currentTime >= item.startSeconds && playerAudio.currentTime < item.endSeconds,
     );
-    const captionId = (item) => String(item.speaker?.segmentId ?? item.startSeconds);
+    const captionId = (item) =>
+      String(item.segmentId ?? item.speaker?.segmentId ?? item.startSeconds);
     return {
       ready: Boolean(breviaClient?.state.initialized && desktopPreferences),
       meetingId: playback.id,
