@@ -1,17 +1,17 @@
 #!/bin/bash
-# Xcode 27.2 的 ld 27106.1 偶尔生成 dyld 拒绝加载的 Rust proc-macro dylib。
-# 此版本改用 rustup 自带的 Mach-O linker。其他工具链沿用 Cargo 原配置。
+# Xcode 27.2 / 27.3 的 ld 27106.1 和 27200 偶尔生成 dyld 拒绝加载的 Rust proc-macro dylib。
+# 这些版本改用 rustup 自带的 Mach-O linker。其他工具链沿用 Cargo 原配置。
 set -euo pipefail
 export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-14.0}
 ld_version=$(xcrun ld -version_details 2>/dev/null | /usr/bin/plutil -extract version raw -o - - 2>/dev/null || true)
-if [[ "$ld_version" != 27106.1 || -n "${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
+if [[ ( "$ld_version" != 27106.1 && "$ld_version" != 27200 ) || -n "${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}" ]]; then
   exec cargo "$@"
 fi
 
 rustup_path=$(command -v rustup || true)
 rustup_path=${rustup_path:-${CARGO_HOME:-$HOME/.cargo}/bin/rustup}
 if [[ ! -x "$rustup_path" ]]; then
-  echo 'Xcode ld 27106.1 requires the official rustup toolchain for this build. Install Rust with rustup, or select another Xcode with xcode-select.' >&2
+  echo "Xcode ld $ld_version requires the official rustup toolchain for this build. Install Rust with rustup, or select another Xcode with xcode-select." >&2
   exit 1
 fi
 rustc_path=$("$rustup_path" which rustc)

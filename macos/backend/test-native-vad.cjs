@@ -6,12 +6,11 @@ const { test } = require('node:test');
 const { SentenceVAD } = require('./sentence-vad.cjs');
 const { EngineClient } = require('./engine.cjs');
 const { readWindow } = require('./worker-speakers.cjs');
-const binary = path.resolve(__dirname, '../../dist/native/engines/brevia-inference'),
-  model = path.resolve(__dirname, '../../.models/silero-vad-asr-models-v5');
-const available =
-  process.platform === 'darwin' &&
-  fs.existsSync(binary) &&
-  fs.existsSync(path.join(model, 'silero_vad.onnx'));
+const binary = path.resolve(__dirname, '../../dist/native/engines/brevia-inference');
+const model = ['dist/native/image/Brevia.app/Contents/Resources/backend/bundled-models', '.models']
+  .map((root) => path.resolve(__dirname, '../..', root, 'silero-vad-asr-models-v5'))
+  .find((directory) => fs.existsSync(path.join(directory, 'silero_vad.onnx')));
+const available = process.platform === 'darwin' && fs.existsSync(binary) && Boolean(model);
 test(
   'Native SentenceVAD retains original cuts, 400ms lookback and previously unflushed final samples',
   { skip: !available },
