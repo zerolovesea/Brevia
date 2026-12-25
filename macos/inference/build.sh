@@ -111,7 +111,8 @@ done < <(otool -l "$output/brevia-mlx" | awk '/cmd LC_RPATH/{getline;getline; pr
 strip -S -x "$output/brevia-mlx" "$output/brevia-inference"
 mkdir -p "$output/licenses"
 cp "$llama/LICENSE" "$output/licenses/llama.cpp-LICENSE"
-download 'https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT' "$output/licenses/nlohmann-LICENSE" 46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603
+download 'https://raw.githubusercontent.com/nlohmann/json/v3.12.0/LICENSE.MIT' "$cache/nlohmann-LICENSE" 46a65cffd1ea955132d95a8dd921640714a8d6b537d2e4e482d31145ae95b603
+cp "$cache/nlohmann-LICENSE" "$output/licenses/"
 cp "$llama/common/base64.hpp" "$output/licenses/base64-LICENSE"
 cp "$cache/libogg-1.3.6/COPYING" "$output/licenses/libogg-LICENSE"
 cp "$cache/opus-1.6.1/COPYING" "$output/licenses/opus-LICENSE"
