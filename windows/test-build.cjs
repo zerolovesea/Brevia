@@ -8,7 +8,15 @@ const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 const { runInNewContext } = require('node:vm');
 const { test } = require('node:test');
-const { download, windowsSherpa } = require('./build.cjs');
+const { download, nativeOutput, windowsSherpa } = require('./build.cjs');
+
+test('Windows 成品自检使用当前构建的音频输入程序', () => {
+  const root = path.resolve(__dirname, '../dist/native-win');
+  assert.equal(nativeOutput(), root);
+  for (const backend of ['cuda', 'cuda13'])
+    assert.equal(nativeOutput(backend), path.join(root, backend));
+  assert.throws(() => nativeOutput('../other'), /Invalid Windows backend/);
+});
 
 test('CUDA 13 has its own pinned archive without changing the CUDA 12 or CPU build', () => {
   const cpu = windowsSherpa('cpu');

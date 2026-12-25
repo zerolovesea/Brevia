@@ -237,12 +237,17 @@ function windowsSherpa(variant) {
       throw new Error('Invalid Windows backend');
   }
 }
+function nativeOutput(variant = 'cpu') {
+  if (variant === 'cpu') return out;
+  windowsSherpa(variant);
+  return path.join(out, variant);
+}
 async function buildNative(variant = 'cpu') {
   const [sherpa, sha, asset] = windowsSherpa(variant);
   if (process.platform !== 'win32' || process.arch !== 'x64')
     throw new Error('Build on Windows x64 with Visual Studio C++');
   const cuda = variant !== 'cpu';
-  const output = cuda ? path.join(out, variant) : out;
+  const output = nativeOutput(variant);
   const sources = path.join(output, 'sources');
   await prepareSources(sources, sherpa, sha, asset);
   const build = path.join(output, 'build');
@@ -289,6 +294,7 @@ if (require.main === module)
   });
 module.exports = {
   buildNative,
+  nativeOutput,
   windowsSherpa,
   prepareSources,
   copyLicenses,

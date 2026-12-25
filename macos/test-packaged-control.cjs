@@ -28,7 +28,10 @@ async function test() {
   assert.deepEqual(JSON.parse(cli.stdout), { ok: true, result: { running: false, ready: false } });
   await fs.access(path.join(resources, 'skills/brevia/SKILL.md'));
   const helper = windows
-    ? path.resolve('dist/native-win/build/Release/brevia-audio-test-input.exe')
+    ? path.join(
+        require('../windows/build.cjs').nativeOutput(process.env.BREVIA_BUILD_BACKEND || 'cpu'),
+        'build/Release/brevia-audio-test-input.exe',
+      )
     : path.join(scratch, 'input');
   if (!windows)
     await fs.writeFile(
