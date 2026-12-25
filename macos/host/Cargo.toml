@@ -13,7 +13,7 @@ base64 = "0.22"
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy", "stream"] }
 rusty-leveldb = { version = "4", default-features = false }
-serde_json = "1"
+serde_json = "1.0.157"
 sha2 = "0.10"
 tauri = { version = "~2.12", features = ["tray-icon", "protocol-asset", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2"
