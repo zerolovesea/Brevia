@@ -8,7 +8,20 @@ const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 const { runInNewContext } = require('node:vm');
 const { test } = require('node:test');
-const { download } = require('./build.cjs');
+const { download, windowsSherpa } = require('./build.cjs');
+
+test('CUDA 13 has its own pinned archive without changing the CUDA 12 or CPU build', () => {
+  const cpu = windowsSherpa('cpu');
+  const cuda = windowsSherpa('cuda');
+  const cuda13 = windowsSherpa('cuda13');
+  assert.doesNotMatch(cpu[0], /cuda/);
+  assert.match(cuda[0], /cuda-12\.x/);
+  assert.equal(cuda13[0], cuda[0].replace('cuda-12.x', 'cuda-13.x'));
+  assert.match(cuda13[1], /^[a-f0-9]{64}$/);
+  assert.notEqual(cuda[1], cuda13[1]);
+  assert.notEqual(cuda[2], cuda13[2]);
+  assert.throws(() => windowsSherpa('cuda14'), /Invalid Windows backend/);
+});
 
 test('installer tools rebuild from verified archives and preserve tools on download failure', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-installer-tools-'));

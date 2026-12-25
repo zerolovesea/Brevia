@@ -22,6 +22,7 @@ const TARGETS = {
     'dist/native/inference-sources/llama-native-build-v1.0.0',
     'dist/native-win/build',
     'dist/native-win/cuda/build',
+    'dist/native-win/cuda13/build',
     'dist/native-linux/build',
     'dist/native-linux/cargo',
     'dist/native-linux-mlx/build',

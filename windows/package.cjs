@@ -13,9 +13,8 @@ const version = require('../package.json').version;
 const nodeVersion = '22.23.5';
 async function main() {
   const variant = process.env.BREVIA_BUILD_BACKEND || 'cpu';
-  if (!['cpu', 'cuda'].includes(variant)) throw new Error('Invalid Windows backend');
-  const cuda = variant === 'cuda';
-  const native = await buildNative(cuda);
+  const native = await buildNative(variant);
+  const suffix = variant === 'cpu' ? '' : '-' + variant;
   run(process.execPath, [
     process.env.npm_execpath ||
       path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
@@ -165,10 +164,10 @@ async function main() {
     .readdirSync(bundles)
     .find((n) => n.endsWith('-setup.exe') && n.includes(version));
   if (!filename) throw new Error('Windows installer was not produced');
-  const name = `Brevia-${version}-x64${cuda ? '-cuda' : ''}-setup.exe`,
+  const name = `Brevia-${version}-x64${suffix}-setup.exe`,
     installer = path.join(out, name);
   fs.copyFileSync(path.join(bundles, filename), installer);
-  const feed = path.join(out, cuda ? 'latest-windows-cuda.json' : 'latest-windows.json');
+  const feed = path.join(out, `latest-windows${suffix}.json`);
   if (signed) {
     fs.copyFileSync(path.join(bundles, filename + '.sig'), installer + '.sig');
     require('../scripts/native-update-feed.cjs').writeNativeFeed(installer, feed, 'windows-x86_64');

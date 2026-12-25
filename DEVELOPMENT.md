@@ -116,6 +116,8 @@ macOS、Linux 与 Windows CPU 构建使用 sherpa-onnx 2.0.3。上游尚未提�
 
 Ubuntu 24.04 x86-64 安装 CMake、C++ 编译器、Rust、`libarchive-tools`、`patchelf` 和 `libopenblas0-pthread` 后，可分别执行 `node scripts/build-linux-mlx.cjs cpu` 和 `node scripts/build-linux-mlx.cjs cuda`。两者从同一套 C++ 转写源码编译，复用现有 MLX Safetensors 模型，输出到 `dist/native-linux-mlx/cpu` 和 `dist/native-linux-mlx/cuda`。CUDA 版需要 CUDA 12.9 对应的 NVIDIA 驱动和用户态库（cuBLAS、cuFFT、cuSOLVER、NVRTC、cuDNN 9、NCCL），由运行机器提供。MLX 的部分 CUDA 内核在首次转写时由 NVRTC 编译，需要 CUDA 12.9 Toolkit 的运行时头文件及 CCCL 头文件（包括 `cuda/std/tuple`）。多版本共存时，将 `CUDA_HOME` 指向匹配的 Toolkit 根目录。
 
+CUDA 13 提供独立试验构建，使用单独的目录、缓存和安装包名。Windows x64 用 `node windows/build.cjs --cuda13` 构建引擎，打包前在 PowerShell 设置 `$env:BREVIA_BUILD_BACKEND="cuda13"`，再执行 `npm run dist:win`。Linux x86-64 用 `node scripts/build-linux-mlx.cjs cuda13` 构建引擎，用 `npm run dist:linux -- cuda13` 打包。两端均需匹配 CUDA 13 的驱动、运行库与 cuDNN 9，Linux 另需对应版本的 Toolkit 和 CCCL 头文件。验收时核对 cuBLAS 13 依赖，并在 NVIDIA 显卡上用真实模型转写，确认未回退到 CPU。试验包手动更新，正式发布的 `cuda` 通道仍使用 CUDA 12。
+
 Windows 原生检查上传 sherpa CUDA 引擎，正式发布为 Windows 和 Linux 分别生成 CPU 和 CUDA 安装包。Linux 工作流构建两个 Debian 包，安装后执行冒烟测试。CPU 构建运行 MLX 计算自检，CUDA 构建检查链接产物，实际 CUDA 推理需要配有 NVIDIA GPU 的 Linux 机器。
 
 ### 手机导入与实时说话人

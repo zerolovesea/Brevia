@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Run under dbus-run-session and xvfb-run with a private PulseAudio session.
 set -euo pipefail
-backend=${1:?specify cpu or cuda}
+backend=${1:?specify cpu, cuda or cuda13}
 engines=/usr/lib/Brevia/engines
-test "$(cat "$engines/mlx-backend")" = "$backend"
+test "$(cat "$engines/mlx-backend")" = "${backend/cuda13/cuda}"
 test -x "$engines/brevia-mlx-cpp"
 if [[ "$backend" == cpu ]]; then
   echo '{"id":1,"type":"engine.check","payload":{"device":"cpu"}}' | "$engines/brevia-mlx-cpp" | jq -e '.ok and .result.value == 5'
-elif [[ "$backend" == cuda ]]; then
+elif [[ "$backend" == cuda || "$backend" == cuda13 ]]; then
+  if [[ "$backend" == cuda13 ]]; then
+    patchelf --print-needed "$engines/libmlx.so" | grep -Fx libcublasLt.so.13
+  else
+    patchelf --print-needed "$engines/libmlx.so" | grep -Fx libcublasLt.so.12
+  fi
   patchelf --print-needed "$engines/libmlx.so" | grep -Fx libcuda.so.1
   if compgen -G '/dev/nvidia[0-9]*' >/dev/null || [[ -e /dev/dxg ]] || nvidia-smi -L 2>/dev/null | grep -q '^GPU '; then
     echo '{"id":1,"type":"engine.check","payload":{"device":"gpu"}}' | "$engines/brevia-mlx-cpp" | jq -e '.ok and .result.value == 5'

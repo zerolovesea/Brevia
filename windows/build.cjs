@@ -205,21 +205,36 @@ async function copyLicenses(sources, engines) {
     fs.writeFileSync(path.join(licenses, name + '-LICENSE'), text.slice(index));
   }
 }
-async function buildNative(cuda = false) {
-  if (process.platform !== 'win32' || process.arch !== 'x64')
-    throw new Error('Build on Windows x64 with Visual Studio C++');
-  const [sherpa, sha, asset] = cuda
-    ? [
-        'sherpa-onnx-v2.0.1-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda',
-        'cd983fa95431a8a08555b15005e1effd0b771f161d30f7f3bd52d518da48f6b6',
-        '678821853',
-      ]
-    : [
+function windowsSherpa(variant) {
+  switch (variant) {
+    case 'cpu':
+      return [
         'sherpa-onnx-v2.0.3-win-x64-shared-MT-Release-no-tts-lib',
         '06bfa330d96cba1963fc7f43df1049db785e0662724a15ff8eb8467d3086db16',
         '781600449',
       ];
-  const output = cuda ? path.join(out, 'cuda') : out;
+    case 'cuda':
+      return [
+        'sherpa-onnx-v2.0.1-cuda-12.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda',
+        'cd983fa95431a8a08555b15005e1effd0b771f161d30f7f3bd52d518da48f6b6',
+        '678821853',
+      ];
+    case 'cuda13':
+      return [
+        'sherpa-onnx-v2.0.1-cuda-13.x-cudnn-9.x-onnxruntime1.28.2-win-x64-cuda',
+        '206f56c80cca702ca564fb21e48462f4210a13f941de32c336a4c6debb1e9efb',
+        '678810659',
+      ];
+    default:
+      throw new Error('Invalid Windows backend');
+  }
+}
+async function buildNative(variant = 'cpu') {
+  const [sherpa, sha, asset] = windowsSherpa(variant);
+  if (process.platform !== 'win32' || process.arch !== 'x64')
+    throw new Error('Build on Windows x64 with Visual Studio C++');
+  const cuda = variant !== 'cpu';
+  const output = cuda ? path.join(out, variant) : out;
   const sources = path.join(output, 'sources');
   await prepareSources(sources, sherpa, sha, asset);
   const build = path.join(output, 'build');
@@ -260,8 +275,16 @@ async function buildNative(cuda = false) {
   return { out: output, engines, audio: path.join(build, 'Release/brevia-audio.exe') };
 }
 if (require.main === module)
-  buildNative(process.argv.includes('--cuda')).catch((e) => {
+  buildNative(process.argv[2]?.replace(/^--/, '')).catch((e) => {
     console.error(e);
     process.exitCode = 1;
   });
-module.exports = { buildNative, prepareSources, copyLicenses, run, download, digest };
+module.exports = {
+  buildNative,
+  windowsSherpa,
+  prepareSources,
+  copyLicenses,
+  run,
+  download,
+  digest,
+};

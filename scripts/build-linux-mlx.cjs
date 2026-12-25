@@ -14,11 +14,15 @@ const wheels = {
     'https://files.pythonhosted.org/packages/10/fd/6dbc9de2976b632a4313c1a208fffe4d6c3d85971a6208ab08c2555491b4/mlx_cuda_12-0.32.4-py3-none-manylinux_2_35_x86_64.whl',
     'f385c7af7c1f63a9d6ce3e442e1c9ba881c881bcb45c6534ff8155b359da47e5',
   ],
+  cuda13: [
+    'https://files.pythonhosted.org/packages/04/71/6aa03c097939a45ac7bafc5deec3c6429d5272af5a817228bff35ad73f35/mlx_cuda_13-0.32.4-py3-none-manylinux_2_35_x86_64.whl',
+    '94cb48fba73e5ee39467e51c35c51c691123359ca17bafd1a24cf92ad6732bee',
+  ],
 };
 const llama = 'b1b770d90d94cad9e9ea5b993bdbc383a522fb28';
 
 async function main(backend) {
-  assert.ok(backend === 'cpu' || backend === 'cuda', 'Specify cpu or cuda');
+  assert.ok(Object.hasOwn(wheels, backend), 'Specify cpu, cuda or cuda13');
   assert.ok(process.platform === 'linux' && process.arch === 'x64', 'Build on Linux x86-64');
   const out = path.resolve(
     process.env.BREVIA_LINUX_MLX_OUT || path.join(root, 'dist/native-linux-mlx'),
@@ -37,7 +41,7 @@ async function main(backend) {
   const sdk = path.join(cache, 'sdk');
   fs.mkdirSync(sdk, { recursive: true });
   run('bsdtar', ['-xf', wheel, '-C', sdk]);
-  const flavor = backend === 'cuda' ? 'mlx_cuda_12' : 'mlx_cpu';
+  const flavor = path.basename(wheels[backend][0]).split('-')[0];
   const prefix = path.join(sdk, 'mlx');
   const build = path.join(cache, 'cmake');
   run('cmake', [
@@ -71,7 +75,9 @@ async function main(backend) {
     run('patchelf', ['--add-needed', 'libopenblas.so.0', lib]);
   }
   assert.ok(needed(binary).includes('libmlx.so'), 'Missing MLX linkage');
-  assert.equal(needed(lib).includes('libcuda.so.1'), backend === 'cuda', 'Wrong MLX backend');
+  assert.equal(needed(lib).includes('libcuda.so.1'), backend !== 'cpu', 'Wrong MLX backend');
+  if (backend === 'cuda13')
+    assert.ok(needed(lib).includes('libcublasLt.so.13'), 'Expected CUDA 13');
   const licenses = path.join(dest, 'licenses');
   fs.mkdirSync(licenses, { recursive: true });
   for (const [source, name] of [

@@ -8,7 +8,7 @@ const { version } = require('../package.json');
 
 async function main() {
   const backend = process.argv[2];
-  if (!['cpu', 'cuda'].includes(backend)) throw new Error('Specify cpu or cuda');
+  if (!['cpu', 'cuda', 'cuda13'].includes(backend)) throw new Error('Specify cpu, cuda or cuda13');
   process.umask(0o022);
   if (process.platform !== 'linux' || process.arch !== 'x64')
     throw new Error('Build on Linux x86_64');
@@ -94,7 +94,8 @@ async function main() {
     run('cc', ['-O2', 'linux/PrintPDF.c', ...webkit, '-o', path.join(control, 'brevia-print')]);
     copy(path.join(native, 'brevia-inference'), path.join(engines, 'brevia-inference'));
     copy(mlxDir, engines);
-    fs.writeFileSync(path.join(engines, 'mlx-backend'), backend + '\n');
+    // 运行时只区分 CPU 与 GPU；宿主和包名保留 CUDA 主版本，避免跨版本更新。
+    fs.writeFileSync(path.join(engines, 'mlx-backend'), backend === 'cpu' ? 'cpu\n' : 'cuda\n');
     copy(path.join(sherpa, 'lib'), engines);
     run('patchelf', ['--set-rpath', '$ORIGIN', path.join(engines, 'libsherpa-onnx-c-api.so')]);
     copy(path.join(root, 'LICENSE'), path.join(stage, 'usr/share/doc/brevia/copyright'));
