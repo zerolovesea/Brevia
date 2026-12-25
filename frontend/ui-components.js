@@ -144,6 +144,7 @@ function renderSettingsNavigation(kind) {
       [
         ['models', '模型库', 'model'],
         ['ai-features', 'AI 功能', 'ai'],
+        ['prompts', '提示词', 'chat'],
         ['agent-settings', 'Agent 与 MCP', 'advanced'],
         ['glossary', '术语库', 'notebook'],
         ['speaker-profiles', '声纹管理', 'microphone'],

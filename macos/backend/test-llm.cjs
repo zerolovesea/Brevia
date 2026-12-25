@@ -40,6 +40,37 @@ async function server(t, handler) {
   return `http://127.0.0.1:${app.address().port}`;
 }
 
+test('在线优化只发送当前提示词和优化指令，不读取会议或其他偏好', async (t) => {
+  const requests = [];
+  const endpoint = await server(t, (req, res, body) => {
+    requests.push({ url: req.url, key: req.headers.authorization, body });
+    res.end('{"choices":[{"message":{"content":"Keep product names unchanged."}}]}');
+  });
+  const optimize = createLLMHandlers({
+    tasks: new TaskRegistry(),
+    settings: { llm: {} },
+  })['prompts.optimize'];
+  const request = {
+    provider: 'custom-openai',
+    model: 'test',
+    api_key: 'fixture-key',
+    endpoint: endpoint + '/gateway/v1',
+    kind: 'translation',
+    text: 'Retain product names',
+    consent: true,
+  };
+  await assert.rejects(optimize({ ...request, consent: false }));
+  assert.deepEqual(await optimize(request), { text: 'Keep product names unchanged.' });
+  assert.equal(requests.length, 1);
+  const [{ url, key, body }] = requests;
+  assert.equal(url, '/gateway/v1/chat/completions');
+  assert.equal(key, 'Bearer fixture-key');
+  assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'stream']);
+  assert.equal(body.messages.length, 1);
+  assert.match(body.messages[0].content, /translation into the selected target language/);
+  assert.ok(body.messages[0].content.endsWith(JSON.stringify(request.text)));
+});
+
 test('云端补全保留 API 路径、认证、正文并仅在模型不存在时重试小写', async (t) => {
   const requests = [];
   const endpoint = await server(t, (req, res, body) => {
@@ -982,9 +1013,13 @@ test('分块缓存跨重启和模板复用，单段变更与截断重试独立�
   let calls = [],
     fail = true,
     truncate = false;
+  const { PromptPreferences } = require('./prompts.cjs');
+  const prompts = new PromptPreferences(dir);
+  const sent = [];
   const endpoint = await server(t, (_req, res, body) => {
     const prompt = body.messages[0].content;
     const id = /^S(\d+) \[/m.exec(prompt)?.[1];
+    sent.push(prompt);
     calls.push(id || 'final');
     if (id === '4' && fail) {
       res.statusCode = 503;
@@ -1017,6 +1052,7 @@ test('分块缓存跨重启和模板复用，单段变更与截断重试独立�
     createLLMHandlers({
       tasks: new TaskRegistry(),
       store,
+      prompts,
       models: { catalog: new Map() },
       settings: { llm: {} },
       emit() {},
@@ -1054,6 +1090,17 @@ test('分块缓存跨重启和模板复用，单段变更与截断重试独立�
   calls = [];
   await run();
   assert.deepEqual(calls, ['2', 'final']);
+  // 改变提示词应让每块重提事实，避免小窗口直接返回未应用偏好的旧缓存。
+  for (const summary of ['Focus on owners', 'Focus on deadlines']) {
+    prompts.save({ ...prompts.get(), summary });
+    sent.length = 0;
+    await run();
+    assert.equal(sent.length, 5);
+    assert.ok(sent.every((request) => request.includes(summary)));
+    sent.length = 0;
+    await run();
+    assert.equal(sent.length, 1);
+  }
 });
 
 test('纯数字事实不变为原因，有原话解释的数字原因保留', () => {

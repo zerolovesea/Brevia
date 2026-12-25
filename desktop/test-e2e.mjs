@@ -82,6 +82,7 @@ const moduleProbes = [
   ['onboarding.js', 'window.BreviaOnboarding'],
   ['transcript-corrections.js', 'correctionMatches'],
   ['summary-providers.js', 'configuredSummaryProvider'],
+  ['prompt-settings.js', 'promptSettings'],
   ['app.js', 't'],
   ['glossary-markdown.js', 'replaceGlossaryMarkdown'],
   ['glossary.js', 'glossaryUI'],
@@ -4260,6 +4261,9 @@ try {
       const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
       const wait=async(predicate)=>{const deadline=Date.now()+5000;while(!predicate()){if(Date.now()>deadline)throw Error('settings save timed out');await pause();}};
       const originalPrompts=await window.brevia.prompts.get();
+      const originalTemplates=await window.brevia.prompts.templates();
+      const originalOptimize=window.brevia.prompts.optimize;
+      const originalSummary=summaryConfig;
       const originalAgent=await window.brevia.agent.settings.get();
       try {
         await window.brevia.agent.settings.save({enabled:false,permissions:{read:true,infer:false,record:false}});
@@ -4279,19 +4283,52 @@ try {
           if(settingsModal.querySelector('[data-agent-enable]'))errors.push('agent enable control is stale');
         }
         const navigation=settingsModal.querySelector('.settings-navigation');
-        if(document.querySelector('[data-settings-page=prompts],[data-modal=prompts]'))errors.push('retired prompt navigation remains reachable');
         const search=navigation.querySelector('[data-settings-search]');
         search.value=t('提示词');search.dispatchEvent(new Event('input',{bubbles:true}));
-        if([...navigation.querySelectorAll('[data-settings-page]')].some(button=>button.checkVisibility()))errors.push('retired prompt settings appears in search');
-        search.value='';search.dispatchEvent(new Event('input',{bubbles:true}));
-        const page=settingsModal.querySelector('.agent-settings');
-        const stateBefore={activeModal,activeView,modalRequestRevision,contentKind:settingsModal.querySelector('.modal-body').dataset.contentKind};
-        await openModal('prompts');
-        const stateAfter={activeModal,activeView,modalRequestRevision,contentKind:settingsModal.querySelector('.modal-body').dataset.contentKind};
-        if(JSON.stringify(stateAfter)!==JSON.stringify(stateBefore)||settingsModal.querySelector('.agent-settings')!==page||!page.checkVisibility())errors.push('retired prompt route changed the current settings page');
-        if(JSON.stringify(await window.brevia.prompts.get())!==JSON.stringify(originalPrompts))errors.push('retiring prompt settings changed stored overrides');
+        const entry=navigation.querySelector('[data-settings-page=prompts]');
+        if(!entry?.checkVisibility())errors.push('prompt settings missing in search');
+        entry.click();
+        await wait(()=>activeModal==='prompts');
+        const find=selector=>settingsModal.querySelector('.prompt-settings '+selector);
+        const click=action=>find('[data-prompt-action="'+action+'"]').click();
+        const edit=(value,selector='textarea')=>{
+          const field=find(selector);field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+        const ready=()=>wait(()=>!settingsModal.querySelector('.prompt-settings').disabled);
+        const draft='Focus on risks </textarea><img src=x> & deadlines';
+        edit(draft);click('name');edit('Weekly <review>','input');click('add');await ready();
+        if(find('img')||find('review')||find('[data-prompt-template]')?.textContent!=='Weekly <review>')errors.push('prompt template escaping or save');
+        if(JSON.stringify(await window.brevia.prompts.get())!==JSON.stringify(originalPrompts))errors.push('template changed active prompts');
+        find('[data-prompt-kind=translation]').click();
+        if(find('[data-prompt-template]'))errors.push('template leaked to another task');
+        edit('Translation draft');
+        find('[data-prompt-kind=summary]').click();
+        if(find('textarea').value!==draft)errors.push('prompt lost when switching tabs');
+        click('reset');find('[data-prompt-template]').click();
+        if(find('textarea').value||find('.prompt-preview p').textContent!==draft)errors.push('template applied before acceptance');
+        click('apply');click('save');await ready();
+        const saved=await window.brevia.prompts.get();
+        if(saved.summary!==draft||saved.translation!==originalPrompts.translation)errors.push('saving prompt changed another tab');
+        find('[data-prompt-delete]').click();click('delete');await ready();
+        if((await window.brevia.prompts.templates()).length!==originalTemplates.length||find('textarea').value!==draft)errors.push('deleting template changed prompt');
+        summaryConfig={provider:'custom-openai',providers:{'custom-openai':{model:'example-model',endpoint:'https://example.invalid/v1',keyReference:'test'}}};
+        let finish;
+        window.brevia.prompts.optimize=payload=>new Promise(resolve=>{finish=resolve;});
+        click('optimize');
+        if(finish||!find('.prompt-preview')?.textContent.includes('example-model'))errors.push('missing prompt consent');
+        click('confirm');edit('Edited while waiting');finish({text:'Stale result'});await pause();
+        if(find('.prompt-preview')||find('textarea').value!=='Edited while waiting')errors.push('late optimization replaced draft');
+        click('optimize');click('confirm');finish({text:'Better instructions'});await wait(()=>find('[data-prompt-action=apply]'));
+        click('apply');
+        if(find('textarea').value!=='Better instructions'||(await window.brevia.prompts.get()).summary!==draft)errors.push('AI result must remain a draft');
+        click('reset');click('save');await ready();
+        if((await window.brevia.prompts.get()).summary)errors.push('default prompt not restored');
         return errors;
       } finally {
+        summaryConfig=originalSummary;
+        window.brevia.prompts.optimize=originalOptimize;
+        await window.brevia.prompts.save(originalPrompts);
+        await window.brevia.prompts.saveTemplates(originalTemplates);
         await window.brevia.agent.settings.save({enabled:originalAgent.enabled,permissions:originalAgent.permissions});
       }
     })()`,
@@ -4300,12 +4337,11 @@ try {
   });
   check(
     !agentSettingsFlow.exceptionDetails,
-    'Agent settings and retired prompt route threw: ' +
-      JSON.stringify(agentSettingsFlow.exceptionDetails),
+    'Agent and prompt settings threw: ' + JSON.stringify(agentSettingsFlow.exceptionDetails),
   );
   check(
     !agentSettingsFlow.result?.value?.length,
-    'Agent settings and retired prompt route: ' + JSON.stringify(agentSettingsFlow.result?.value),
+    'Agent and prompt settings: ' + JSON.stringify(agentSettingsFlow.result?.value),
   );
   if (process.env.BREVIA_SETTINGS_CAPTURE_DIR) {
     const output = path.resolve(process.env.BREVIA_SETTINGS_CAPTURE_DIR);
@@ -4321,7 +4357,7 @@ try {
         deviceScaleFactor: 1,
         mobile: false,
       });
-      for (const kind of ['agent-settings']) {
+      for (const kind of ['agent-settings', 'prompts']) {
         const layout = await client.send('Runtime.evaluate', {
           expression: `(async()=>{applyLanguage(${JSON.stringify(language)});applyTheme(${JSON.stringify(appearance)});await showView('settings');await openModal(${JSON.stringify(kind)});await new Promise(r=>setTimeout(r,260));const panel=settingsModal.querySelector('.modal-body');return {overflow:document.body.scrollWidth>innerWidth+1,contentOverflow:panel.scrollWidth>panel.clientWidth+1,visible:settingsModal.checkVisibility()};})()`,
           awaitPromise: true,
@@ -4370,7 +4406,7 @@ try {
       await showView('settings');
       const navigation=document.querySelector('#settings-view .settings-navigation');
       const settingPages=[...navigation.querySelectorAll('[data-settings-page]')].map(button=>button.dataset.settingsPage).sort();
-      const expectedPages=['general','advanced-settings','whats-new','models','ai-features','glossary','speaker-profiles','device-connection','agent-settings','storage'].sort();
+      const expectedPages=['general','advanced-settings','whats-new','models','ai-features','glossary','speaker-profiles','device-connection','agent-settings','prompts','storage'].sort();
       if(JSON.stringify(settingPages)!==JSON.stringify(expectedPages)) errors.push('general navigation '+JSON.stringify(settingPages));
       const search=navigation.querySelector('[data-settings-search]');
       search.value=t('模型库');search.dispatchEvent(new Event('input',{bubbles:true}));

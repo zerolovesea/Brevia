@@ -157,6 +157,7 @@ const dataTaskCommands = new Set([
   'meeting.import',
   'meeting.refine',
   'summary.generate',
+  'prompts.optimize',
   'glossary.review',
   'translation.generate',
   'mobile.translate',
@@ -185,6 +186,7 @@ const workerRequestTimeouts = new Map([
   ['meeting.resume', 180000],
   ['meeting.reconfigure', 180000],
   ['summary.generate', 900000],
+  ['prompts.optimize', 900000],
   ['glossary.review', 900000],
   // 精修和纪要收到自己的进度事件时续期；长任务仍有有限的无响应期限。
   ...[
@@ -1911,6 +1913,70 @@ function registerIpc() {
   handle('storage.cleanup', z.object({}), 'storage.cleanup');
   handle('settings.advanced.get', z.object({}), 'settings.advanced.get');
   handle('prompts.get', z.object({}).strict(), 'prompts.get');
+  const promptKind = z.enum(['summary', 'ai_note', 'translation']);
+  const promptText = z
+    .string()
+    .max(4000)
+    .refine((text) => text.trim().length > 0);
+  const templates = z
+    .array(
+      z
+        .object({ kind: promptKind, name: z.string().trim().min(1).max(64), text: promptText })
+        .strict(),
+    )
+    .max(100)
+    .refine(
+      (rows) => new Set(rows.map(({ kind, name }) => kind + ':' + name)).size === rows.length,
+    );
+  const templatePath = () => path.join(dataDir(), 'prompt-templates.json');
+  handleIpc('prompts.templates', async () => {
+    try {
+      return templates.parse(JSON.parse(await readFile(templatePath(), 'utf8')));
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  });
+  handleIpc('prompts.save-templates', async (_, payload) => {
+    const rows = templates.parse(payload);
+    await writeAtomicFile(templatePath(), JSON.stringify(rows, null, 2) + '\n');
+    return rows;
+  });
+  handleIpc('prompts.optimize', async (_, payload) => {
+    const { kind, text, provider, model, endpoint, consent } = z
+      .object({
+        kind: promptKind,
+        text: promptText,
+        provider: z.enum(summaryProviderIds),
+        model: summaryProviderEntry.shape.model,
+        endpoint: z.string().url().optional(),
+        consent: z.literal(true),
+      })
+      .strict()
+      .parse(payload);
+    // 只使用已保存的纪要服务。确认后若地址或模型已变，不能把草稿发送到新地址。
+    const config = (await readSummaryConfig()) || { provider: 'built-in', providers: {} };
+    const service = configuredSummaryProvider(config, model);
+    if (
+      !service ||
+      service.provider !== provider ||
+      service.model !== model ||
+      (service.endpoint || undefined) !== endpoint
+    )
+      return { configuration_required: true };
+    const api_key = isBuiltInProvider(provider) ? '' : await getSecret(service.keyReference);
+    if (!api_key && !isBuiltInProvider(provider)) return { configuration_required: true };
+    return worker.request('prompts.optimize', {
+      kind,
+      text,
+      provider,
+      model,
+      endpoint,
+      format: service.format,
+      api_key,
+      consent,
+    });
+  });
   handle(
     'prompts.save',
     z

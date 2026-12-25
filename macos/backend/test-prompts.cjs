@@ -127,3 +127,53 @@ test('all native prompt consumers include saved instructions while retaining the
   );
   await worker.shutdownAiNote();
 });
+
+test('prompt optimization is opt-in, isolated from saved prompts and returns only a bounded draft', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-optimize-'));
+  const requests = [];
+  let result = 'Name a responsible person only if stated.';
+  fs.writeFileSync(path.join(root, 'model.gguf'), 'fixture');
+  const worker = new Worker(root, {
+    output: () => {},
+    engineFactory: () => ({
+      async request(type, payload) {
+        if (type === 'llama.generate') requests.push(payload);
+        return { text: result };
+      },
+      close() {},
+    }),
+  });
+  t.after(async () => {
+    await worker.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  await worker.initialization;
+  worker.models.isReady = () => true;
+  worker.models.path = () => root;
+  const saved = { ...defaults, ai_note: 'Private preference' };
+  worker.prompts.save(saved);
+  const optimize = worker.handlers['prompts.optimize'];
+  const payload = {
+    provider: 'built-in',
+    model: 'qwen3.5-2b-q4km',
+    kind: 'summary',
+    text: 'Show owners',
+    consent: true,
+  };
+  await assert.rejects(optimize({ ...payload, consent: false }), {
+    code: 'error.sharing_not_confirmed',
+  });
+  await assert.rejects(optimize({ ...payload, text: ' ' }));
+  assert.equal(requests.length, 0);
+  assert.deepEqual(await optimize({ ...payload, model: 'silero-vad' }), {
+    configuration_required: true,
+  });
+  const first = optimize(payload);
+  await assert.rejects(optimize(payload), { code: 'error.tasks.running' });
+  assert.deepEqual(await first, { text: result });
+  assert.match(requests[0].prompt, /Show owners/);
+  assert.doesNotMatch(requests[0].prompt, /Private preference|<transcript>/);
+  assert.equal(requests[0].require_complete, true);
+  for (result of ['', 'a'.repeat(4001)]) await assert.rejects(optimize(payload));
+  assert.deepEqual(worker.prompts.get(), saved);
+});

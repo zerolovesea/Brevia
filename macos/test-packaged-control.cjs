@@ -111,6 +111,24 @@ done\n`,
     const preferences = { ...promptDefaults, summary: 'Keep the notes concise.' };
     assert.deepEqual(await call('prompts.save', preferences), preferences);
     assert.deepEqual(await call('prompts.get'), preferences);
+    const template = { kind: 'summary', name: 'Weekly', text: preferences.summary };
+    assert.deepEqual(await call('prompts.templates'), []);
+    assert.deepEqual(await call('prompts.save-templates', [template]), [template]);
+    await assert.rejects(call('prompts.save-templates', [template, template]));
+    await assert.rejects(call('prompts.save-templates', [{ ...template, text: 'x'.repeat(4001) }]));
+    await assert.rejects(call('prompts.templates', {}, 'floating-caption'));
+    assert.deepEqual(await call('prompts.templates'), [template]);
+    const request = {
+      kind: 'summary',
+      text: preferences.summary,
+      provider: 'custom-openai',
+      model: 'unconfigured',
+      endpoint: 'https://example.invalid/v1',
+      consent: true,
+    };
+    await assert.rejects(call('prompts.optimize', { ...request, consent: false }));
+    assert.deepEqual(await call('prompts.optimize', request), { configuration_required: true });
+    assert.deepEqual(await call('prompts.get'), preferences);
     await call('prompts.save', promptDefaults);
     const model = state.models.find(
       (m) => m.id === (windows ? 'funasr-nano-int8' : 'funasr-nano-mlx'),

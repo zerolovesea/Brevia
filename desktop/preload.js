@@ -49,7 +49,13 @@ contextBridge.exposeInMainWorld('brevia', {
   initialize: invoke('app.initialize'),
   maintain: invoke('app.maintain'),
   appInfo: { version: invoke('app.version') },
-  prompts: { get: invoke('prompts.get'), save: invoke('prompts.save') },
+  prompts: {
+    get: invoke('prompts.get'),
+    save: invoke('prompts.save'),
+    templates: invoke('prompts.templates'),
+    saveTemplates: invoke('prompts.save-templates'),
+    optimize: invoke('prompts.optimize'),
+  },
   desktop: {
     preferences: invoke('desktop.preferences.get'),
     editShortcuts: invoke('desktop.shortcuts.edit'),

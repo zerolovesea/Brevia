@@ -869,9 +869,9 @@ runInNewContext(text(i18nData), localeContext);
       }));
       return { buttons, hidden: false, querySelectorAll: () => buttons };
     });
-    assert.equal(groups.flatMap((group) => group.buttons).length, 10);
+    assert.equal(groups.flatMap((group) => group.buttons).length, 11);
     assert.ok(groups[1].buttons.some((b) => b.key === 'glossary'));
-    assert.doesNotMatch(markup, /data-settings-page="prompts"/);
+    assert.match(markup, /data-settings-page="prompts"/);
     const empty = { hidden: true };
     const navigation = { querySelectorAll: () => groups, querySelector: () => empty };
     const input = {
@@ -4889,8 +4889,8 @@ for (const [kind, anchorState] of [
       if (code !== 'zh') assert.notEqual(labels[key], key);
     }
   }
-  assert.doesNotMatch(text(app), /renderPromptSettings|savePromptSettings|prompt-settings-form/);
-  assert.doesNotMatch(text(components), /\['prompts',/);
+  assert.match(text(app), /await promptSettings.load\(\)/);
+  assert.match(text(components), /\['prompts',/);
   context.agentSettings.cli_path = '/Applications/<Brevia> "local"/brevia';
   assert.match(context.renderAgentSettings(), /&lt;Brevia> &quot;local&quot;/);
   const saving = context.enableAgentAccess();

@@ -543,7 +543,7 @@ body .settings-page {
   line-height: 20px;
   background: transparent;
 }
-.preferences-tabs.settings-tabs button[aria-selected="true"] {
+.preferences-tabs.settings-tabs button:is([aria-selected="true"], [aria-pressed="true"]) {
   color: var(--color-text);
   background: var(--color-surface);
   box-shadow: 0 1px 3px #0001;
@@ -2464,4 +2464,95 @@ body .settings-page .preferences-workspace :is(.modal-action, .secondary) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.prompt-settings {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: var(--color-text);
+}
+.prompt-settings .settings-tabs {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.prompt-settings :is(textarea, input) {
+  min-width: 0;
+  border: 1px solid var(--desktop-input-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--color-surface);
+  color: var(--color-text-body);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.prompt-settings textarea {
+  display: block;
+  width: 100%;
+  height: clamp(140px, 25vh, 240px);
+  min-height: 96px;
+  padding: 12px 14px;
+  resize: vertical;
+  font-size: 14px;
+}
+.prompt-settings :is(textarea, input):focus {
+  border-color: var(--color-text);
+}
+.prompt-settings :is(.prompt-actions, .modal-form-actions, .prompt-template-row) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+  color: var(--color-text);
+}
+.prompt-settings :is(.secondary, .modal-action) {
+  margin: 0;
+}
+.prompt-settings input {
+  flex: 1 1 180px;
+}
+.prompt-actions output,
+.prompt-template-row span {
+  margin-right: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.prompt-settings :is(.prompt-preview, .prompt-templates) {
+  padding: 14px 16px;
+  margin: 18px 0;
+  border-radius: 10px;
+  background: var(--preferences-group-surface);
+  color: var(--color-text-body);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.prompt-preview p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  line-height: 1.65;
+  color: var(--color-text-body);
+}
+.prompt-settings .prompt-template-row {
+  border-top: 1px solid var(--color-line);
+  margin: 8px 0 0;
+  padding-top: 8px;
+}
+.prompt-template-row [data-prompt-template] {
+  flex: 1 1 130px;
+  background: transparent;
+  border: none;
+  text-align: start;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.prompt-template-row [data-prompt-template]:hover {
+  text-decoration: underline;
+}
+.prompt-template-row .danger {
+  background: transparent;
+  color: var(--color-danger);
+  border: 0;
 }

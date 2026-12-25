@@ -782,6 +782,7 @@ function configureSettingsPage(kind) {
       'speaker-profiles',
       'glossary',
       'device-connection',
+      'prompts',
       'agent-settings',
       'whats-new',
     ].includes(kind);
@@ -3600,6 +3601,12 @@ function renderModal(kind) {
   document.body.append(settingsFolders);
   configureSettingsPage(kind);
   settingsModal.classList.toggle('summary-model-modal', kind === 'summary-model');
+  if (kind === 'prompts') {
+    settingsModal.querySelector('.modal-title h2').textContent = t('提示词');
+    settingsModal.querySelector('.modal-title p').textContent = '';
+    promptSettings.render();
+    return;
+  }
   if (kind === 'agent-settings') {
     settingsModal.querySelector('.modal-title h2').textContent = t('Agent 与 MCP');
     settingsModal.querySelector('.modal-title p').textContent = '';
@@ -4097,7 +4104,6 @@ function openConfirmation(title, detail, action, anchor, subject) {
     ]);
 }
 async function openModal(kind) {
-  if (kind === 'prompts') return;
   const revision = ++modalRequestRevision;
   const previousModal = activeModal;
   if (kind === 'ai-features') kind = 'summary-model';
@@ -4115,12 +4121,15 @@ async function openModal(kind) {
     await glossaryUI.refresh();
     if (revision !== modalRequestRevision) return;
   }
-  if (kind === 'agent-settings') {
+  if (kind === 'agent-settings' || kind === 'prompts') {
     try {
-      const value = await window.brevia.agent.settings.get();
-      if (revision !== modalRequestRevision) return;
-      agentSettings = value;
-      agentSettingsError = '';
+      if (kind === 'prompts') await promptSettings.load();
+      else {
+        const value = await window.brevia.agent.settings.get();
+        if (revision !== modalRequestRevision) return;
+        agentSettings = value;
+        agentSettingsError = '';
+      }
     } catch (error) {
       if (revision === modalRequestRevision)
         showToast(error.detail || error.message, undefined, 'error');
@@ -4169,6 +4178,7 @@ async function openModal(kind) {
     }
   }
   if (revision !== modalRequestRevision || activeModal !== previousModal) return;
+  if (previousModal === 'prompts') promptSettings.resetActions();
   activeModal = kind;
   renderModal(kind);
   showSettingsModal();
@@ -4265,6 +4275,7 @@ function closeModal() {
       modalReturnFocus.focus({ preventScroll: true });
     return;
   }
+  if (activeModal === 'prompts') promptSettings.resetActions();
   if (activeModal === 'whats-new' || activeModal === 'upgrade-log') markWhatsNewSeen();
   const returnTo = activeModal === 'whats-new' ? updateLogReturn : undefined;
   updateLogReturn = undefined;
@@ -5448,6 +5459,8 @@ settingsModal.addEventListener('toggle', (event) => {
     closeModal();
 });
 settingsModal.addEventListener('click', async (event) => {
+  const promptButton = event.target.closest('.prompt-settings button');
+  if (promptButton) return promptSettings.click(promptButton);
   const agentEnable = event.target.closest('[data-agent-enable]');
   if (agentEnable) {
     await enableAgentAccess();
@@ -6175,6 +6188,7 @@ settingsModal.addEventListener('click', async (event) => {
   }
 });
 settingsModal.addEventListener('input', (event) => {
+  if (event.target.closest('.prompt-settings')) return promptSettings.input(event.target);
   const advancedForm = event.target.closest('.advanced-settings-form');
   if (advancedForm) validateAdvancedSettings(advancedForm);
   if (event.target.matches('[data-speaker-search]')) {
