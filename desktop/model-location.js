@@ -138,22 +138,26 @@ async function verifiedSource(source, target) {
     ) {
       throw new Error('Migration source changed. Original files kept.');
     }
-    entries.push({ file, original });
+    entries.push({ file, original, copy, saved });
   }
   if (fs.existsSync(source)) {
     if (nested(source, target) || nested(target, source))
       throw new Error('Overlapping migration folders');
     await visit(source, target);
   }
+  async function check(file, previous) {
+    const current = await lstat(file, { bigint: true });
+    if (
+      current.dev !== previous.dev ||
+      current.ino !== previous.ino ||
+      (previous.isFile() &&
+        (current.ctimeNs !== previous.ctimeNs || current.size !== previous.size))
+    )
+      throw new Error('Migration file changed. Original file kept.');
+  }
   return async () => {
-    for (const { file, original } of entries) {
-      const current = await lstat(file, { bigint: true });
-      if (
-        current.dev !== original.dev ||
-        current.ino !== original.ino ||
-        (!original.isDirectory() && current.ctimeNs !== original.ctimeNs)
-      )
-        throw new Error('Migration source changed. Original file kept.');
+    for (const { file, original, copy, saved } of entries) {
+      await Promise.all([check(file, original), check(copy, saved)]);
       if (original.isDirectory()) await rmdir(file);
       else await rm(file);
     }

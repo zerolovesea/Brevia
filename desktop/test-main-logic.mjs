@@ -184,6 +184,25 @@ try {
   await assert.rejects(racingModule.exports.applyPendingMove(racingData), { code: 'ENOTEMPTY' });
   assert.equal(await readFile(path.join(racingTarget, 'user-file'), 'utf8'), 'keep target');
   assert.equal(await readFile(path.join(racingData, 'models', 'model'), 'utf8'), 'keep source');
+
+  await rm(path.join(racingTarget, 'user-file'));
+  await setFirstRunDirectories(racingData, { models: racingTarget });
+  const disappearingCopy = { exports: {} };
+  runInNewContext(await readFile(new URL('./model-location.js', import.meta.url), 'utf8'), {
+    module: disappearingCopy,
+    require: (name) =>
+      name === './main-logic'
+        ? {
+            writeAtomicFile: async (file, contents) => {
+              await require(name).writeAtomicFile(file, contents);
+              if (JSON.parse(contents).cleanup)
+                await rm(path.join(racingTarget, 'model'), { force: true });
+            },
+          }
+        : require(name),
+  });
+  await assert.rejects(disappearingCopy.exports.applyPendingMove(racingData), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(racingData, 'models', 'model'), 'utf8'), 'keep source');
 } finally {
   await rm(modelLocationRoot, { recursive: true, force: true });
 }
