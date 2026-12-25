@@ -327,12 +327,10 @@ function createAiNoteHandlers(worker) {
       }
     } catch (error) {
       // 辅助笔记失败不影响正在录制的原音和字幕。
-      if (
-        signal.reason?.name === 'TimeoutError' ||
-        (!signal.aborted && error.name === 'TimeoutError')
-      )
+      if ((signal.reason ?? error)?.name === 'TimeoutError')
         worker.emit('worker.warning', {
           meeting_id: session.id,
+          code: 'ai_note_timeout',
           message: 'AI note request timed out after ' + noteTimeoutSeconds + 's',
         });
       else if (!signal.aborted)

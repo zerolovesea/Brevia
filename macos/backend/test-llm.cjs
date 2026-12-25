@@ -439,7 +439,11 @@ test('AI 笔记超时只记一条脱敏警告，用户取消保持安静，迟�
   deadline.abort(new DOMException('private data', 'TimeoutError'));
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(warnings, [
-    { meeting_id: 'meeting', message: 'AI note request timed out after 40s' },
+    {
+      meeting_id: 'meeting',
+      code: 'ai_note_timeout',
+      message: 'AI note request timed out after 40s',
+    },
   ]);
   assert.deepEqual(claims, []);
 });

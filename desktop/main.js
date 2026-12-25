@@ -660,7 +660,11 @@ class WorkerClient {
       if (status === 'downloading' || status === 'paused') this.downloads.add(model_id);
       else if (this.downloads.delete(model_id)) this.recycleIfIdle();
     }
-    if (message.type === 'worker.warning') writeLog('WARNING', message.payload);
+    if (message.type === 'worker.warning') {
+      writeLog('WARNING', message.payload);
+      // 笔记超时只用于诊断，不打断会议或覆盖手机端的转写提示。
+      if (message.payload.code === 'ai_note_timeout') return;
+    }
     if (message.type === 'summary.progress') mobileServer?.updateSummaryProgress(message.payload);
     if (message.type === 'app.maintenance' && mobileServer) {
       void mobileServer

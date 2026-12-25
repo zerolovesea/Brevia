@@ -865,6 +865,23 @@ runInNewContext(
 );
 {
   const client = new workerClientContext.WorkerClient();
+  const session = { processingWarning: 'ASR unavailable' };
+  const logs = [],
+    events = [];
+  const { writeLog } = workerClientContext;
+  workerClientContext.writeLog = (...args) => logs.push(args);
+  workerClientContext.mobileServer = { sessions: new Map([['meeting', session]]) };
+  client.sendEvent = (...args) => events.push(args);
+  const payload = { meeting_id: 'meeting', code: 'ai_note_timeout', message: 'Timed out' };
+  client.receive({ type: 'worker.warning', payload });
+  assert.deepEqual(logs, [['WARNING', payload]]);
+  assert.equal(session.processingWarning, 'ASR unavailable');
+  assert.deepEqual(events, []);
+  workerClientContext.writeLog = writeLog;
+  workerClientContext.mobileServer = undefined;
+}
+{
+  const client = new workerClientContext.WorkerClient();
   const child = (client.process = new EventEmitter());
   client.sendEvent = () => {};
   const started = new Promise((resolve) =>
