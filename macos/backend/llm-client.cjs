@@ -26,10 +26,16 @@ function providerError(status, text) {
   });
 }
 
+function endpointUrl(input, base) {
+  const url = URL.parse(input, base);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    throw new Error('Invalid LLM endpoint');
+  return url;
+}
+
 // 云端推理只接受调用方已确认分享的文本，重定向不得跨越凭据所属来源。
 async function post(endpoint, body, headers, signal) {
-  let url = new URL(endpoint);
-  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid LLM endpoint');
+  let url = endpoint;
   for (let redirects = 0; redirects < 6; redirects++) {
     const response = await fetch(url, {
       method: 'POST',
@@ -42,7 +48,7 @@ async function post(endpoint, body, headers, signal) {
       const location = response.headers.get('location');
       await response.body?.cancel();
       if (!location) throw new Error('LLM redirect has no location');
-      const next = new URL(location, url);
+      const next = endpointUrl(location, url);
       if (next.origin !== url.origin) throw new Error('Cross-origin LLM redirects are not allowed');
       url = next;
       continue;
@@ -71,7 +77,7 @@ async function complete(payload, prompt, { signal, timeout = 120, jsonMode = fal
   if (typeof payload.model !== 'string' || !payload.model.trim())
     throw new Error('Model is required');
   const anthropic = ['anthropic', 'claude'].includes((payload.format || 'openai').toLowerCase());
-  const url = new URL(payload.endpoint);
+  const url = endpointUrl(payload.endpoint);
   const pathname = url.pathname.replace(/\/+$/, '');
   if (anthropic && !pathname.endsWith('/v1/messages')) url.pathname = pathname + '/v1/messages';
   if (!anthropic && (!pathname || /\/v1(?:\/chat)?$/.test(pathname)))
@@ -83,6 +89,8 @@ async function complete(payload, prompt, { signal, timeout = 120, jsonMode = fal
   if (payload.provider === 'opencode-go')
     headers['x-opencode-session'] = payload.meeting_id || randomUUID();
   if (payload.api_key) {
+    if (typeof payload.api_key !== 'string' || /[^\x20-\x7e]/.test(payload.api_key))
+      throw new Error('Invalid LLM API key');
     if (anthropic)
       Object.assign(headers, { 'anthropic-version': '2023-06-01', 'x-api-key': payload.api_key });
     else headers.Authorization = `Bearer ${payload.api_key}`;

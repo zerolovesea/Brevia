@@ -1825,3 +1825,14 @@ test('重新生成等待旧术语扫描取消后启动本轮扫描，不误报�
   assert.ok(!events.includes('glossary.failed'));
   assert.equal(tasks.hasAny(), false);
 });
+
+test('端点和密钥格式错误不会回显凭据', async () => {
+  for (const [endpoint, api_key, expected] of [
+    ['https://user:private@example.org', '', 'Invalid LLM endpoint'],
+    ['https://[private', '', 'Invalid LLM endpoint'],
+    ['https://example.org', 'private\r\nheader', 'Invalid LLM API key'],
+  ])
+    await assert.rejects(complete({ model: 'test', endpoint, api_key }, 'text'), {
+      message: expected,
+    });
+});
