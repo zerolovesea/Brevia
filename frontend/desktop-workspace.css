@@ -202,12 +202,16 @@
 }
 @container (max-width: 490px) {
   #detail-view .transcript-body .segment:has(.segment-tools) .segment-meta {
-    padding-inline-end: 140px;
+    padding-inline-end: calc(var(--segment-tool-count, 5) * 24px + 12px);
   }
-  #detail-view
-    .transcript-body
-    .segment-tools
-    :is([data-segment-tool="speaker"], [data-segment-tool="note"], [data-segment-tool="profile"]),
+  #detail-view .transcript-body .segment-tools {
+    gap: 0;
+    inset-inline-end: 2px;
+  }
+  #detail-view .transcript-body .segment-tools button {
+    min-width: 24px;
+    padding-inline: 3px;
+  }
   #live-view
     #transcript-scroll
     .segment-tools
