@@ -1,7 +1,7 @@
 const fs = require('node:fs'),
   path = require('node:path');
 const { safeChild, atomicWrite } = require('./store-base.cjs');
-const { latestSegments } = require('./meeting-evidence.cjs');
+const { currentTranscriptSql } = require('./store-current.cjs');
 function size(root) {
   let total = 0;
   try {
@@ -80,44 +80,40 @@ module.exports = {
     };
   },
   metrics(duration = 0) {
-    return this.transaction(() => {
-      const row = this.one("SELECT value FROM app_meta WHERE key='metrics'"),
-        value = row ? JSON.parse(row.value) : { app_duration_ms: 0 };
-      if (duration > 0) {
-        value.app_duration_ms += Math.trunc(duration);
-        this.run(
-          "INSERT OR REPLACE INTO app_meta(key,value) VALUES('metrics',?)",
-          JSON.stringify(value),
-        );
-      }
-      Object.assign(
-        value,
-        this.one(
-          'SELECT COUNT(*) meeting_count,COALESCE(SUM(duration_ms),0) meeting_duration_ms FROM meetings WHERE deleted_at IS NULL AND is_example=0',
-        ),
-      );
-      value.subtitle_count = value.subtitle_lines = value.subtitle_characters = 0;
-      for (const meeting of this.query(
-        'SELECT id FROM meetings WHERE deleted_at IS NULL AND is_example=0',
-      )) {
-        const current = latestSegments(
-          this.query(
-            'SELECT id,version,revision,start_ms,text FROM segments WHERE meeting_id=?',
-            meeting.id,
+    return this.transaction(
+      () => {
+        const row = this.one("SELECT value FROM app_meta WHERE key='metrics'"),
+          value = row ? JSON.parse(row.value) : { app_duration_ms: 0 };
+        if (duration > 0) {
+          value.app_duration_ms += Math.trunc(duration);
+          this.run(
+            "INSERT OR REPLACE INTO app_meta(key,value) VALUES('metrics',?)",
+            JSON.stringify(value),
+          );
+        }
+        Object.assign(
+          value,
+          this.one(
+            'SELECT COUNT(*) meeting_count,COALESCE(SUM(duration_ms),0) meeting_duration_ms FROM meetings WHERE deleted_at IS NULL AND is_example=0',
           ),
         );
-        value.subtitle_count += current.length;
-        value.subtitle_characters += current.reduce((n, s) => n + [...s.text].length, 0);
-        value.subtitle_lines += current.reduce((n, s) => n + s.text.split('\n').length, 0);
-      }
-      Object.assign(
-        value,
-        this.one(
-          "SELECT COUNT(*) summary_count,COALESCE(SUM(length(json_extract(s.data,'$.markdown'))),0) summary_characters FROM summaries s JOIN meetings m ON m.id=s.meeting_id WHERE s.data IS NOT NULL AND m.deleted_at IS NULL AND m.is_example=0",
-        ),
-      );
-      return value;
-    });
+        Object.assign(
+          value,
+          this.one(`WITH ${currentTranscriptSql({ includeExamples: false })}
+        SELECT COUNT(*) subtitle_count, COALESCE(SUM(length(text)),0) subtitle_characters,
+          COALESCE(SUM(1+length(text)-length(replace(text,char(10),''))),0) subtitle_lines
+        FROM current_transcript`),
+        );
+        Object.assign(
+          value,
+          this.one(
+            "SELECT COUNT(*) summary_count,COALESCE(SUM(length(json_extract(s.data,'$.markdown'))),0) summary_characters FROM summaries s JOIN meetings m ON m.id=s.meeting_id WHERE s.data IS NOT NULL AND m.deleted_at IS NULL AND m.is_example=0",
+          ),
+        );
+        return value;
+      },
+      { readOnly: duration <= 0 },
+    );
   },
   clearStoragePartition(partition) {
     if (partition === 'meetings') {

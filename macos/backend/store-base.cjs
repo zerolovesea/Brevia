@@ -72,9 +72,9 @@ class StoreBase {
   run(sql, ...params) {
     return this.db.prepare(sql).run(...params);
   }
-  transaction(fn) {
+  transaction(fn, { readOnly = false } = {}) {
     const nested = (this.transactionDepth || 0) > 0;
-    if (!nested) this.db.exec('BEGIN IMMEDIATE');
+    if (!nested) this.db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
     this.transactionDepth = (this.transactionDepth || 0) + 1;
     try {
       const value = fn();
@@ -208,6 +208,9 @@ class StoreBase {
       );
     this.db.exec(
       "CREATE INDEX IF NOT EXISTS segments_refinement_revision ON segments(meeting_id,revision DESC) WHERE version GLOB 'postprocess*' AND TRIM(text)<>''",
+    );
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS speaker_profile_samples_by_profile ON speaker_profile_samples(profile_id,created_at DESC,duration_ms)',
     );
     if (!this.one("SELECT 1 FROM app_meta WHERE key='correction_undo_entries_v1'")) {
       for (const row of this.query('SELECT meeting_id,data FROM transcript_corrections')) {

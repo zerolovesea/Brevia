@@ -175,7 +175,7 @@ class Worker {
     return {
       'app.initialize': () => ({
         seeded_examples: store.seedExamples(),
-        meetings: store.listMeetings(),
+        meetings: store.listMeetings({}, true),
         workspaces: store.listWorkspaces(),
         models: this.models.list(),
         speaker_profiles: store.listSpeakerProfiles(),
@@ -185,7 +185,7 @@ class Worker {
         const purged = store.purgeExpired();
         store.deleteLegacyBuiltinProfiles();
         this.emit('app.maintenance', {
-          meetings: store.listMeetings(),
+          meetings: store.listMeetings({}, true),
           speaker_profiles: store.listSpeakerProfiles(),
           storage: store.usage(),
           recoverable: store.recoverableMeetings(),
@@ -193,11 +193,11 @@ class Worker {
         });
         return {};
       },
-      'meeting.list': (p) => store.listMeetings(p),
-      'meeting.search': (p) => store.searchMeetings(p.query || ''),
+      'meeting.list': (p) => store.listMeetings(p, true),
+      'meeting.search': (p) => store.searchMeetings(p.query || '', true),
       'meeting.share-document': (p) => store.glossaryDocument(store.getMeeting(p.meeting_id, true)),
       'meeting.get': (p) => store.getMeeting(p.meeting_id, true),
-      'meeting.update': (p) => store.updateMeeting(p.meeting_id, p.updates, p.expected_notes),
+      'meeting.update': (p) => store.updateMeeting(p.meeting_id, p.updates, p.expected_notes, true),
       'meeting.delete': (p) => deleted(p),
       'meeting.purge': (p) => deleted(p, true),
       'meeting.restore': (p) => {

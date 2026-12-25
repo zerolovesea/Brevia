@@ -1241,13 +1241,15 @@ class MobileServer {
             await this.save(s);
           });
         }
-        await this.request('mobile.apply', {
-          ...createSession.parse(s),
-          action: 'start',
-          meeting_id: s.id,
-          tags: ['手机录音'],
-          desktop_capture: s.desktopCapture === true,
-        });
+        // 后续块和结束事件在 worker 重启时可自行恢复录音。
+        if (!s.processed)
+          await this.request('mobile.apply', {
+            ...createSession.parse(s),
+            action: 'start',
+            meeting_id: s.id,
+            tags: ['手机录音'],
+            desktop_capture: s.desktopCapture === true,
+          });
         // ponytail: one worker and ordered replay; separate processing workers if concurrent meetings become a requirement.
         if (s.processed < s.next) {
           const chunk = await readJSON(

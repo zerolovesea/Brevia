@@ -212,7 +212,12 @@ function createMobileHandlers(worker) {
           throw new Error('电脑正在处理另一场录音，请稍后重试');
         const row = store.one('SELECT id,deleted_at FROM meetings WHERE id=?', p.meeting_id);
         if (row?.deleted_at) throw new Error('会议已删除，请恢复后重试');
-        let meeting = row ? store.getMeeting(p.meeting_id) : null;
+        let meeting =
+          row && worker.active === row.id && p.action === 'chunk'
+            ? row
+            : row
+              ? store.getMeeting(p.meeting_id)
+              : null;
         if (!meeting) {
           if (p.action !== 'start') throw new Error('请先创建手机会议');
           return worker.startRecording({

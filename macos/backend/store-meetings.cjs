@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { currentTranscriptSql } = require('./store-current.cjs');
 const { utcNow, speakerNameSql, unidentifiedSpeakerSql } = require('./store-base.cjs');
 const {
   TEMPLATES,
@@ -10,6 +11,11 @@ const {
   latestSegments,
   normalizeSummaryMarkdown,
 } = require('./meeting-evidence.cjs');
+// 列表不随会议数重复传输整篇笔记。详情和旧调用方仍可读取完整记录。
+const metadata = `m.id,m.title,m.language,m.target_language,m.refined_model_id,m.transcript_model_id,
+  m.speaker_segmentation_model_id,m.vad_model_id,m.num_speakers,m.workspace_id,m.previous_workspace_id,
+  m.category,m.tags,m.status,m.created_at,m.started_at,m.meeting_date,m.summary_template,m.ended_at,
+  m.duration_ms,m.archived_at,m.deleted_at,m.is_example,m.example_locale`;
 const counts =
   "CASE WHEN EXISTS(SELECT 1 FROM speaker_turns st WHERE st.meeting_id=m.id AND st.version='postprocess') THEN (SELECT COUNT(DISTINCT speaker) FROM speaker_turns st WHERE st.meeting_id=m.id AND st.version='postprocess') ELSE (SELECT COUNT(DISTINCT speaker) FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker WHERE s.meeting_id=m.id AND NOT (" +
   unidentifiedSpeakerSql +
@@ -63,21 +69,22 @@ module.exports = {
     }
     return this.getMeeting(mid);
   },
-  listMeetings({ include_deleted = false, query = '' } = {}) {
+  listMeetings({ include_deleted = false, query = '' } = {}, compact = false) {
     const clause = [include_deleted ? 'm.deleted_at IS NOT NULL' : 'm.deleted_at IS NULL'],
       params = [];
     if (query) {
       clause.push(
-        '(m.title LIKE ? ESCAPE char(92) OR m.tags LIKE ? ESCAPE char(92) OR m.id IN(SELECT meeting_id FROM segments WHERE text LIKE ? ESCAPE char(92)))',
+        '(m.title LIKE ? ESCAPE char(92) OR m.tags LIKE ? ESCAPE char(92) OR m.id IN(SELECT meeting_id FROM current_transcript WHERE text LIKE ? ESCAPE char(92)))',
       );
       params.push(like(query), like(query), like(query));
     }
     return this.query(
-      `SELECT m.*,${counts} FROM meetings m WHERE ${clause.join(' AND ')} ORDER BY m.created_at DESC`,
+      `${query ? 'WITH ' + currentTranscriptSql({ includeDeleted: include_deleted }) : ''}
+      SELECT ${compact ? metadata : 'm.*'},${counts} FROM meetings m WHERE ${clause.join(' AND ')} ORDER BY m.created_at DESC`,
       ...params,
     ).map(meetingRow);
   },
-  searchMeetings(query = '') {
+  searchMeetings(query = '', compact = false) {
     const q = query.trim();
     if (!q) return [];
     const aliases = new Map();
@@ -96,125 +103,147 @@ module.exports = {
       aliases.set(row.workspace_id, terms);
     }
     const terms = [
-      [null, like(q)],
-      ...[...aliases].flatMap(([wid, words]) => [...words].map((word) => [wid, like(word)])),
+      [null, q],
+      ...[...aliases].flatMap(([wid, words]) => [...words].sort().map((word) => [wid, word])),
     ];
+    // 匹配正文一次，按时间取前三条。一个段落命中多个别名时优先保留原查询词。
     const rows = this.query(
-      `WITH terms AS(SELECT json_extract(value,'$[0]') workspace,json_extract(value,'$[1]') term FROM json_each(?)),hits AS(SELECT m.id FROM terms k JOIN meetings m ON(k.workspace IS NULL OR k.workspace=COALESCE(m.workspace_id,'')) WHERE m.deleted_at IS NULL AND(m.title LIKE k.term ESCAPE char(92) OR m.tags LIKE k.term ESCAPE char(92)) UNION SELECT s.meeting_id FROM segments s JOIN meetings m ON s.meeting_id=m.id JOIN terms k ON(k.workspace IS NULL OR k.workspace=COALESCE(m.workspace_id,'')) LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker WHERE m.deleted_at IS NULL AND(s.text LIKE k.term ESCAPE char(92) OR p.name LIKE k.term ESCAPE char(92))) SELECT m.*,${counts} FROM meetings m JOIN hits ON hits.id=m.id ORDER BY m.created_at DESC`,
+      `WITH ${currentTranscriptSql()},
+       terms AS MATERIALIZED (
+         SELECT key priority, json_extract(value,'$[0]') workspace, json_extract(value,'$[1]') term
+         FROM json_each(?)
+       ), matches AS (
+         SELECT s.meeting_id,s.start_ms,s.end_ms,s.text,${speakerNameSql} speaker_name,
+           (SELECT k.term FROM terms k
+             WHERE (k.workspace IS NULL OR k.workspace=COALESCE(s.workspace_id,''))
+               AND (instr(lower(s.text),lower(k.term)) OR instr(lower(p.name),lower(k.term)))
+             ORDER BY k.priority LIMIT 1) matched_term
+         FROM current_transcript s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker
+       ), ranked AS (
+         SELECT *, ROW_NUMBER() OVER(PARTITION BY meeting_id ORDER BY start_ms) position
+         FROM matches WHERE matched_term IS NOT NULL
+       ), excerpts AS (
+         SELECT meeting_id, json_group_array(json_object('start_ms',start_ms,'end_ms',end_ms,
+           'speaker_name',speaker_name,'text',text,'matched_term',matched_term) ORDER BY position) snippets
+         FROM ranked WHERE position<=3 GROUP BY meeting_id
+       )
+       SELECT ${compact ? metadata : 'm.*'}, ${counts}, excerpts.snippets FROM meetings m
+       LEFT JOIN excerpts ON excerpts.meeting_id=m.id
+       WHERE m.deleted_at IS NULL AND (excerpts.meeting_id IS NOT NULL OR EXISTS(
+         SELECT 1 FROM terms k WHERE (k.workspace IS NULL OR k.workspace=COALESCE(m.workspace_id,''))
+           AND (instr(lower(m.title),lower(k.term)) OR instr(lower(m.tags),lower(k.term)))
+       )) ORDER BY m.created_at DESC`,
       JSON.stringify(terms),
     );
-    return rows.map((row) => ({
-      ...meetingRow(row),
-      snippets: this.query(
-        'SELECT s.start_ms,s.end_ms,' +
-          speakerNameSql +
-          ' speaker_name,s.text,k.value matched_term FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker JOIN json_each(?) k ON(instr(lower(s.text),lower(k.value)) OR instr(lower(p.name),lower(k.value))) WHERE s.meeting_id=? GROUP BY s.id,s.version ORDER BY s.start_ms LIMIT 3',
-        JSON.stringify([q, ...[...(aliases.get(row.workspace_id || '') || [])].sort()]),
-        row.id,
-      ),
-    }));
+    return rows.map((row) => ({ ...meetingRow(row), snippets: JSON.parse(row.snippets || '[]') }));
   },
   meetingExists(mid) {
     return !!this.one('SELECT 1 FROM meetings WHERE id=? AND deleted_at IS NULL', mid);
   },
   getMeeting(mid, compact = false) {
     compact = typeof compact === 'object' ? !!compact.compact : compact;
-    return this.transaction(() => {
-      const row = this.one(`SELECT m.*,${counts} FROM meetings m WHERE m.id=?`, mid);
-      if (!row) throw new Error('Meeting not found');
-      const revision = this.one(
-        "SELECT MAX(revision) AS n FROM segments WHERE meeting_id=? AND version GLOB 'postprocess*' AND TRIM(text)<>''",
-        mid,
-      ).n;
-      const all = this.query(
-        'SELECT s.*,' +
-          speakerNameSql +
-          ' speaker_name FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker WHERE s.meeting_id=?' +
-          (compact
-            ? " AND s.version='live' ORDER BY s.start_ms"
-            : ' ORDER BY s.start_ms,s.version'),
-        mid,
-      );
-      const current = compact ? this.currentSegments(mid) : latestSegments(all),
-        data = (s) => {
-          let words = JSON.parse(s.word_timestamps || '[]');
-          if (compact)
-            words = words
-              .filter((w) => w.overlap_speakers?.length)
-              .map((w) => ({ overlap_speakers: w.overlap_speakers }));
-          return { ...s, word_timestamps: words };
-        };
-      const summary = this.one(
-          'SELECT data,raw_response,created_at FROM summaries WHERE meeting_id=?',
+    return this.transaction(
+      () => {
+        const row = this.one(`SELECT m.*,${counts} FROM meetings m WHERE m.id=?`, mid);
+        if (!row) throw new Error('Meeting not found');
+        const revision = this.one(
+          "SELECT MAX(revision) AS n FROM segments WHERE meeting_id=? AND version GLOB 'postprocess*' AND TRIM(text)<>''",
           mid,
-        ),
-        correction = this.correctionState(mid);
-      const undo = correction.undo,
-        highlights = {};
-      if (undo) {
-        const texts = new Map(current.map((s) => [s.id, s.text]));
-        for (const entry of this.query(
-          "SELECT segment_id,json_extract(data,'$.after.text') text FROM correction_undo_entries WHERE meeting_id=? AND scope='transcript'",
-          mid,
-        ))
-          if (texts.get(entry.segment_id) === entry.text)
-            highlights[entry.segment_id] = undo.replacement || '';
-      }
-      const result = {
-        ...meetingRow(row),
-        segments: (compact ? current : all).map(data),
-        transcript_revision: revision,
-        speakers: this.query(
-          'SELECT id,name,profile_id,locked FROM speakers WHERE meeting_id=? ORDER BY id',
-          mid,
-        ),
-        speaker_turns: compact
-          ? []
-          : this.query(
-              'SELECT version,start_ms,end_ms,speaker FROM speaker_turns WHERE meeting_id=? ORDER BY start_ms,end_ms',
-              mid,
-            ),
-        summary: summary
-          ? { ...summary, data: summary.data ? JSON.parse(summary.data) : null }
-          : null,
-        accepted_claims: resolveClaims(
-          this.query(
-            'SELECT data FROM ai_note_claims WHERE meeting_id=? AND accepted=1 ORDER BY rowid',
+        ).n;
+        const all =
+          compact && revision === null
+            ? []
+            : this.query(
+                'SELECT s.*,' +
+                  speakerNameSql +
+                  ' speaker_name FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker WHERE s.meeting_id=?' +
+                  (compact
+                    ? " AND s.version='live' ORDER BY s.start_ms"
+                    : ' ORDER BY s.start_ms,s.version'),
+                mid,
+              );
+        const current = compact ? this.currentSegments(mid) : latestSegments(all),
+          data = (s) => {
+            let words = JSON.parse(s.word_timestamps || '[]');
+            if (compact)
+              words = words
+                .filter((w) => w.overlap_speakers?.length)
+                .map((w) => ({ overlap_speakers: w.overlap_speakers }));
+            return { ...s, word_timestamps: words };
+          };
+        const summary = this.one(
+            'SELECT data,raw_response,created_at FROM summaries WHERE meeting_id=?',
             mid,
-          ).map((r) => JSON.parse(r.data)),
-          current,
-          row.notes,
-          true,
-        ),
-        correction: {
-          revision: correction.revision || 0,
-          rules: correction.rules,
-          undo_count: undo?.count || 0,
-          document_undo_counts: Object.fromEntries(
-            Object.entries(correction.document_undo || {}).map(([k, v]) => [k, v.count]),
           ),
-          highlights,
-          summary_stale: correction.summary_stale,
-          stale_translations: correction.stale_translations,
-        },
-        audio: this.audioFiles(mid),
-      };
-      if (compact) {
-        if (result.summary) delete result.summary.raw_response;
-        if (revision !== null)
-          result.original_segments = all.filter((s) => s.version === 'live').map(data);
-      } else result.current_segments = current.map(data);
-      const summaryData = result.summary?.data;
-      if (typeof summaryData?.markdown === 'string') {
-        summaryData.markdown = normalizeSummaryMarkdown(summaryData.markdown);
-        if ('basis_date' in summaryData && summaryData.basis_date !== result.meeting_date)
-          result.correction.summary_stale = true;
-        resolveClaims(summaryData.claims || [], current, summaryData.markdown);
-      }
-      return result;
-    });
+          correction = this.correctionState(mid);
+        const undo = correction.undo,
+          highlights = {};
+        if (undo) {
+          const texts = new Map(current.map((s) => [s.id, s.text]));
+          for (const entry of this.query(
+            "SELECT segment_id,json_extract(data,'$.after.text') text FROM correction_undo_entries WHERE meeting_id=? AND scope='transcript'",
+            mid,
+          ))
+            if (texts.get(entry.segment_id) === entry.text)
+              highlights[entry.segment_id] = undo.replacement || '';
+        }
+        const result = {
+          ...meetingRow(row),
+          segments: (compact ? current : all).map(data),
+          transcript_revision: revision,
+          speakers: this.query(
+            'SELECT id,name,profile_id,locked FROM speakers WHERE meeting_id=? ORDER BY id',
+            mid,
+          ),
+          speaker_turns: compact
+            ? []
+            : this.query(
+                'SELECT version,start_ms,end_ms,speaker FROM speaker_turns WHERE meeting_id=? ORDER BY start_ms,end_ms',
+                mid,
+              ),
+          summary: summary
+            ? { ...summary, data: summary.data ? JSON.parse(summary.data) : null }
+            : null,
+          accepted_claims: resolveClaims(
+            this.query(
+              'SELECT data FROM ai_note_claims WHERE meeting_id=? AND accepted=1 ORDER BY rowid',
+              mid,
+            ).map((r) => JSON.parse(r.data)),
+            current,
+            row.notes,
+            true,
+          ),
+          correction: {
+            revision: correction.revision || 0,
+            rules: correction.rules,
+            undo_count: undo?.count || 0,
+            document_undo_counts: Object.fromEntries(
+              Object.entries(correction.document_undo || {}).map(([k, v]) => [k, v.count]),
+            ),
+            highlights,
+            summary_stale: correction.summary_stale,
+            stale_translations: correction.stale_translations,
+          },
+          audio: this.audioFiles(mid),
+        };
+        if (compact) {
+          if (result.summary) delete result.summary.raw_response;
+          if (revision !== null)
+            result.original_segments = all.filter((s) => s.version === 'live').map(data);
+        } else result.current_segments = current.map(data);
+        const summaryData = result.summary?.data;
+        if (typeof summaryData?.markdown === 'string') {
+          summaryData.markdown = normalizeSummaryMarkdown(summaryData.markdown);
+          if ('basis_date' in summaryData && summaryData.basis_date !== result.meeting_date)
+            result.correction.summary_stale = true;
+          resolveClaims(summaryData.claims || [], current, summaryData.markdown);
+        }
+        return result;
+      },
+      { readOnly: true },
+    );
   },
-  updateMeeting(mid, updates, expectedNotes) {
+  updateMeeting(mid, updates, expectedNotes, compact = false) {
     const allowed = [
       'title',
       'tags',
@@ -226,13 +255,17 @@ module.exports = {
       'notes',
     ];
     const fields = Object.fromEntries(Object.entries(updates).filter(([k]) => allowed.includes(k)));
-    if (!Object.keys(fields).length) return this.getMeeting(mid);
+    if (!Object.keys(fields).length) return this.getMeeting(mid, compact);
     if ('title' in fields) {
       fields.title = fields.title.trim();
       if (!fields.title) throw new Error('Title cannot be empty');
     }
-    if ('notes' in fields)
-      fields.notes = [...String(fields.notes || '')].slice(0, 5 * 1024 * 1024).join('');
+    if ('notes' in fields) {
+      const notes = String(fields.notes || '');
+      const limit = 5 * 1024 * 1024;
+      fields.notes =
+        notes.length <= limit ? notes : [...notes.slice(0, limit * 2)].slice(0, limit).join('');
+    }
     if ('meeting_date' in fields) fields.meeting_date = confirmedDate(fields.meeting_date);
     if ('tags' in fields) fields.tags = JSON.stringify(fields.tags);
     this.transaction(() => {
@@ -245,6 +278,8 @@ module.exports = {
         )
       )
         throw new Error('电脑笔记已更新，请重新核对。');
+      if ('target_language' in fields)
+        this.invalidateOtherTranslations(mid, fields.target_language);
       for (const id of new Set(updates.accepted_suggestion_ids || []))
         if (
           !('notes' in fields) ||
@@ -260,7 +295,7 @@ module.exports = {
         mid,
       );
     });
-    return this.getMeeting(mid);
+    return this.getMeeting(mid, compact);
   },
   setStatus(mid, status) {
     if (!['ready', 'refining', 'refined'].includes(status))

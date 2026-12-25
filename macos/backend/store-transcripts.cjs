@@ -29,8 +29,11 @@ module.exports = {
       "SELECT MAX(revision) n FROM segments WHERE meeting_id=? AND version GLOB 'postprocess*' AND TRIM(text)<>''",
       mid,
     ).n;
-    let base = revision !== null ? "version GLOB 'postprocess*' AND revision=?" : "version='live'";
-    const params = [mid, ...(revision !== null ? [revision] : [])];
+    let base =
+      revision !== null
+        ? "version GLOB 'postprocess*' AND revision=?"
+        : "(version='live' OR (version='user' AND NOT EXISTS(SELECT 1 FROM segments WHERE meeting_id=? AND version<>'user')))";
+    const params = [mid, revision ?? mid];
     if (id !== undefined && id !== null) {
       base += ' AND id=?';
       params.push(id);
@@ -170,6 +173,7 @@ module.exports = {
         mid,
       );
       this.markCorrectionStale(mid, state, this.currentSegments(mid));
+      const replaceTerms = this.workspaceTermReplacer(mid);
       const ids = new Set(),
         normalized = segments.map((item) => {
           let id = item.segment_id,
@@ -184,11 +188,12 @@ module.exports = {
             revision,
             user_edited: 0,
           };
-          this.applyWorkspaceTerms(mid, value);
+          replaceTerms?.(value);
           return value;
         });
       this.run('DELETE FROM segments WHERE meeting_id=? AND version=?', mid, version);
-      for (const item of normalized) this.run(insert, ...segmentValues(item));
+      const statement = this.db.prepare(insert);
+      for (const item of normalized) statement.run(...segmentValues(item));
       if (model_id !== null)
         this.run(
           "UPDATE meetings SET transcript_model_id=?,refined_model_id=?,language=?,status='refined' WHERE id=?",
@@ -204,6 +209,18 @@ module.exports = {
       this.saveCorrectionState(mid, state);
       return normalized;
     });
+  },
+  // 每场会议只有一个目标语言。切换时保留译文，和修改原文一样将其标记为过期。
+  invalidateOtherTranslations(mid, target) {
+    if (!this.one('SELECT 1 FROM meetings WHERE id=? AND target_language IS NOT ?', mid, target))
+      return;
+    const translated = this.currentSegments(mid).filter((row) => row.translation);
+    if (!translated.length) return;
+    const state = this.correctionState(mid);
+    state.stale_translations = [
+      ...new Set([...state.stale_translations, ...translated.map((row) => row.id)]),
+    ].sort();
+    this.saveCorrectionState(mid, state);
   },
   saveTranslation(
     mid,
@@ -233,6 +250,7 @@ module.exports = {
           (base.version !== expected_version[0] || base.revision !== expected_version[1]))
       )
         return false;
+      if (target_language !== null) this.invalidateOtherTranslations(mid, target_language);
       const state = this.correctionState(mid);
       if (state.stale_translations.includes(id)) {
         state.stale_translations = state.stale_translations.filter((s) => s !== id);

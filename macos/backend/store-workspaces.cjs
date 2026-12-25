@@ -456,13 +456,15 @@ module.exports = {
       mid,
     );
   },
-  applyWorkspaceTerms(mid, payload) {
+  workspaceTermReplacer(mid) {
     const rows = this.workspaceReplacements(mid);
     if (!rows.length) return;
     const byWrong = new Map(rows.map((r) => [r.wrong, r.correct])),
       pattern = new RegExp(rows.map((r) => escapeRegExp(r.wrong)).join('|'), 'g');
-    const text = payload.text.replace(pattern, (s) => byWrong.get(s));
-    if (text !== payload.text && [...text].length <= 4000)
-      Object.assign(payload, { text, asr_text: payload.text, word_timestamps: null });
+    return (payload) => {
+      const text = payload.text.replace(pattern, (s) => byWrong.get(s));
+      if (text !== payload.text && [...text].length <= 4000)
+        Object.assign(payload, { text, asr_text: payload.text, word_timestamps: null });
+    };
   },
 };
