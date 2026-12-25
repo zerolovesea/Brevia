@@ -12345,10 +12345,11 @@ if (window.brevia) {
           [...rail.querySelectorAll('[data-cause-more][open]')].map((el) => el.dataset.causeMore),
         );
         panel.outerHTML = renderMeetingSummary(summary);
-        rail.outerHTML = renderDetailCauseRail(
+        rail.outerHTML = renderDetailRail(
           summary.claims || [],
           summary.markdown,
           currentMeetingDetail.id,
+          detailRailView,
         );
         for (const more of detail.querySelectorAll('[data-cause-more]'))
           more.open = opened.has(more.dataset.causeMore);

@@ -45,6 +45,8 @@ function transcriptEvidenceLinks(claims, accepted, historicalRows) {
   return links;
 }
 const claimKindLabels = { decision: '决定', action: '待办', cause: '原因分析', conclusion: '结论' };
+// 右栏视图在同一次会议的后台刷新间保留；切换会议时由详情页恢复默认地图。
+let detailRailView = 'map';
 function renderEvidenceClaim(claim, accepted, branch = null, inline = false, readOnly = false) {
   if (claim.status === 'pending') {
     if (inline) return '';
@@ -230,11 +232,131 @@ function causeChapterGroups(claims, markdown) {
     (a, b) => Number(a.section ?? Infinity) - Number(b.section ?? Infinity) || 0,
   );
 }
-function renderDetailCauseRail(claims, markdown, meetingId) {
-  const groups = String(markdown || '').trim() ? causeChapterGroups(claims, markdown) : [];
-  if (!groups.length)
-    return `<aside class="detail-cause-rail" data-meeting-id="${escapeHtml(String(meetingId))}" aria-label="${escapeHtml(t('原因分析'))}"><div class="detail-cause-scroll detail-cause-empty">${interfaceIcon('notebook')}<span>${escapeHtml(t('原因分析'))}</span></div></aside>`;
-  return `<aside class="detail-cause-rail" data-meeting-id="${escapeHtml(String(meetingId))}" aria-label="${escapeHtml(t('原因分析'))}"><div class="detail-cause-scroll">${renderCauseTree(groups)}</div></aside>`;
+/** 按正文标题拆分 H1/H2 章节；H3 只作为议题归属，不单独建章节。id 与阅读区的 section 序号一致。 */
+function summaryChapterOutline(markdown) {
+  const chapters = [];
+  const byLine = new Map();
+  const byHeading = new Map();
+  const bySubheading = new Map();
+  let current = null;
+  let sectionIndex = 0;
+  for (const line of cleanSummaryMarkdown(markdown).replace(/\r/g, '').split('\n')) {
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      const title = heading[2].replace(/^[* ]+|[* ]+$/g, '');
+      if (heading[1].length < 3 || !current) {
+        current = { id: String(sectionIndex), title, lines: [] };
+        chapters.push(current);
+        const previous = byHeading.get(title);
+        byHeading.set(title, previous && previous !== current ? null : current);
+      } else {
+        const previous = bySubheading.get(title);
+        bySubheading.set(title, previous && previous !== current ? null : current);
+      }
+      sectionIndex++;
+      continue;
+    }
+    if (!current) continue;
+    current.lines.push(line);
+    const previous = byLine.get(line);
+    byLine.set(line, previous && previous !== current ? null : current);
+  }
+  return { chapters, byLine, byHeading, bySubheading };
+}
+/** 将未分离的 claims 归入正文 H1/H2 章节，并汇总来源时间范围。 */
+function mapChapterGroups(claims, markdown) {
+  const text = String(markdown || '').trim();
+  if (!text) return [];
+  const outline = summaryChapterOutline(text);
+  const groups = new Map(
+    outline.chapters.map((chapter) => [
+      chapter,
+      { label: chapter.title, section: chapter.id, items: [] },
+    ]),
+  );
+  for (const claim of claims || []) {
+    if (claim.detached) continue;
+    let chapter = claim.line ? outline.byLine.get(claim.line) : undefined;
+    if (!chapter && claim.section) {
+      const label = String(claim.section).replace(/^[* ]+|[* ]+$/g, '');
+      chapter = outline.byHeading.get(label) ?? outline.bySubheading.get(label);
+    }
+    if (!chapter) continue;
+    groups.get(chapter).items.push(claim);
+  }
+  return [...groups.entries()]
+    .filter(([, group]) => group.items.length)
+    .map(([, group]) => {
+      let startMs = null;
+      let endMs = null;
+      for (const claim of group.items)
+        for (const source of claim.sources || []) {
+          if (source.seekable === false) continue;
+          if (Number.isFinite(source.start_ms))
+            startMs = startMs === null ? source.start_ms : Math.min(startMs, source.start_ms);
+          if (Number.isFinite(source.end_ms))
+            endMs = endMs === null ? source.end_ms : Math.max(endMs, source.end_ms);
+        }
+      return { ...group, startMs, endMs };
+    });
+}
+function renderMeetingMap(claims, markdown) {
+  const groups = mapChapterGroups(claims, markdown);
+  if (!groups.length) return '';
+  const total = groups.reduce((count, group) => count + group.items.length, 0);
+  const topics = groups
+    .map(({ label, items, section, startMs, endMs }, index) => {
+      const branches = items.map((claim) => renderEvidenceClaim(claim, false));
+      const visible = branches.slice(0, 3).join('');
+      const more =
+        branches.length > 3
+          ? `<details class="cause-tree-more" data-cause-more="more-${escapeHtml(items[0].id)}"><summary>${escapeHtml(t('更多'))} · ${branches.length - 3}</summary><div class="cause-tree-branches">${branches.slice(3).join('')}</div></details>`
+          : '';
+      const range =
+        startMs === null
+          ? '—'
+          : `${formatMeetingTime(startMs)} – ${formatMeetingTime(endMs ?? startMs)}`;
+      const meta = t('{time} · {claims} 条')
+        .replace('{time}', range)
+        .replace('{claims}', items.length);
+      const heading = `<button type="button" data-summary-section-link="${escapeHtml(String(section))}" title="${escapeHtml(t('会议纪要') + ' · ' + label)}"><span class="meeting-map-chapter"><span>${escapeHtml(label)}</span><small>${escapeHtml(meta)}</small></span>${interfaceIcon('chevron-right')}</button>`;
+      return `<section class="cause-tree-topic meeting-map-group" data-ink="${index % 4}" data-cause-section="${escapeHtml(String(section))}"><h4>${heading}</h4><div class="cause-tree-branches">${visible}${more}</div></section>`;
+    })
+    .join('');
+  const links = groups
+    .flatMap(({ items }, index) =>
+      items.map(() => `<g data-ink="${index % 4}"><path/><circle r="2.5"/></g>`),
+    )
+    .join('');
+  const stats = t('{chapters} 章 · {claims} 条')
+    .replace('{chapters}', groups.length)
+    .replace('{claims}', total);
+  return `<section class="meeting-map" aria-label="${escapeHtml(t('会议地图'))}"><brevia-cause-tree class="meeting-map-tree"><svg class="cause-tree-links" aria-hidden="true"><path class="cause-tree-spine"/>${links}</svg><h3><span>${escapeHtml(t('会议地图'))}</span><small class="meeting-map-stats">${escapeHtml(stats)}</small></h3>${topics}</brevia-cause-tree></section>`;
+}
+/** 右栏外壳：地图默认，原因分析保留原有鱼骨图；切换不重生成纪要。 */
+function renderDetailRail(claims, markdown, meetingId, view = detailRailView) {
+  const active = view === 'cause' ? 'cause' : 'map';
+  const text = String(markdown || '');
+  const causeGroups =
+    active === 'cause' && text.trim() ? causeChapterGroups(claims || [], text) : [];
+  const content =
+    active === 'cause'
+      ? causeGroups.length
+        ? renderCauseTree(causeGroups)
+        : ''
+      : renderMeetingMap(claims || [], text);
+  const label = active === 'cause' ? t('原因分析') : t('这场会议还没有可展示的结构');
+  const body = content || `${interfaceIcon('notebook')}<span>${escapeHtml(label)}</span>`;
+  const tabs = [
+    ['map', '会议地图'],
+    ['cause', '原因分析'],
+  ]
+    .map(
+      ([key, text]) =>
+        `<button type="button" class="detail-rail-tab" data-rail-view="${key}" aria-pressed="${active === key}">${escapeHtml(t(text))}</button>`,
+    )
+    .join('');
+  return `<aside class="detail-cause-rail detail-rail" data-meeting-id="${escapeHtml(String(meetingId))}" data-rail-view="${active}" aria-label="${escapeHtml(t(active === 'cause' ? '原因分析' : '会议地图'))}"><div class="detail-rail-tabs" role="group" aria-label="${escapeHtml(t('会议地图'))}">${tabs}</div><div class="detail-cause-scroll${content ? '' : ' detail-cause-empty'}">${body}</div></aside>`;
 }
 function syncEvidenceReading() {
   const preview = document.querySelector('#detail-view .summary-body');
@@ -398,6 +520,31 @@ document.addEventListener(
   true,
 );
 document.addEventListener('click', (event) => {
+  const railView = event.target.closest('button[data-rail-view]');
+  if (railView) {
+    if (typeof currentMeetingDetail === 'undefined' || !railView.closest('#detail-view')) return;
+    const view = railView.dataset.railView === 'cause' ? 'cause' : 'map';
+    if (detailRailView === view) return;
+    detailRailView = view;
+    const rail = railView.closest('.detail-cause-rail');
+    const summary = uiData.detail.summary || {};
+    if (rail && currentMeetingDetail) {
+      const holder = document.createElement('div');
+      holder.innerHTML = renderDetailRail(
+        summary.claims || [],
+        summary.markdown || '',
+        currentMeetingDetail.id,
+        view,
+      );
+      const next = holder.firstElementChild;
+      if (next) rail.replaceWith(next);
+      syncEvidenceReading();
+      document
+        .querySelector(`#detail-view .detail-cause-rail button[data-rail-view="${view}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    return;
+  }
   const disclosure = event.target.closest('.evidence-inline > summary');
   if (disclosure && !disclosure.parentElement.open) mountInlineQuote(disclosure.parentElement);
   const timestamp = event.target.closest('[data-summary-seek]');

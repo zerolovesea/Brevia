@@ -7027,11 +7027,14 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     transcriptEvidenceLinks,
     renderClaimGroups,
     causeChapterGroups,
-    renderDetailCauseRail,
     renderEvidenceNotebook,
+    summaryChapterOutline,
+    mapChapterGroups,
+    renderMeetingMap,
+    renderDetailRail,
   } = runInNewContext(
     (await readFile('meeting-evidence.js', 'utf8')) +
-      '\n({ transcriptEvidenceLinks, renderClaimGroups, causeChapterGroups, renderDetailCauseRail, renderEvidenceNotebook })',
+      '\n({ transcriptEvidenceLinks, renderClaimGroups, causeChapterGroups, renderEvidenceNotebook, summaryChapterOutline, mapChapterGroups, renderMeetingMap, renderDetailRail })',
     {
       document: { addEventListener() {} },
       t: (s) => s,
@@ -7039,6 +7042,7 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
       interfaceIcon: () => '<svg></svg>',
       formatMeetingTime: (ms) => String(ms),
       formatSpeakerName: (speaker) => speaker,
+      cleanSummaryMarkdown: (markdown) => String(markdown || '').trim(),
       summaryDocumentSections: summaryContext.summaryDocumentSections,
       renderSummaryDocument: summaryContext.renderSummaryDocument,
     },
@@ -7135,15 +7139,18 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     )[0].chapter,
     '新标题',
   );
-  assert.match(renderDetailCauseRail([decision], markdown, 'm'), /detail-cause-empty/);
-  assert.match(renderDetailCauseRail([cause], '', 'm'), /detail-cause-empty/);
-  assert.match(renderDetailCauseRail([cause], '  \n\t', 'm'), /detail-cause-empty/);
+  assert.match(renderDetailRail([decision], markdown, 'm', 'cause'), /detail-cause-empty/);
+  assert.match(renderDetailRail([cause], '', 'm', 'cause'), /detail-cause-empty/);
+  assert.match(renderDetailRail([cause], '  \n\t', 'm', 'cause'), /detail-cause-empty/);
   const citedBranch = {
     ...cause,
     section: '上线延期',
     text: '本周讨论测试安排。人员不足导致上线延期；后续安排另议。',
   };
-  assert.match(renderDetailCauseRail([citedBranch], markdown, 'm'), /<strong>人员不足<\/strong>/);
+  assert.match(
+    renderDetailRail([citedBranch], markdown, 'm', 'cause'),
+    /<strong>人员不足<\/strong>/,
+  );
   const sameReason = ['结果一', '结果二'].map((section, index) => ({
     ...cause,
     section,
@@ -7161,7 +7168,7 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
   const sameReasonBacklinks = [...transcriptEvidenceLinks(sameReason, []).values()].join('');
   assert.match(sameReasonBacklinks, /data-evidence-back="different-effect-0"/);
   assert.match(sameReasonBacklinks, /data-evidence-back="different-effect-1"/);
-  const rail = renderDetailCauseRail(linked, markdown, 'm');
+  const rail = renderDetailRail(linked, markdown, 'm', 'cause');
   assert.equal((rail.match(/<brevia-cause-tree>/g) || []).length, 1);
   assert.equal((rail.match(/data-summary-section-link=/g) || []).length, 3);
   assert.doesNotMatch(rail, /data-evidence-id="detached"/);
@@ -7182,7 +7189,7 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     suffix: '',
   };
   assert.doesNotMatch(renderEvidenceNotebook([oldCause], oldCause.line), /cause:/);
-  assert.doesNotMatch(renderDetailCauseRail([oldCause], oldCause.line, 'm'), /cause:/);
+  assert.doesNotMatch(renderDetailRail([oldCause], oldCause.line, 'm', 'cause'), /cause:/);
   const [body, history] = notebook.split('<details class="evidence-document">');
   assert.match(body, /<li>已完成设计<details[^>]*data-evidence-id="first"/);
   assert.match(body, /<li>等待验收<details[^>]*data-evidence-id="subheading"/);
@@ -7225,7 +7232,151 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
   assert.doesNotMatch(cells[0][1], /data-evidence-id="table-1"/);
   assert.doesNotMatch(cells[1][1], /data-evidence-id="table-0"/);
   assert.doesNotMatch(table.split('</table>')[1], /data-evidence-id=/);
+  // 会议地图：章节 id 与阅读区一致，H3 议题归属其 H2 章节，重复行按所属章节回退。
+  const mapMarkdown = [
+    '# 评审',
+    '导语保留',
+    '## 会议摘要',
+    '- 摘要结论',
+    '## 议题讨论',
+    '### 为什么延期',
+    '- 没有缓冲时间导致延期',
+    '### 为什么超预算',
+    '- 估算遗漏了迁移',
+    '- 重复',
+    '## 行动项',
+    '- 周五前补排期',
+    '- 周一确认预算',
+    '- 周二更新文档',
+    '- 周三复盘',
+    '## 已确认决定',
+    '| 裁剪范围 | 林 |',
+    '## 核心结论',
+    '- 裁剪范围后按期发布',
+    '- 重复',
+  ].join('\n');
+  const outline = summaryChapterOutline(mapMarkdown);
+  assert.deepEqual(
+    Array.from(outline.chapters, (chapter) => chapter.title),
+    ['评审', '会议摘要', '议题讨论', '行动项', '已确认决定', '核心结论'],
+  );
+  assert.deepEqual(
+    Array.from(outline.chapters, (chapter) => chapter.id),
+    ['0', '1', '2', '5', '6', '7'],
+    'H3 小标题也占用阅读区 section id，H2 章节 id 不能按 H2 数量重排',
+  );
+  const mapSource = (start, end) => ({
+    text: '来源 ' + start,
+    start_ms: start,
+    end_ms: end,
+    current_segment_id: 'seg-' + start,
+  });
+  const mapClaim = (id, kind, text, line, section, sources = []) => ({
+    id,
+    kind,
+    text,
+    line,
+    section,
+    sources,
+  });
+  const mapClaims = [
+    mapClaim('m1', 'conclusion', '摘要结论', '- 摘要结论', '会议摘要', [mapSource(12000, 15000)]),
+    mapClaim('m2', 'cause', '没有缓冲时间导致延期', '- 没有缓冲时间导致延期', '为什么延期', [
+      mapSource(30000, 34000),
+    ]),
+    mapClaim('m3', 'cause', '估算遗漏了迁移', '- 估算遗漏了迁移', '为什么超预算', [
+      mapSource(62000, 70000),
+    ]),
+    mapClaim('m4', 'action', '周五前补排期', '- 周五前补排期', '行动项', [
+      mapSource(5000, 8000),
+      mapSource(13000, 20000),
+    ]),
+    mapClaim('m5', 'action', '周一确认预算', '- 周一确认预算', '行动项', [mapSource(9000, 11000)]),
+    mapClaim('m6', 'action', '周二更新文档', '- 周二更新文档', '行动项', [mapSource(15000, 18000)]),
+    mapClaim('m7', 'action', '周三复盘', '- 周三复盘', '行动项', [mapSource(66000, 70000)]),
+    mapClaim('m8', 'decision', '裁剪范围', '| 裁剪范围 | 林 |', '已确认决定', [
+      mapSource(41000, 45000),
+    ]),
+    mapClaim('m9', 'conclusion', '按期发布', '- 裁剪范围后按期发布', '核心结论', []),
+    mapClaim('dup', 'conclusion', '重复', '- 重复', '核心结论', [mapSource(80000, 82000)]),
+    mapClaim('ghost', 'conclusion', '找不到章节', '- 不存在的行', '不存在的章节', []),
+    {
+      ...mapClaim('gone', 'action', '已丢弃的待办', '- 周五前补排期', '行动项', [
+        mapSource(90000, 93000),
+      ]),
+      detached: true,
+    },
+  ];
+  const mapGroups = mapChapterGroups(mapClaims, mapMarkdown);
+  assert.deepEqual(
+    Array.from(mapGroups, (group) => group.label),
+    ['会议摘要', '议题讨论', '行动项', '已确认决定', '核心结论'],
+    '没有要点的章节不渲染分支，章节顺序沿用正文',
+  );
+  assert.deepEqual(
+    Array.from(mapGroups[1].items, (claim) => claim.id),
+    ['m2', 'm3'],
+    'H3 议题下的原因归属其 H2 章节',
+  );
+  assert.deepEqual(
+    Array.from(mapGroups[2].items, (claim) => claim.id),
+    ['m4', 'm5', 'm6', 'm7'],
+  );
+  assert.equal(mapGroups[2].startMs, 5000);
+  assert.equal(mapGroups[2].endMs, 70000);
+  assert.deepEqual(
+    Array.from(mapGroups[4].items, (claim) => claim.id),
+    ['m9', 'dup'],
+    '跨章节重复行不按行号猜测，回退到 claim.section',
+  );
+  assert.equal(mapGroups[4].startMs, 80000);
+  assert.equal(mapGroups[4].endMs, 82000);
+  assert.equal(
+    mapGroups.some((group) =>
+      group.items.some((claim) => claim.id === 'ghost' || claim.id === 'gone'),
+    ),
+    false,
+  );
+  const mapHtml = renderMeetingMap(mapClaims, mapMarkdown);
+  assert.match(mapHtml, /class="meeting-map"/);
+  assert.match(mapHtml, /<brevia-cause-tree class="meeting-map-tree">/);
+  assert.match(mapHtml, /<span>会议地图<\/span>/);
+  assert.match(mapHtml, /5 章 · 10 条/);
+  assert.match(mapHtml, /data-summary-section-link="5"/);
+  assert.match(mapHtml, /data-cause-section="5"/);
+  assert.match(mapHtml, /<small>5000 – 70000 · 4 条<\/small>/);
+  assert.match(mapHtml, /data-cause-more="more-m4"[\s\S]*?data-evidence-id="m7"/);
+  assert.doesNotMatch(mapHtml, /data-evidence-id="(?:ghost|gone)"/);
+  const noTimeMap = renderMeetingMap(
+    [mapClaim('n1', 'conclusion', '无时间', '- 无时间', '摘要', [])],
+    '## 摘要\n- 无时间',
+  );
+  assert.match(noTimeMap, /<small>— · 1 条<\/small>/);
+  assert.equal(renderMeetingMap([], mapMarkdown), '');
+  const mapRail = renderDetailRail(mapClaims, mapMarkdown, 'm', 'map');
+  assert.match(mapRail, /<aside class="detail-cause-rail detail-rail"[^>]*data-rail-view="map"/);
+  assert.match(mapRail, /data-rail-view="map" aria-pressed="true"/);
+  assert.match(mapRail, /data-rail-view="cause" aria-pressed="false"/);
+  assert.match(mapRail, /class="meeting-map"/);
+  const causeRail = renderDetailRail(mapClaims, mapMarkdown, 'm', 'cause');
+  assert.match(causeRail, /data-rail-view="cause" aria-pressed="true"/);
+  assert.match(causeRail, /evidence-cause-tree/);
+  assert.doesNotMatch(causeRail, /class="meeting-map"/);
+  const emptyRail = renderDetailRail([], '', 'm', 'map');
+  assert.match(emptyRail, /data-rail-view="map"/);
+  assert.match(emptyRail, /detail-cause-empty/);
+  assert.match(emptyRail, /这场会议还没有可展示的结构/);
+  assert.match(renderDetailRail([], '', 'm', 'cause'), /detail-cause-empty/);
+  assert.match(renderDetailRail([], '', 'm', 'cause'), /原因分析/);
 }
+assert.match(text(components), /const causeRail = renderDetailRail\(/);
+assert.match(text(app), /rail\.outerHTML = renderDetailRail\(/);
+assert.match(text(meetingDetail), /detailRailView = 'map'/);
+assert.match(text(await readFile('meeting-evidence.js', 'utf8')), /button\[data-rail-view\]/);
+assert.match(
+  text(await readFile('desktop-workspace.css', 'utf8')),
+  /\.detail-rail-tab\[aria-pressed="true"\]/,
+);
 // 补充引用依据时必须同时更新展示中与暂存的建议，不能因队列重赋值中断事件。
 const evidenceHandlers = new Map();
 const evidenceContext = {

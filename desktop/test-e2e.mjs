@@ -2097,6 +2097,18 @@ try {
       if(Date.now()>mediaDeadline) throw Error('example WAV metadata did not load');
       await new Promise(r=>setTimeout(r,25));
     }
+    const rail = document.querySelector('.detail-rail');
+    if (rail?.dataset.railView !== 'map') throw Error('first-run meeting map is not the default rail view');
+    const mapClaims = [...rail.querySelectorAll('.meeting-map .evidence-claim')];
+    if (mapClaims.length !== 3 || !mapClaims[0].checkVisibility()) throw Error('first-run meeting map missing claims');
+    const mapChapters = [...rail.querySelectorAll('.meeting-map [data-summary-section-link]')];
+    if (mapChapters.length !== 2 || !mapChapters[0].textContent.includes('小范围发布前，需要准备什么？') || !mapChapters[0].textContent.includes('2 条')) throw Error('first-run meeting map chapters or counts wrong');
+    rail.querySelector('[data-summary-section-link="1"]').click();
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    if (document.activeElement?.dataset.summarySection !== '1') throw Error('first-run meeting map chapter does not link to summary');
+    rail.querySelector('[data-rail-view="cause"]').click();
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    if (document.querySelector('.detail-rail')?.dataset.railView !== 'cause') throw Error('cause rail switch failed');
     const branches = [...document.querySelectorAll('brevia-cause-tree .evidence-claim')];
     if (branches.length !== 2 || !branches[0].checkVisibility()) throw Error('first-run tree missing');
     branches[0].querySelector('summary').click();
@@ -2119,6 +2131,15 @@ try {
       for(let i=0;i<50 && document.querySelector('#toast.visible');i++) await new Promise(r=>setTimeout(r,100));
     })()`);
   await captureCorrection('first-run-example-tree');
+  await correctionEvaluate(`(async()=>{
+    const rail = document.querySelector('.detail-rail');
+    rail.querySelector('[data-rail-view="map"]').click();
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const next = document.querySelector('.detail-rail');
+    if (next?.dataset.railView !== 'map' || next.querySelectorAll('.meeting-map .evidence-claim').length !== 3) throw Error('meeting map did not restore from cause view');
+    document.querySelector('.detail-cause-scroll').scrollTop = 0;
+  })()`);
+  await captureCorrection('first-run-example-map');
   await correctionEvaluate(`(async()=>{
     closeModal();applyLanguage('zh');applyTheme('light');
     const initialized=await window.brevia.initialize();
@@ -2360,6 +2381,7 @@ try {
     uiData.detail.refinedMode='timestamps';renderMeetingDetail();
     await showView('detail');
     openReviewDocument('summary');
+    if (document.querySelector('.detail-rail')?.dataset.railView !== 'cause') document.querySelector('.detail-rail [data-rail-view="cause"]').click();
     const find = key => document.querySelector('[data-evidence-id="'+key+'"]');
     const quotes = find(claim.id).closest('.evidence-document');
     if (!quotes || quotes.open || !document.querySelector('.evidence-notebook > .summary-document .summary-reading-section')?.checkVisibility()) throw Error('summary text and citations are not independently readable');

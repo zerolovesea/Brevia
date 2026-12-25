@@ -2571,6 +2571,43 @@ html[data-theme="dark"] .speaker-avatar[data-speaker-color] {
   border-left: 1px solid var(--color-line);
   background: color-mix(in srgb, var(--color-navigation) 35%, var(--color-surface));
 }
+.detail-rail {
+  flex-direction: column;
+}
+.detail-rail-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 10px 16px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.detail-rail-tab {
+  appearance: none;
+  margin-bottom: -1px;
+  padding: 7px 9px 6px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.detail-rail-tab:hover {
+  color: var(--color-text);
+}
+.detail-rail-tab[aria-pressed="true"] {
+  border-bottom-color: var(--color-text);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.detail-rail-tab:focus-visible {
+  outline: 2px solid var(--color-text-muted);
+  outline-offset: -2px;
+}
 .detail-cause-scroll {
   flex: 1;
   min-width: 0;
@@ -2580,6 +2617,41 @@ html[data-theme="dark"] .speaker-avatar[data-speaker-color] {
 }
 .evidence-cause-tree {
   margin: 0;
+}
+.meeting-map {
+  margin: 0;
+}
+#detail-view .meeting-map-tree h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.meeting-map-stats {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.meeting-map-chapter {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.meeting-map-chapter small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.meeting-map .cause-tree-topic h4 button {
+  align-items: flex-start;
+}
+.meeting-map .cause-tree-topic h4 button svg {
+  margin-top: 2px;
 }
 /* 连线绘制在独立图层，结论、引文和键盘焦点始终留在原生 HTML 控件上。 */
 brevia-cause-tree {

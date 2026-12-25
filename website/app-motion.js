@@ -525,7 +525,7 @@ const editingMeetingIndex = null;
               claims: glossary ? [] : claims,
             }) +
             '</div>' +
-            (glossary ? '' : renderDetailCauseRail(claims, markdown, 'demo'));
+            (glossary ? '' : renderDetailRail(claims, markdown, 'demo', 'cause'));
           reveals = glossary
             ? []
             : [

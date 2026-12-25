@@ -101,6 +101,7 @@ function applyBackendDetail(meeting) {
     uiData.detail.transcriptErrors = {};
     uiData.detail.transcriptDraft = {};
     detailActiveTab = 'summary';
+    if (typeof detailRailView !== 'undefined') detailRailView = 'map';
     uiData.detail.transcriptVersion = 'refined';
     uiData.detail.transcriptSearch = '';
     uiData.detail.transcriptSpeaker = '';
