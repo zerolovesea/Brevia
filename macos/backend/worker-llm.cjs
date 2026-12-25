@@ -187,21 +187,21 @@ function createLLMHandlers(worker) {
   worker.translateText = async (text, targetLanguage, signal, { complete = false } = {}) => {
     const prompt = `Translate the following text into ${languages[targetLanguage] || targetLanguage}. Output only the translation, with no explanations.\n\n${text}`;
     const request = worker.prompts?.apply('translation', prompt) ?? prompt;
-    return (
-      await generate(
-        {
-          provider: 'built-in',
-          model: 'hy-mt2-1.8b-q4km',
-          max_tokens: complete ? 2048 : 512,
-          require_complete: complete,
-          context_size: request === prompt ? 4096 : 16384,
-          temperature: 0.3,
-          stop_tokens: ['<|im_end|>', '<|endoftext|>'],
-        },
-        request,
-        { signal: signal, channel: 'translation', chat: true },
-      )
-    ).trim();
+    const translation = await generate(
+      {
+        provider: 'built-in',
+        model: 'hy-mt2-1.8b-q4km',
+        max_tokens: complete ? 2048 : 512,
+        require_complete: complete,
+        context_size: request === prompt ? 4096 : 16384,
+        temperature: 0.3,
+        stop_tokens: ['<|im_end|>', '<|endoftext|>'],
+      },
+      request,
+      { signal: signal, channel: 'translation', chat: true },
+    );
+    if (!translation) throw failure('translation_empty', 'Translation model returned no text');
+    return translation;
   };
 
   async function response(payload, prompt, signal) {
@@ -839,6 +839,8 @@ function createLLMHandlers(worker) {
             payload.meeting_id,
             payload.segment_id,
           );
+          if (worker.active === meeting.id && meeting.target_language !== payload.target_language)
+            return { cancelled: true };
           if (!segment && payload.segment) {
             worker.store.saveSegment({
               ...payload.segment,
@@ -859,6 +861,7 @@ function createLLMHandlers(worker) {
             !worker.store.saveTranslation(meeting.id, segment.id, translation, {
               expected_text: segment.text,
               expected_version: [segment.version, segment.revision],
+              expected_target: meeting.target_language,
               target_language: payload.target_language,
             })
           )

@@ -600,7 +600,7 @@ test('complete file translation reserves output and reports token exhaustion ins
         if (type === 'llama.load') return {};
         if (!p.require_complete) {
           assert.equal(p.max_tokens, 512);
-          return { text: 'UI translation' };
+          return { text: p.prompt.endsWith('空') ? '<think>...</think>' : 'UI translation' };
         }
         assert.equal(p.max_tokens, 2048);
         throw new Error('Translation exceeded output token limit; no complete result was produced');
@@ -609,6 +609,7 @@ test('complete file translation reserves output and reports token exhaustion ins
   };
   createLLMHandlers(worker);
   assert.equal(await worker.translateText('你好', 'en'), 'UI translation');
+  await assert.rejects(worker.translateText('空', 'en'), { code: 'translation_empty' });
   await assert.rejects(worker.translateText('你好', 'en', undefined, { complete: true }), {
     code: 'translation_truncated',
   });

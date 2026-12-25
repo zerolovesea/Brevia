@@ -1733,3 +1733,52 @@ test('清空导出与会议仅处理已登记或清单匹配的会议目录', (t
   assert.ok(fs.existsSync(path.join(root, 'personal/exports')));
   assert.equal(store.query('SELECT id FROM meetings').length, 0);
 });
+
+test('翻译期间切换或关闭目标不恢复旧语言，不清除旧译文，会后同批请求仍能并发', async (t) => {
+  const { store } = setup(t);
+  const mid = store.createMeeting({
+    title: 'Translation',
+    language: 'zh',
+    target_language: 'en',
+    refined_model_id: 'test',
+  }).id;
+  const payload = { meeting_id: mid, segment_id: 'one', target_language: 'en', consent: true };
+  store.saveSegment({
+    ...payload,
+    text: '原文',
+    start_ms: 0,
+    end_ms: 1000,
+    speaker: 's',
+    track: 'mix',
+    translation: 'saved',
+  });
+  const events = [];
+  const worker = {
+    active: mid,
+    store,
+    tasks: new TaskRegistry(),
+    emit: (type) => events.push(type),
+  };
+  const run = require('./worker-llm.cjs').createLLMHandlers(worker)['translation.generate'];
+  for (const target of ['fr', null]) {
+    store.updateMeeting(mid, { target_language: 'en' });
+    worker.translateText = async () => {
+      store.updateMeeting(mid, { target_language: target });
+      return 'late';
+    };
+    assert.deepEqual(await run(payload), { cancelled: true });
+    assert.deepEqual(await run(payload), { cancelled: true });
+    const [meeting, segment] = store.translationContext(mid, 'one');
+    assert.equal(meeting.target_language, target);
+    assert.equal(segment.translation, 'saved');
+  }
+  assert.ok(!events.includes('translation.ready'));
+  worker.active = null;
+  store.setStatus(mid, 'ready');
+  worker.translateText = async () => 'translated';
+  for (const result of await Promise.all([run(payload), run(payload)]))
+    assert.equal(result.translation, 'translated');
+  worker.handlers = { 'translation.generate': async () => ({ cancelled: true }) };
+  const mobile = require('./worker-mobile.cjs').createMobileHandlers(worker);
+  assert.deepEqual(await mobile['mobile.translate'](payload), { cancelled: true });
+});

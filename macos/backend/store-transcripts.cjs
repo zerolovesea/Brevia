@@ -209,9 +209,22 @@ module.exports = {
     mid,
     id,
     translation,
-    { expected_text = null, expected_version = null, target_language = null } = {},
+    { expected_text = null, expected_version = null, expected_target, target_language = null } = {},
   ) {
     return this.transaction(() => {
+      // 同批翻译可以并发写入同一目标，但不能恢复推理期间已切换或关闭的语言。
+      if (expected_target !== undefined) {
+        const meeting = this.one(
+          'SELECT target_language FROM meetings WHERE id=? AND deleted_at IS NULL',
+          mid,
+        );
+        if (
+          !meeting ||
+          (meeting.target_language !== expected_target &&
+            meeting.target_language !== target_language)
+        )
+          return false;
+      }
       const base = this.currentSegments(mid, id)[0];
       if (
         !base ||

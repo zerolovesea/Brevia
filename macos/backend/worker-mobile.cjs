@@ -98,8 +98,13 @@ function createMobileHandlers(worker) {
       const meeting = store.getMeeting(p.meeting_id, true);
       if (meeting.status === 'recording') throw new Error('请先结束会议');
       if (!meeting.segments?.length) throw new Error('会议暂无可翻译的字幕');
-      for (const segment of meeting.segments)
-        await worker.handlers['translation.generate']({ ...p, segment_id: segment.id });
+      for (const segment of meeting.segments) {
+        const result = await worker.handlers['translation.generate']({
+          ...p,
+          segment_id: segment.id,
+        });
+        if (result.cancelled) return result;
+      }
       return { translated: true };
     },
     'mobile.prepare': (p) => {
