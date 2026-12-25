@@ -20,6 +20,7 @@ const { execFile, spawn } = require('node:child_process');
 const {
   appendFile,
   copyFile,
+  lstat,
   mkdir,
   open,
   readFile,
@@ -1931,10 +1932,15 @@ function registerIpc() {
   const templatePath = () => path.join(dataDir(), 'prompt-templates.json');
   handleIpc('prompts.templates', async () => {
     try {
-      return templates.parse(JSON.parse(await readFile(templatePath(), 'utf8')));
+      const file = templatePath();
+      const info = await lstat(file);
+      // 100 份模板即使按每个 UTF-16 单元 6 字节的 JSON 转义也小于 3 MiB。
+      if (!info.isFile() || info.size > 3 * 1024 * 1024) throw new Error('Invalid template file');
+      return templates.parse(JSON.parse(await readFile(file, 'utf8')));
     } catch (error) {
       if (error.code === 'ENOENT') return [];
-      throw error;
+      // JSON 解析异常可能带有用户原文，不能写入日志或返回界面。
+      throw new Error('error.prompt_templates');
     }
   });
   handleIpc('prompts.save-templates', async (_, payload) => {

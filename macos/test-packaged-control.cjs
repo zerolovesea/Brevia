@@ -121,6 +121,14 @@ done\n`,
     await assert.rejects(call('prompts.save-templates', [{ ...template, text: 'x'.repeat(4001) }]));
     await assert.rejects(call('prompts.templates', {}, 'floating-caption'));
     assert.deepEqual(await call('prompts.templates'), [template]);
+    const templateFile = path.join(scratch, 'prompt-templates.json');
+    for (const content of ['private instruction', ' '.repeat(3 * 1024 * 1024) + '[]']) {
+      await fs.writeFile(templateFile, content);
+      await assert.rejects(call('prompts.templates'), { message: 'error.prompt_templates' });
+      assert.equal(await fs.readFile(templateFile, 'utf8'), content);
+      assert.deepEqual(await call('prompts.get'), preferences);
+    }
+    await call('prompts.save-templates', [template]);
     const request = {
       kind: 'summary',
       text: preferences.summary,

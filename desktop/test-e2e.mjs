@@ -4295,7 +4295,7 @@ try {
           const field=find(selector);field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));
         };
         const ready=()=>wait(()=>!settingsModal.querySelector('.prompt-settings').disabled);
-        const draft='Focus on risks </textarea><img src=x> & deadlines';
+        const draft='\\nFocus on risks </textarea><img src=x> & deadlines';
         edit(draft);click('name');edit('Weekly <review>','input');click('add');await ready();
         if(find('img')||find('review')||find('[data-prompt-template]')?.textContent!=='Weekly <review>')errors.push('prompt template escaping or save');
         if(JSON.stringify(await window.brevia.prompts.get())!==JSON.stringify(originalPrompts))errors.push('template changed active prompts');
@@ -4322,6 +4322,22 @@ try {
         click('apply');
         if(find('textarea').value!=='Better instructions'||(await window.brevia.prompts.get()).summary!==draft)errors.push('AI result must remain a draft');
         click('reset');click('save');await ready();
+        const previousBridge=window.brevia, previousProfiles=speakerProfiles, previousSelection=expandedSpeakerProfileId;
+        try {
+          speakerProfiles=[{id:'one',name:'A',sample_count:0},{id:'two',name:'B',sample_count:1}];
+          expandedSpeakerProfileId='one';
+          let releaseSamples;
+          window.brevia={...previousBridge,speakerProfile:{...previousBridge.speakerProfile,samples:({profile_id})=>profile_id==='one'?Promise.resolve([]):new Promise(resolve=>releaseSamples=resolve)}};
+          await openModal('speaker-profiles');
+          settingsModal.querySelector('[data-toggle-speaker-samples=two]').click();
+          await openModal('prompts');
+          edit('Keep editing');const field=find('textarea');field.focus();
+          releaseSamples([]);await pause();
+          if(find('textarea')!==field||document.activeElement!==field||field.value!=='Keep editing')errors.push('late voice samples replaced the active editor');
+        } finally {
+          window.brevia=previousBridge;speakerProfiles=previousProfiles;expandedSpeakerProfileId=previousSelection;
+          speakerSamples.delete('one');speakerSamples.delete('two');
+        }
         if((await window.brevia.prompts.get()).summary)errors.push('default prompt not restored');
         return errors;
       } finally {
@@ -4502,8 +4518,14 @@ try {
         await new Promise(resolve=>setTimeout(resolve,30));
         form.requestSubmit();
         if(saves!==1 || !form.querySelector('[data-save-state="saving"]') || !form.querySelector('[type="submit"]').disabled) errors.push('config pending state');
+        const originalAssist=aiAssistConfig;
+        aiAssistConfig={...originalAssist,proactivity:'quiet'};
+        const updatedAssist=aiAssistConfig;
+        aiAssistConfigRevision++;
         rejectConfig(new Error('fixture: config failed'));
         await new Promise(resolve=>setTimeout(resolve,30));
+        if(aiAssistConfig!==updatedAssist)errors.push('failed minutes save reverted independent AI notes');
+        aiAssistConfig=originalAssist;
         if(!form.querySelector('[data-save-state="failed"]') || form.querySelector('[type="submit"]').disabled!==originalDisabled || JSON.stringify(summaryConfig)!==originalConfig) errors.push('config failure state');
       } finally {persistSummaryConfig=originalPersist;closeModal();}
       toast.classList.remove('visible');

@@ -34,7 +34,10 @@ test('prompt preferences persist atomically, reset to defaults and reject corrup
     'Translate into English',
   );
   fs.writeFileSync(path.join(root, 'prompts.json'), '{bad');
-  assert.throws(() => preferences.get(), { code: 'invalid_prompts' });
+  assert.throws(() => preferences.get(), {
+    code: 'invalid_prompts',
+    message: 'error.prompt_preferences',
+  });
   assert.equal(fs.readFileSync(path.join(root, 'prompts.json'), 'utf8'), '{bad');
   assert.ok(fs.readdirSync(root).every((name) => !name.endsWith('.tmp')));
 });

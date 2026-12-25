@@ -8260,6 +8260,11 @@ assert.equal(
 );
 assert.equal([...batchContext.selectedMeetingKeys].join(','), 'failed');
 assert.ok(batchContext.meetingSelectionMode);
+const captureMessages = [
+  ...(await readFile('../macos/audio/BreviaAudio.swift', 'utf8')).matchAll(
+    /CaptureError\((.+?)\)/g,
+  ),
+].flatMap(([, args]) => [...args.matchAll(/"([^"]+)"/g)].map(([, text]) => text));
 for (const [code, data] of Object.entries(localeContext.window.BreviaLocaleData.catalog)) {
   for (const key of [
     '该设备仍有未完成的录音，请先结束并补传',
@@ -8272,6 +8277,12 @@ for (const [code, data] of Object.entries(localeContext.window.BreviaLocaleData.
   }
   const errors = { t: (key) => data.labels[key] || key, MODEL_DOWNLOAD_FAILURES: [] };
   runInNewContext(summaryFn('userFacingError'), errors);
+  if (code !== 'zh') {
+    for (const key of new Set(captureMessages)) {
+      assert.ok(data.labels[key], code + ': ' + key);
+      assert.equal(errors.userFacingError(key), data.labels[key]);
+    }
+  }
   for (const key of [
     'error.tasks.running',
     'error.voice_sample_owned',
@@ -10140,19 +10151,42 @@ for (const failure of ['notes', 'request', null]) {
         liveText = text;
       },
     },
-    persistNotes: async (id, text) => writes.push([id, text]),
+    liveNotesBase: 'saved before local edit',
+    liveNotesBaseline: 'saved before local edit',
+    notesSavePending: Promise.resolve(),
+    pendingNoteSources: new Map(),
+    MAX_NOTES_CHARS: 10000,
+    window: {
+      brevia: {
+        meeting: {
+          update: async ({ meeting_id, expected_notes, updates }) => {
+            writes.push([meeting_id, expected_notes, updates.notes]);
+            return updates;
+          },
+        },
+      },
+    },
     clearTimeout() {},
     t: (key) => key,
     currentMeetingDetail: { id: 'play' },
     uiData: { detail: { notes: 'replay' } },
     activeView: 'live',
   };
-  runInNewContext('async ' + summaryFn('capsuleNotes'), ctx);
+  runInNewContext(
+    summaryFn('replaceLiveNotes') +
+      '\n' +
+      summaryFn('persistNotes') +
+      '\nasync ' +
+      summaryFn('capsuleNotes'),
+    ctx,
+  );
   assert.equal(await ctx.capsuleNotes('read-notes', 'live'), 'original');
   await assert.rejects(ctx.capsuleNotes('save-notes', 'wrong', { base: 'original', text: 'new' }));
   liveText = 'AI update';
   await assert.rejects(ctx.capsuleNotes('save-notes', 'live', { base: 'original', text: 'new' }));
   await ctx.capsuleNotes('save-notes', 'live', { base: 'AI update', text: 'new' });
+  ctx.replaceLiveNotes('saved on phone', true);
+  await ctx.capsuleNotes('save-notes', 'live', { base: 'saved on phone', text: 'next edit' });
   ctx.playbackStarted = true;
   ctx.meetingActive = false;
   ctx.uiData.detail.notesEditing = true;
@@ -10161,8 +10195,9 @@ for (const failure of ['notes', 'request', null]) {
   await ctx.capsuleNotes('save-notes', 'play', { base: 'replay', text: 'changed' });
   assert.equal(ctx.currentMeetingDetail.notes, 'changed');
   assert.deepEqual(writes, [
-    ['live', 'new'],
-    ['play', 'changed'],
+    ['live', 'saved before local edit', 'new'],
+    ['live', 'saved on phone', 'next edit'],
+    ['play', 'replay', 'changed'],
   ]);
 }
 

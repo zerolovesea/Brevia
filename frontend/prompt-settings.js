@@ -14,15 +14,16 @@ const promptSettings = (() => {
   let error = '';
 
   async function load() {
-    if (saved) return;
+    if (saved && templates) return;
     const [values, rows] = await Promise.all([
-      window.brevia.prompts.get(),
-      window.brevia.prompts.templates(),
+      saved || window.brevia.prompts.get(),
+      window.brevia.prompts.templates().catch(() => null),
     ]);
-    if (saved) return;
-    saved = values;
-    drafts = { ...values };
-    templates = rows;
+    if (!saved) {
+      saved = values;
+      drafts = { ...values };
+    }
+    templates ??= rows;
   }
 
   function resetActions() {
@@ -42,7 +43,8 @@ const promptSettings = (() => {
     root.querySelector('[data-prompt-action="save"]').disabled = saving || !dirty;
     root.querySelector('[data-prompt-action="optimize"]').disabled =
       saving || !!optimizing || !text.trim();
-    root.querySelector('[data-prompt-action="name"]').disabled = saving || !text.trim();
+    root.querySelector('[data-prompt-action="name"]').disabled =
+      saving || !templates || !text.trim();
     const add = root.querySelector('[data-prompt-action="add"]');
     if (add) add.disabled = saving || !name.trim() || !text.trim();
     root.querySelector('[data-prompt-kind="' + kind + '"]').textContent =
@@ -57,7 +59,7 @@ const promptSettings = (() => {
     const tLabel = (key) => escapeHtml(t(key));
     const action = (id, label, style = 'secondary') =>
       `<button type="button" class="${style}" data-prompt-action="${id}">${tLabel(label)}</button>`;
-    const rows = templates
+    const rows = (templates || [])
       .map((item, i) => {
         if (item.kind !== kind) return '';
         const title = escapeHtml(item.name);
@@ -92,13 +94,14 @@ const promptSettings = (() => {
       'prompts',
       `<fieldset class="prompt-settings" ${saving ? 'disabled' : ''}>
       <nav class="preferences-tabs settings-tabs" aria-label="${tLabel('提示词')}">${tabs}</nav>
-      <textarea name="prompt-draft" maxlength="4000" aria-label="${tLabel(labels[kind])}" title="${hint}" placeholder="${tLabel('补充语气、结构或术语要求；留空使用默认规则。')}">${escapeHtml(drafts[kind])}</textarea>
+      <textarea name="prompt-draft" maxlength="4000" aria-label="${tLabel(labels[kind])}" title="${hint}" placeholder="${tLabel('补充语气、结构或术语要求；留空使用默认规则。')}"></textarea>
       <div class="prompt-actions"><output title="${hint}"></output>
         ${action('optimize', optimizing ? '正在优化…' : 'AI 优化')}
         ${action('name', '另存为模板')}
       </div>
       ${naming ? `<div class="prompt-actions"><input name="template-name" aria-label="${tLabel('模板名称')}" placeholder="${tLabel('模板名称')}" maxlength="64" value="${escapeHtml(name)}" />${action('cancel', '取消')}${action('add', '保存模板')}</div>` : ''}
       ${suggestion}
+      ${templates ? '' : `<p class="settings-inline-error">${tLabel('error.prompt_templates')}</p>`}
       <p role="alert" class="settings-inline-error" ${error ? '' : 'hidden'}>${escapeHtml(error)}</p>
       <div class="preferences-form-footer modal-form-actions">
         ${renderSaveState()}${action('reset', '恢复默认')}${action('save', '保存', 'modal-action')}
@@ -106,6 +109,7 @@ const promptSettings = (() => {
       ${rows ? `<section class="prompt-templates"><h3>${tLabel('自定义模板')}</h3>${rows}</section>` : ''}
     </fieldset>`,
     );
+    settingsModal.querySelector('[name=prompt-draft]').value = drafts[kind];
     updateControls();
   }
 

@@ -26,12 +26,13 @@ class PromptPreferences {
   }
   get() {
     try {
-      if (fs.statSync(this.file).size > 256 * 1024)
+      const info = fs.lstatSync(this.file);
+      if (!info.isFile() || info.size > 256 * 1024)
         throw new Error('Prompt preferences file is too large');
       return validate(JSON.parse(fs.readFileSync(this.file, 'utf8')));
     } catch (error) {
       if (error.code === 'ENOENT') return { ...defaults };
-      throw Object.assign(new Error('Cannot read prompt preferences: ' + error.message), {
+      throw Object.assign(new Error('error.prompt_preferences'), {
         code: 'invalid_prompts',
       });
     }

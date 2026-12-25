@@ -669,19 +669,19 @@ function speakerProfileName(profile) {
   return profile.name;
 }
 /** 返回保存在应用数据目录中的非机密纪要配置。*/
-function currentSummaryConfig() {
+function currentSummaryConfig(config = summaryConfig) {
   return {
     version: 2,
-    enabled: summaryConfig.enabled,
-    language: summaryConfig.language,
-    provider: summaryConfig.provider,
-    providers: summaryConfig.providers,
+    enabled: config.enabled,
+    language: config.language,
+    provider: config.provider,
+    providers: config.providers,
   };
 }
 /** 在浏览器存储之外保存纪要模型设置；密钥由本地业务端管理。*/
-async function persistSummaryConfig(apiKey) {
+async function persistSummaryConfig(apiKey, config) {
   await window.brevia?.summary.config.save({
-    ...currentSummaryConfig(),
+    ...currentSummaryConfig(config),
     ...(apiKey ? { apiKey } : {}),
   });
 }
@@ -717,20 +717,21 @@ let aiAssistConfig = {
 let aiAssistConfigRevision = 0;
 let aiAssistConfigDraft = null;
 const modelConfigSecrets = new WeakMap();
+const pendingModelSaves = new Set();
 let aiAssistTemporarilyDisabled = false;
 /** 返回当前 AI 辅助配置的可持久化形态。@returns {object} */
-function currentAiAssistConfig() {
+function currentAiAssistConfig(config = aiAssistConfig) {
   return {
     version: 2,
-    enabled: aiAssistConfig.enabled,
-    proactivity: aiAssistConfig.proactivity,
-    provider: aiAssistConfig.provider,
-    providers: aiAssistConfig.providers,
+    enabled: config.enabled,
+    proactivity: config.proactivity,
+    provider: config.provider,
+    providers: config.providers,
   };
 }
-async function persistAiAssistConfig(apiKey) {
+async function persistAiAssistConfig(apiKey, config) {
   await window.brevia?.aiAssist.config.save({
-    ...currentAiAssistConfig(),
+    ...currentAiAssistConfig(config),
     ...(apiKey ? { apiKey } : {}),
   });
 }
@@ -4129,8 +4130,10 @@ async function openModal(kind) {
   }
   if (kind === 'agent-settings' || kind === 'prompts') {
     try {
-      if (kind === 'prompts') await promptSettings.load();
-      else {
+      if (kind === 'prompts') {
+        await promptSettings.load();
+        if (revision !== modalRequestRevision) return;
+      } else {
         const value = await window.brevia.agent.settings.get();
         if (revision !== modalRequestRevision) return;
         agentSettings = value;
@@ -6036,18 +6039,23 @@ settingsModal.addEventListener('click', async (event) => {
   const toggleSpeakerSamples = event.target.closest('[data-toggle-speaker-samples]');
   if (toggleSpeakerSamples) {
     const profileId = toggleSpeakerSamples.dataset.toggleSpeakerSamples;
-    expandedSpeakerProfileId = expandedSpeakerProfileId === profileId ? null : profileId;
-    if (expandedSpeakerProfileId && window.brevia) {
-      try {
-        speakerSamples.set(
-          profileId,
-          await window.brevia.speakerProfile.samples({ profile_id: profileId }),
-        );
-      } catch (error) {
-        showToast(error.message, undefined, 'error');
-      }
-    }
+    if (expandedSpeakerProfileId === profileId) return;
+    expandedSpeakerProfileId = profileId;
+    const revision = ++modalRequestRevision;
     renderModal('speaker-profiles');
+    try {
+      const samples = await window.brevia.speakerProfile.samples({ profile_id: profileId });
+      if (
+        revision !== modalRequestRevision ||
+        activeModal !== 'speaker-profiles' ||
+        expandedSpeakerProfileId !== profileId
+      )
+        return;
+      speakerSamples.set(profileId, samples);
+      if (!editingSpeakerProfileId && !speakerSamplePlayback) renderModal('speaker-profiles');
+    } catch (error) {
+      if (revision === modalRequestRevision) showToast(error.message, undefined, 'error');
+    }
     return;
   }
   const playSpeakerSample = event.target.closest('[data-play-speaker-sample]');
@@ -6106,7 +6114,8 @@ settingsModal.addEventListener('click', async (event) => {
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
-    renderModal('speaker-profiles');
+    if (activeModal === 'speaker-profiles' && deleteSpeakerSample.isConnected)
+      renderModal('speaker-profiles');
     return;
   }
   const deleteSpeakerProfile = event.target.closest('[data-delete-speaker-profile]');
@@ -6119,7 +6128,8 @@ settingsModal.addEventListener('click', async (event) => {
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
-    renderModal('speaker-profiles');
+    if (activeModal === 'speaker-profiles' && deleteSpeakerProfile.isConnected)
+      renderModal('speaker-profiles');
     return;
   }
   const verifySpeakerProfile = event.target.closest('[data-verify-speaker-profile]');
@@ -6424,16 +6434,17 @@ settingsModal.addEventListener('submit', async (event) => {
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
-    editingSpeakerProfileId = null;
-    renderModal('speaker-profiles');
+    if (editingSpeakerProfileId === profileId) editingSpeakerProfileId = null;
+    if (activeModal === 'speaker-profiles' && event.target.isConnected)
+      renderModal('speaker-profiles');
     return;
   }
   if (event.target.matches('.ai-assist-config-form, .summary-model-form')) {
     event.preventDefault();
     const form = event.target;
-    let previousSummary = structuredClone(summaryConfig);
-    const previousAiAssist = structuredClone(aiAssistConfig);
-    if (form.dataset.savePending === 'true') return;
+    const section = form.matches('.ai-assist-config-form') ? 'ai-assist' : 'summary-model';
+    if (pendingModelSaves.has(section)) return;
+    pendingModelSaves.add(section);
     form.dataset.savePending = 'true';
     const formValues = Object.fromEntries(new FormData(form));
     const controls = [...form.elements].filter((control) =>
@@ -6461,20 +6472,25 @@ settingsModal.addEventListener('submit', async (event) => {
           !saveModelConfig(event.target, aiAssistConfigDraft, 'ai-assist', formValues)
         )
           return;
+        const next = { ...aiAssistConfig, enabled };
         if (configured) {
-          aiAssistConfig.provider = aiAssistConfigDraft.provider;
-          aiAssistConfig.providers = aiAssistConfigDraft.providers;
+          next.provider = aiAssistConfigDraft.provider;
+          next.providers = aiAssistConfigDraft.providers;
         }
-        aiAssistConfig.enabled = enabled;
-        aiAssistTemporarilyDisabled = false;
         if (['quiet', 'assist', 'auto'].includes(values.proactivity))
-          aiAssistConfig.proactivity = values.proactivity;
-        aiAssistConfigRevision += 1;
-        selectedAiAssistBuiltinModel = '';
-        aiAssistConfigDraft = structuredClone(aiAssistConfig);
+          next.proactivity = values.proactivity;
+        const revision = ++aiAssistConfigRevision;
         await persistAiAssistConfig(
-          configured && aiAssistConfig.provider !== 'built-in' ? values.apiKey : undefined,
+          configured && next.provider !== 'built-in' ? values.apiKey : undefined,
+          next,
         );
+        if (revision !== aiAssistConfigRevision) return;
+        aiAssistConfig = next;
+        aiAssistTemporarilyDisabled = false;
+        if (form.isConnected) {
+          selectedAiAssistBuiltinModel = '';
+          aiAssistConfigDraft = structuredClone(next);
+        }
         completeSettingsSave(form);
         if (onboardingPage?.querySelector('[name="onboarding-ai-enabled"]')) {
           onboardingPage.querySelector('[name="onboarding-ai-enabled"]').checked =
@@ -6502,22 +6518,41 @@ settingsModal.addEventListener('submit', async (event) => {
       if (event.target.matches('.summary-model-form')) {
         event.preventDefault();
         if (!saveModelConfig(event.target, summaryConfigDraft, 'summary', formValues)) return;
-        summaryConfig.provider = summaryConfigDraft.provider;
-        summaryConfig.language = summaryConfigDraft.language;
-        summaryConfig.providers = summaryConfigDraft.providers;
-        summaryConfigRevision += 1;
-        selectedBuiltinModel = '';
-        summaryConfigDraft = structuredClone(summaryConfig);
+        const next = {
+          ...summaryConfig,
+          provider: summaryConfigDraft.provider,
+          language: summaryConfigDraft.language,
+          providers: summaryConfigDraft.providers,
+        };
+        const revision = ++summaryConfigRevision;
+        const assistRevision = aiAssistConfigRevision;
+        const shareOnboarding = onboardingPage?.dataset.aiSettings === 'false';
         await persistSummaryConfig(
-          summaryConfig.provider !== 'built-in' ? formValues.apiKey : undefined,
+          next.provider !== 'built-in' ? formValues.apiKey : undefined,
+          next,
         );
-        previousSummary = structuredClone(summaryConfig);
-        if (onboardingPage?.dataset.aiSettings === 'false') {
-          aiAssistConfig.provider = summaryConfig.provider;
-          aiAssistConfig.providers = structuredClone(summaryConfig.providers);
-          aiAssistConfigRevision += 1;
-          selectedAiAssistBuiltinModel = '';
-          await persistAiAssistConfig();
+        if (revision !== summaryConfigRevision) return;
+        summaryConfig = next;
+        if (form.isConnected) {
+          selectedBuiltinModel = '';
+          summaryConfigDraft = structuredClone(next);
+        }
+        if (
+          shareOnboarding &&
+          assistRevision === aiAssistConfigRevision &&
+          !pendingModelSaves.has('ai-assist')
+        ) {
+          const assist = {
+            ...aiAssistConfig,
+            provider: next.provider,
+            providers: structuredClone(next.providers),
+          };
+          const update = ++aiAssistConfigRevision;
+          await persistAiAssistConfig(undefined, assist);
+          if (update === aiAssistConfigRevision) {
+            aiAssistConfig = assist;
+            selectedAiAssistBuiltinModel = '';
+          }
         }
         dismissTaskCard(document.querySelector('#summary-config-required'));
         const ready = requestConfig(summaryConfig);
@@ -6530,12 +6565,11 @@ settingsModal.addEventListener('submit', async (event) => {
         return;
       }
     } catch (error) {
-      summaryConfig = previousSummary;
-      aiAssistConfig = previousAiAssist;
       const status = form.querySelector('.save-state');
       if (status) status.outerHTML = renderSaveState('failed');
       showToast(error.message, undefined, 'error');
     } finally {
+      pendingModelSaves.delete(section);
       form.dataset.savePending = 'false';
       controls.forEach((button, index) => {
         button.disabled = previousDisabled[index];
@@ -6562,12 +6596,12 @@ settingsModal.addEventListener('submit', async (event) => {
           profileId,
           await window.brevia.speakerProfile.samples({ profile_id: profileId }),
         );
-        expandedSpeakerProfileId = profileId;
       }
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
-    renderModal('speaker-profiles');
+    if (activeModal === 'speaker-profiles' && event.target.isConnected)
+      renderModal('speaker-profiles');
     return;
   }
   if (event.target.matches('.speaker-profile-form')) {
@@ -6581,7 +6615,8 @@ settingsModal.addEventListener('submit', async (event) => {
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
-    renderModal('speaker-profiles');
+    if (activeModal === 'speaker-profiles' && event.target.isConnected)
+      renderModal('speaker-profiles');
     return;
   }
 });
@@ -6941,7 +6976,7 @@ function userFacingError(content) {
   for (const { pattern, key } of MODEL_DOWNLOAD_FAILURES) {
     if (pattern.test(text)) return t(key);
   }
-  return content;
+  return t(text);
 }
 /** 显示临时消息，并在提供时显示一个显式的安全下一步操作。*/
 const showToast = (content, action, tone = 'info') => {
@@ -8360,6 +8395,16 @@ let notesLimitNotified = false;
 let notesSavePending = Promise.resolve();
 let liveNotesBase = '';
 let liveNotesBaseline = '';
+/** 保留不能由富文本编辑器无损往返的 Markdown。仅已落盘的版本可以更新并发校验基线。 */
+function replaceLiveNotes(text, saved = false) {
+  clearTimeout(liveNotesSaveTimer.current);
+  liveNotesEditor.setMarkdown(text);
+  if (currentNotesMarkdown() !== text) {
+    liveNotesEditor.setMode('markdown');
+    liveNotesEditor.setMarkdown(text);
+  }
+  if (saved) liveNotesBase = liveNotesBaseline = text;
+}
 /** 立即把笔记写入后端；超出上限时截断到存储上限并提示一次。@param {string|undefined} meetingId 会议 id。@param {string} notes Markdown 文本。@returns {Promise<void>} */
 function persistNotes(meetingId, notes, expectedNotes) {
   if (!meetingId || !window.brevia?.meeting?.update) return Promise.resolve();
@@ -12123,14 +12168,7 @@ if (window.brevia) {
     if (meetingActive && breviaClient?.state.meeting?.id === meeting_id) {
       // 正在输入的本地草稿保持原样，保存时由版本校验阻止覆盖。
       if (currentNotesMarkdown() !== liveNotesBaseline || liveNotesBase === notes) return;
-      clearTimeout(liveNotesSaveTimer.current);
-      liveNotesEditor.setMarkdown(notes);
-      if (currentNotesMarkdown() !== notes) {
-        liveNotesEditor.setMode('markdown');
-        liveNotesEditor.setMarkdown(notes);
-      }
-      liveNotesBase = notes;
-      liveNotesBaseline = currentNotesMarkdown();
+      replaceLiveNotes(notes, true);
       return;
     }
     if (currentMeetingDetail?.id !== meeting_id || uiData.detail.notesEditing) return;
@@ -13014,14 +13052,9 @@ async function capsuleNotes(action, meetingId, note) {
   if (!note || (current !== note.base && current !== note.text))
     throw new Error(t('电脑笔记已更新，请重新核对。'));
   if (live) {
-    clearTimeout(liveNotesSaveTimer.current);
-    liveNotesEditor.setMarkdown(note.text);
-    // 富文本无法往返的 Markdown 保留源码，避免停止录音时用转换后的正文覆盖它。
-    if (currentNotesMarkdown() !== note.text) {
-      liveNotesEditor.setMode('markdown');
-      liveNotesEditor.setMarkdown(note.text);
-    }
-    await persistNotes(meetingId, note.text, note.base);
+    replaceLiveNotes(note.text);
+    // 胶囊读取的是当前草稿，写盘时仍按主窗口串行队列的已保存版本校验。
+    await persistNotes(meetingId, note.text);
   } else {
     currentMeetingDetail.notes = uiData.detail.notes = note.text;
     try {

@@ -30,7 +30,7 @@
         continue;
       element.append(markdown.slice(offset, match.index));
       const img = document.createElement('img');
-      img.src = match[2];
+      img.src = sanitizeUrl(match[2]);
       img.alt = match[1];
       element.append(img);
       offset = match.index + match[0].length;
@@ -144,13 +144,13 @@
         if (live(id)) {
           const current = currentNotesMarkdown();
           if (current === liveText) {
-            liveNotesEditor.setMarkdown(result.notes);
+            replaceLiveNotes(result.notes, true);
           } else if (liveText !== null && current.startsWith(liveText)) {
             // IPC 返回前，AI 可能已将另一条被采纳的建议追加到实时笔记。
-            clearTimeout(liveNotesSaveTimer.current);
+            replaceLiveNotes(result.notes, true);
             const appended = current.slice(liveText.length);
             const separator = !liveText && result.notes && !appended.startsWith('\n') ? '\n\n' : '';
-            liveNotesEditor.setMarkdown(result.notes + separator + appended);
+            replaceLiveNotes(result.notes + separator + appended);
             await persistNotes(id, currentNotesMarkdown());
           } else {
             showToast(t('电脑笔记已更新，请重新核对。'));
