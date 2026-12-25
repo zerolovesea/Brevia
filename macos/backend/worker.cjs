@@ -248,6 +248,10 @@ class Worker {
           throw Object.assign(new Error('Wait for background tasks'), {
             code: 'error.tasks.running',
           });
+        if (p.partition === 'models') {
+          this.models.cleanup({ includeInstalled: true });
+          return store.usage();
+        }
         return store.clearStoragePartition(p.partition);
       },
       'storage.cleanup': () => {
@@ -255,7 +259,7 @@ class Worker {
           throw Object.assign(new Error('Wait for background tasks'), {
             code: 'error.tasks.running',
           });
-        const models = this.models.cleanupUnlisted(),
+        const models = this.models.cleanup(),
           meetings = store.cleanupOrphanMeetingDirs();
         return {
           items: models.removed.length + meetings.removed.length,

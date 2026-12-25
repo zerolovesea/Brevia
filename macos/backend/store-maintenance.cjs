@@ -33,6 +33,21 @@ function managedDirectories(root) {
     }
   });
 }
+// 用户可将会议放在已有目录里。未登记的子目录必须有对应的会议清单。
+function meetingDirectories(store) {
+  const ids = new Set(store.query('SELECT id FROM meetings').map((row) => row.id));
+  return managedDirectories(store.meetingsDir).filter((id) => {
+    if (ids.has(id)) return true;
+    try {
+      const file = path.join(store.meetingDir(id), 'manifest.json');
+      return (
+        fs.lstatSync(file).isFile() && JSON.parse(fs.readFileSync(file, 'utf8'))?.meeting_id === id
+      );
+    } catch {
+      return false;
+    }
+  });
+}
 module.exports = {
   purgeMobileRecording(mid) {
     const directory = safeChild(path.join(this.root, 'mobile'), mid, 'meeting id');
@@ -56,7 +71,7 @@ module.exports = {
     return {
       meetings: size(this.meetingsDir) + size(path.join(this.root, 'mobile')),
       models: size(this.modelsDir),
-      exports: children(this.meetingsDir).reduce(
+      exports: meetingDirectories(this).reduce(
         (n, name) => n + size(path.join(this.meetingsDir, name, 'exports')),
         0,
       ),
@@ -109,14 +124,11 @@ module.exports = {
       for (const id of managedDirectories(path.join(this.root, 'mobile')))
         if (fs.existsSync(path.join(this.root, 'mobile', id, 'session.json')))
           this.purgeMobileRecording(id);
-      fs.rmSync(this.meetingsDir, { recursive: true, force: true });
-      fs.mkdirSync(this.meetingsDir, { recursive: true });
+      for (const id of meetingDirectories(this))
+        fs.rmSync(this.meetingDir(id), { recursive: true, force: true });
       this.run('DELETE FROM meetings');
-    } else if (partition === 'models') {
-      fs.rmSync(this.modelsDir, { recursive: true, force: true });
-      fs.mkdirSync(this.modelsDir, { recursive: true });
     } else if (partition === 'exports') {
-      for (const id of managedDirectories(this.meetingsDir))
+      for (const id of meetingDirectories(this))
         fs.rmSync(path.join(this.meetingDir(id), 'exports'), { recursive: true, force: true });
     } else throw new Error('Unknown storage partition');
     return this.usage();
@@ -141,16 +153,9 @@ module.exports = {
         removed.push(id);
       }
     }
-    for (const id of managedDirectories(this.meetingsDir)) {
+    for (const id of meetingDirectories(this)) {
       if (ids.has(id)) continue;
       const folder = this.meetingDir(id);
-      let manifest;
-      try {
-        manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
-      } catch {
-        continue;
-      }
-      if (manifest.meeting_id !== id) continue;
       freed += size(folder);
       fs.rmSync(folder, { recursive: true, force: true });
       removed.push(id);

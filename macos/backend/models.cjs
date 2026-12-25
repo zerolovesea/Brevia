@@ -277,8 +277,9 @@ class ModelManager {
     });
     return { model_id: id, deleted: true };
   }
-  cleanupUnlisted() {
+  cleanup({ includeInstalled = false } = {}) {
     const known = new Set(this.all.map((model) => model.id));
+    const installed = new Map(this.all.map((model) => [modelDirectoryName(model), model]));
     const removed = [];
     let freed = 0;
     const size = (directory) =>
@@ -315,15 +316,31 @@ class ModelManager {
         removed.push(entry.name);
         continue;
       }
-      let marker;
-      try {
-        marker = JSON.parse(fs.readFileSync(path.join(directory, '.brevia.json'), 'utf8'));
-      } catch {
-        continue;
+      const model = installed.get(entry.name);
+      // 兼容没有下载标记的旧版安装，不能按目录前缀删除用户的其他文件。
+      if (
+        !includeInstalled ||
+        !model?.files.some((file) => fs.existsSync(safePath(directory, file)))
+      ) {
+        let marker;
+        try {
+          const file = path.join(directory, '.brevia.json');
+          if (!fs.lstatSync(file).isFile()) continue;
+          marker = JSON.parse(fs.readFileSync(file, 'utf8'));
+        } catch {
+          continue;
+        }
+        if (
+          typeof marker?.id !== 'string' ||
+          !marker.id ||
+          (!includeInstalled && known.has(marker.id))
+        )
+          continue;
       }
-      if (!marker.id || known.has(marker.id)) continue;
       freed += size(directory);
-      fs.rmSync(directory, { recursive: true });
+      if (model && this.isKnown(model.id) && this.localPath(model.id) === directory)
+        this.delete(model.id);
+      else fs.rmSync(directory, { recursive: true });
       removed.push(entry.name);
     }
     return { removed, freed_bytes: freed };

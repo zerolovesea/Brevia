@@ -1711,3 +1711,25 @@ test('术语扫描不把推理期间已编辑或删除的词条重新确认', as
     );
   }
 });
+
+test('清空导出与会议仅处理已登记或清单匹配的会议目录', (t) => {
+  const { store } = setup(t);
+  const meeting = store.createMeeting({
+    title: 'Keep other files',
+    language: 'en',
+    refined_model_id: 'test',
+  });
+  const root = store.meetingsDir;
+  fs.writeFileSync(path.join(root, 'notes.txt'), 'keep');
+  for (const id of ['personal', 'old']) {
+    fs.mkdirSync(path.join(root, id, 'exports'), { recursive: true });
+    fs.writeFileSync(path.join(root, id, 'manifest.json'), JSON.stringify({ meeting_id: 'old' }));
+  }
+  store.clearStoragePartition('exports');
+  assert.ok(fs.existsSync(path.join(root, 'personal/exports')));
+  assert.ok(!fs.existsSync(path.join(root, meeting.id, 'exports')));
+  store.clearStoragePartition('meetings');
+  assert.deepEqual(fs.readdirSync(root).sort(), ['notes.txt', 'personal']);
+  assert.ok(fs.existsSync(path.join(root, 'personal/exports')));
+  assert.equal(store.query('SELECT id FROM meetings').length, 0);
+});

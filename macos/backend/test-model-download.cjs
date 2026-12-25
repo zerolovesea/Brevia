@@ -161,7 +161,7 @@ test('清理只移除不在全平台目录中的 Brevia 托管权重', (t) => {
   fs.mkdirSync(external);
   fs.writeFileSync(path.join(external, '.brevia.json'), '{"id":"removed-model"}');
   fs.symlinkSync(external, path.join(manager.root, 'link'));
-  const result = manager.cleanupUnlisted();
+  const result = manager.cleanup();
   assert.deepEqual(result.removed, ['old']);
   assert.ok(result.freed_bytes > 7);
   for (const name of ['windows', 'personal', 'link'])
@@ -211,12 +211,31 @@ test('清理可回收崩溃下载缓存，但保留其他进程仍在写入的�
     );
   t.after(() => child.kill('SIGKILL'));
   assert.equal((await once(child, 'message'))[0], 'downloaded');
-  assert.deepEqual(manager.cleanupUnlisted().removed, []);
+  assert.deepEqual(manager.cleanup().removed, []);
   const exited = once(child, 'exit');
   child.kill('SIGKILL');
   await exited;
-  const result = manager.cleanupUnlisted();
+  const result = manager.cleanup();
   assert.equal(result.removed.length, 1);
   assert.ok(result.freed_bytes >= Buffer.byteLength('partial weights'));
   assert.equal(fs.existsSync(path.join(manager.root, result.removed[0])), false);
+});
+
+test('清空模型保留自选目录中的其他文件、空目录和外部链接，并同步安装状态', (t) => {
+  const { root, manager } = fixture(t);
+  const model = manager.all[0];
+  manager.catalog.set(model.id, model);
+  const events = [];
+  manager.event = (...args) => events.push(args);
+  const dir = manager.localPath(model.id);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'model'), 'installed');
+  fs.mkdirSync(path.join(manager.root, 'old'));
+  fs.writeFileSync(path.join(manager.root, 'old/.brevia.json'), JSON.stringify({ id: model.id }));
+  fs.mkdirSync(path.join(manager.root, 'personal'));
+  fs.writeFileSync(path.join(manager.root, 'notes.txt'), 'keep');
+  fs.symlinkSync(root, path.join(manager.root, 'link'), 'junction');
+  manager.cleanup({ includeInstalled: true });
+  assert.deepEqual(fs.readdirSync(manager.root).sort(), ['link', 'notes.txt', 'personal']);
+  assert.deepEqual(events, [['model.status', { model_id: model.id, status: 'not_installed' }]]);
 });
