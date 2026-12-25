@@ -760,6 +760,19 @@ class WorkerClient {
       throw Object.assign(new Error('Wait for data cleanup to finish'), {
         code: 'error.tasks.running',
       });
+    // 桌面只展示当前稿及原稿。直接调用后端的导出与学习任务仍可读取完整数据。
+    if (
+      [
+        'meeting.update',
+        'meeting.restore',
+        'meeting.list',
+        'meeting.search',
+        'speaker.rename',
+        'segment.speaker',
+        'segment.speaker-profile-sample',
+      ].includes(type)
+    )
+      value.payload.compact = true;
     const requestId = `cmd-${++this.sequence}`;
     return new Promise((resolve, reject) => {
       this.pending.set(requestId, { resolve, reject, type, meetingId: payload.meeting_id });

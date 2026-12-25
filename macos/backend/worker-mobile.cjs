@@ -199,7 +199,7 @@ function createMobileHandlers(worker) {
           worker.emit('meeting.imported', { meeting_id: id, meeting: result });
           return result;
         } catch (error) {
-          store.setStatus(id, 'ready');
+          store.writeStatus(id, 'ready');
           throw error;
         } finally {
           await output?.close();

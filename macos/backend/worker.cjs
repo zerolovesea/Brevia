@@ -193,16 +193,17 @@ class Worker {
         });
         return {};
       },
-      'meeting.list': (p) => store.listMeetings(p, true),
-      'meeting.search': (p) => store.searchMeetings(p.query || '', true),
+      'meeting.list': (p) => store.listMeetings(p, p.compact),
+      'meeting.search': (p) => store.searchMeetings(p.query || '', p.compact),
       'meeting.share-document': (p) => store.glossaryDocument(store.getMeeting(p.meeting_id, true)),
       'meeting.get': (p) => store.getMeeting(p.meeting_id, true),
-      'meeting.update': (p) => store.updateMeeting(p.meeting_id, p.updates, p.expected_notes, true),
+      'meeting.update': (p) =>
+        store.updateMeeting(p.meeting_id, p.updates, p.expected_notes, p.compact),
       'meeting.delete': (p) => deleted(p),
       'meeting.purge': (p) => deleted(p, true),
       'meeting.restore': (p) => {
         store.softDelete(p.meeting_id, true);
-        return store.getMeeting(p.meeting_id);
+        return store.getMeeting(p.meeting_id, p.compact);
       },
       'segment.text': (p) => {
         if (!Array.isArray(p.segments) || !p.segments.length) throw new Error('Nothing to save');

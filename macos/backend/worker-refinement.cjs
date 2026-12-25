@@ -407,11 +407,16 @@ function createRefinementHandlers(worker) {
     }));
   }
   async function refine(payload, control) {
-    let meeting = store.getMeeting(payload.meeting_id);
+    let meeting = store.getMeeting(payload.meeting_id, true);
     if (meeting.status === 'recording') throw new Error('Stop the meeting before refinement');
     const language = payload.language || meeting.language;
     if ('target_language' in payload)
-      meeting = store.updateMeeting(meeting.id, { target_language: payload.target_language });
+      meeting = store.updateMeeting(
+        meeting.id,
+        { target_language: payload.target_language },
+        undefined,
+        true,
+      );
     let modelId = payload.refined_model_id || meeting.refined_model_id,
       model = worker.models.isKnown(modelId) ? worker.models.get(modelId) : null;
     if (
@@ -572,7 +577,7 @@ function createRefinementHandlers(worker) {
         ids = new Set(),
         previousText = new Map();
       let completed = 0;
-      store.setStatus(meeting.id, 'refining');
+      store.writeStatus(meeting.id, 'refining');
       for (const [track, source] of sources)
         for (let index = 0; index < source.windows.length; index++) {
           await control.wait();
@@ -664,16 +669,16 @@ function createRefinementHandlers(worker) {
           meeting.id,
           metadata.sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms),
         );
-        store.setStatus(meeting.id, 'refined');
+        store.writeStatus(meeting.id, 'refined');
       });
       const result = { meeting_id: meeting.id, status: 'refined' };
       worker.emit('refinement.ready', result);
       return result;
     } catch (error) {
-      store.setStatus(meeting.id, 'ready');
+      store.writeStatus(meeting.id, 'ready');
       if (control.cancelled || error instanceof TaskCancelled) {
         worker.emit('refinement.cancelled', { meeting_id: meeting.id });
-        return store.getMeeting(meeting.id);
+        return store.getMeeting(meeting.id, true);
       }
       worker.emit('worker.warning', {
         meeting_id: meeting.id,
@@ -682,7 +687,7 @@ function createRefinementHandlers(worker) {
       });
       worker.emit('refinement.cancelled', {
         meeting_id: meeting.id,
-        meeting: store.getMeeting(meeting.id),
+        meeting: store.getMeeting(meeting.id, true),
       });
       throw error;
     } finally {
@@ -693,8 +698,11 @@ function createRefinementHandlers(worker) {
     'meeting.refine': (p) =>
       worker.tasks.running('meeting.refine', p.meeting_id, (c) => refine(p, c)),
     'meeting.refinement-recover': (p) => {
-      const meeting = store.getMeeting(p.meeting_id);
-      return meeting.status === 'refining' ? store.setStatus(meeting.id, 'ready') : meeting;
+      store.run(
+        "UPDATE meetings SET status='ready' WHERE id=? AND status='refining'",
+        p.meeting_id,
+      );
+      return store.getMeeting(p.meeting_id, true);
     },
   };
 }

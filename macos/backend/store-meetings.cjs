@@ -298,10 +298,13 @@ module.exports = {
     return this.getMeeting(mid, compact);
   },
   setStatus(mid, status) {
+    this.writeStatus(mid, status);
+    return this.getMeeting(mid);
+  },
+  writeStatus(mid, status) {
     if (!['ready', 'refining', 'refined'].includes(status))
       throw new Error('Invalid meeting status');
     this.run('UPDATE meetings SET status=? WHERE id=?', status, mid);
-    return this.getMeeting(mid);
   },
   async finishMeeting(mid, duration) {
     this.flushAudio(mid, true, true);
