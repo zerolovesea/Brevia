@@ -1,5 +1,8 @@
 const { randomUUID } = require('node:crypto');
 
+// OpenCode Go 也使用带次版本号的模型名，例如 deepseek-v4.1-flash。
+const isDeepSeekV4 = (model) => /^deepseek-v4(?:\.\d+)?-(?:pro|flash)$/i.test(model);
+
 function providerError(status, text) {
   // 响应可能回显逐字稿或密钥。只保留已识别的错误类型，供兼容重试和界面使用。
   const contextLimit = /exceed.*context|context_length_exceeded|maximum context length/i.test(text);
@@ -146,4 +149,4 @@ async function complete(payload, prompt, { signal, timeout = 120, jsonMode = fal
   throw new Error('LLM response does not contain text');
 }
 
-module.exports = { complete };
+module.exports = { complete, isDeepSeekV4 };

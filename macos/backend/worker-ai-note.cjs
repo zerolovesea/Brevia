@@ -1,7 +1,9 @@
 const { randomUUID } = require('node:crypto');
+const { isDeepSeekV4 } = require('./llm-client.cjs');
 const rules = require('./ai-note-rules.json');
 const { snapshot, claimRecord, annotateDates, clock } = require('./meeting-evidence.cjs');
 
+const noteTimeoutSeconds = 40;
 const normalize = (text) =>
   String(text || '')
     .toLowerCase()
@@ -200,7 +202,10 @@ function createAiNoteHandlers(worker) {
     session.running = true;
     session.requested = false;
     session.controller = new AbortController();
-    const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(40000)]);
+    const signal = AbortSignal.any([
+      session.controller.signal,
+      AbortSignal.timeout(noteTimeoutSeconds * 1000),
+    ]);
     const { generation, version, pendingChars } = session;
     let remaining = session.language === 'zh' ? 450 : 900;
     const window = [];
@@ -233,13 +238,20 @@ function createAiNoteHandlers(worker) {
     worker.emit('ai-note.analyzing', { meeting_id: session.id, active: true });
     try {
       const raw = await worker.llmComplete(
-        { ...session.connection, max_tokens: 160, timeout: 40, temperature: 0.2 },
+        {
+          ...session.connection,
+          max_tokens: 160,
+          timeout: noteTimeoutSeconds,
+          temperature: 0.2,
+          ...(isDeepSeekV4(session.connection.model) ? { disable_thinking: true } : {}),
+        },
         (worker.prompts?.apply('ai_note', prompt) ?? prompt) +
           (['built-in', 'builtin'].includes(session.connection.provider?.toLowerCase())
             ? '\n/no_think'
             : ''),
         { signal },
       );
+      signal.throwIfAborted();
       if (
         session.stopped ||
         session.generation !== generation ||
@@ -315,7 +327,15 @@ function createAiNoteHandlers(worker) {
       }
     } catch (error) {
       // 辅助笔记失败不影响正在录制的原音和字幕。
-      if (!signal.aborted)
+      if (
+        signal.reason?.name === 'TimeoutError' ||
+        (!signal.aborted && error.name === 'TimeoutError')
+      )
+        worker.emit('worker.warning', {
+          meeting_id: session.id,
+          message: 'AI note request timed out after ' + noteTimeoutSeconds + 's',
+        });
+      else if (!signal.aborted)
         worker.emit('worker.warning', { meeting_id: session.id, message: error.message });
     } finally {
       if (sessions.get(session.id) === session)

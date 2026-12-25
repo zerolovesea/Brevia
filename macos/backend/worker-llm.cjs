@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { complete } = require('./llm-client.cjs');
+const { complete, isDeepSeekV4 } = require('./llm-client.cjs');
 const { ModelNotInstalled } = require('./models.cjs');
 const prompts = require('./summary-prompts.json');
 const { createHash } = require('node:crypto');
@@ -27,7 +27,6 @@ const languages = {
   ru: 'Russian',
 };
 const local = (payload) => ['built-in', 'builtin'].includes(payload.provider?.toLowerCase());
-const isDeepSeekV4 = (model) => /^deepseek-v4-(?:pro|flash)$/i.test(model);
 const clock = (ms) =>
   `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 function failure(code, message) {

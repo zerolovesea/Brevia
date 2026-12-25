@@ -69,6 +69,8 @@ test('在线优化只发送当前提示词和优化指令，不读取会议或�
   assert.equal(body.messages.length, 1);
   assert.match(body.messages[0].content, /translation into the selected target language/);
   assert.ok(body.messages[0].content.endsWith(JSON.stringify(request.text)));
+  await optimize({ ...request, model: 'DeepSeek-V4.1-Pro' });
+  assert.deepEqual(requests[1].body.thinking, { type: 'disabled' });
 });
 
 test('云端补全保留 API 路径、认证、正文并仅在模型不存在时重试小写', async (t) => {
@@ -340,6 +342,106 @@ test('AI 建议解析兼容噪声、转义括号、旧格式且一次仅返回�
     [],
   );
   assert.equal(similarity('abxcd', 'abcd'), 8 / 9);
+});
+
+test(
+  '实时笔记对 DeepSeek V4 系列关闭思考，160 token 保留给建议正文',
+  { timeout: 5000 },
+  async (t) => {
+    const requests = [],
+      claims = [],
+      warnings = [];
+    const endpoint = await server(t, (_req, res, body) => {
+      requests.push(body);
+      const content =
+        body.model === 'deepseek-v4.1-flash' && !body.thinking
+          ? ''
+          : '{"type":"risk","text":"服务器容量可能超过计划预算","evidence":["00:01"]}';
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+    });
+    let finish;
+    const worker = {
+      settings: { llm: {} },
+      store: {
+        getMeeting: () => ({ id: 'meeting', meeting_date: '2026-12-25' }),
+        recordAiClaim: (_id, claim) => claims.push(claim),
+      },
+      emit(type, payload) {
+        if (type === 'worker.warning') warnings.push(payload);
+        if (type === 'ai-note.analyzing' && !payload.active) finish();
+      },
+    };
+    createLLMHandlers(worker);
+    const handlers = createAiNoteHandlers(worker);
+    t.after(() => worker.shutdownAiNote());
+    for (const model of [
+      'deepseek-v4.1-flash',
+      'DeepSeek-V4-Pro',
+      'deepseek-v4.1-flash-other',
+      'glm-5.3-flash',
+    ]) {
+      handlers['ai-note.start']({
+        meeting_id: 'meeting',
+        provider: 'opencode-go',
+        endpoint,
+        model,
+        proactivity: 'auto',
+      });
+      const done = new Promise((resolve) => {
+        finish = resolve;
+      });
+      worker.aiNoteOnSegment({
+        meeting_id: 'meeting',
+        segment_id: 'first',
+        text: '服务器预计使用容量'.repeat(32),
+        start_ms: 1000,
+      });
+      await done;
+    }
+    assert.deepEqual(
+      requests.map((b) => b.thinking),
+      [{ type: 'disabled' }, { type: 'disabled' }, undefined, undefined],
+    );
+    assert.ok(requests.every((b) => b.max_tokens === 160));
+    assert.deepEqual(warnings, []);
+    assert.equal(claims.length, 4);
+  },
+);
+
+test('AI 笔记超时只记一条脱敏警告，用户取消保持安静，迟到内容不落盘', async (t) => {
+  const deadline = new AbortController();
+  const warnings = [],
+    claims = [];
+  t.mock.method(AbortSignal, 'timeout', (ms) => {
+    assert.equal(ms, 40000);
+    return deadline.signal;
+  });
+  const worker = {
+    store: {
+      getMeeting: () => ({ id: 'meeting' }),
+      recordAiClaim: (_id, claim) => claims.push(claim),
+    },
+    emit(type, payload) {
+      if (type === 'worker.warning') warnings.push(payload);
+    },
+    llmComplete: async () => '{"type":"risk","text":"服务器容量可能超过计划预算"}',
+  };
+  const handlers = createAiNoteHandlers(worker);
+  t.after(() => worker.shutdownAiNote());
+  const args = { meeting_id: 'meeting', proactivity: 'quiet' };
+  handlers['ai-note.start'](args);
+  handlers['ai-note.request'](args);
+  handlers['ai-note.typing']({ ...args, typing: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(warnings, []);
+  handlers['ai-note.start'](args);
+  handlers['ai-note.request'](args);
+  deadline.abort(new DOMException('private data', 'TimeoutError'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(warnings, [
+    { meeting_id: 'meeting', message: 'AI note request timed out after 40s' },
+  ]);
+  assert.deepEqual(claims, []);
 });
 
 test('重启同一会议的 AI 会话后，旧请求收尾不能清除新分析状态', async (t) => {
@@ -795,8 +897,10 @@ test('长会反复触及输出上限时继续按来源拆分，保留末段并�
     speaker_name: '甲',
   }));
   const meeting = { id: 'long-output', language: 'zh', title: '交付会议', segments };
+  let firstRequest;
   let alwaysTruncate = false;
   const endpoint = await server(t, (_req, res, body) => {
+    firstRequest ??= body;
     const prompt = body.messages[0].content;
     const ids = [...prompt.matchAll(/^S(\d+) \[/gm)].map((m) => Number(m[1]));
     const fact = (id) => `第${id}项${quote}。`;
@@ -842,8 +946,9 @@ test('长会反复触及输出上限时继续按来源拆分，保留末段并�
     },
   };
   const handler = createLLMHandlers(worker)['summary.generate'];
-  for (const model of ['test', 'deepseek-v4-flash']) {
+  for (const model of ['test', 'deepseek-v4-flash', 'deepseek-v4.1-flash']) {
     await t.test(model, async () => {
+      firstRequest = null;
       alwaysTruncate = false;
       const run = () =>
         handler({
@@ -855,6 +960,10 @@ test('长会反复触及输出上限时继续按来源拆分，保留末段并�
           consent: true,
         });
       const result = await run();
+      if (model !== 'test') {
+        assert.deepEqual(firstRequest.thinking, { type: 'disabled' });
+        assert.equal(firstRequest.max_tokens, 8192);
+      }
       assert.equal(result.markdown.match(/^## /gm)?.length, 7);
       assert.doesNotMatch(result.markdown, /半截回复/);
       assert.deepEqual(
