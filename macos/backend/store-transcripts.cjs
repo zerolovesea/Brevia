@@ -361,7 +361,12 @@ module.exports = {
   trimSummaryChunks(mid, count) {
     this.run('DELETE FROM summary_chunks WHERE meeting_id=? AND position>=?', mid, count);
   },
-  saveSummary(mid, data, raw, { expected_revision = null, expected_document = null } = {}) {
+  saveSummary(
+    mid,
+    data,
+    raw,
+    { expected_revision = null, expected_document = null, selection, glossaryTerms } = {},
+  ) {
     return this.transaction(() => {
       if (expected_document !== null) {
         const base = this.one(
@@ -379,6 +384,7 @@ module.exports = {
       state.summary_stale =
         expected_revision !== null && (state.revision || 0) !== expected_revision;
       this.saveCorrectionState(mid, state);
+      if (selection) this.setSummaryTemplate(mid, selection.template, selection.snapshot);
       this.run(
         'INSERT INTO summaries(meeting_id,data,raw_response,created_at) VALUES(?,?,?,?) ON CONFLICT(meeting_id) DO UPDATE SET data=excluded.data,raw_response=excluded.raw_response,created_at=excluded.created_at',
         mid,
@@ -386,6 +392,7 @@ module.exports = {
         raw,
         utcNow(),
       );
+      if (glossaryTerms) this.recordSummaryTerms(mid, glossaryTerms);
       return true;
     });
   },

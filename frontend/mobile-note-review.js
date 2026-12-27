@@ -6,7 +6,7 @@
   dialog.className = 'mobile-note-review';
   dialog.setAttribute('aria-labelledby', 'mobile-review-title');
   dialog.innerHTML = `<header><h2 id="mobile-review-title"></h2><button type="button" class="icon-button" data-close>${interfaceIcon('close')}</button></header>
-    <select data-choice></select><div class="mobile-note-columns"><section><h3 data-desk-title></h3><div data-desk></div></section><section><h3 data-phone-title></h3><div data-phone></div></section></div>
+    <div data-choice></div><div class="mobile-note-columns"><section><h3 data-desk-title></h3><div data-desk></div></section><section><h3 data-phone-title></h3><div data-phone></div></section></div>
     <p role="status" data-message></p><footer><button class="secondary" data-keep></button><button class="modal-action" data-apply></button></footer>`;
   document.body.append(dialog);
   const el = (name) => dialog.querySelector(`[data-${name}]`);
@@ -76,13 +76,33 @@
     }
   }
   function renderChoices() {
-    const selected = el('choice').value;
-    el('choice').replaceChildren(
-      ...rows.map((row) => new Option(`${row.meeting_title} · ${row.device_name}`, row.id)),
+    const selected = choiceValue();
+    const options = rows.map((row) => [row.id, `${row.meeting_title} · ${row.device_name}`]);
+    el('choice').innerHTML = desktopSelect(
+      'mobile-proposal',
+      selected,
+      options,
+      false,
+      rows.length === 1,
     );
-    if (rows.some((row) => row.id === selected)) el('choice').value = selected;
-    el('choice').disabled = rows.length === 1;
+    el('choice').querySelector('button').title = t('会议');
   }
+  const choiceValue = () => el('choice').querySelector('input')?.value;
+  el('choice').onclick = (event) => {
+    if (busy) return;
+    const button = event.target.closest('[data-flow-select-toggle]');
+    if (button) {
+      const list = el('choice').querySelector('.flow-select-options');
+      list.hidden = !list.hidden;
+      button.setAttribute('aria-expanded', String(!list.hidden));
+      fitFlowSelectOptions(list, button);
+      return;
+    }
+    const option = event.target.closest('[data-flow-select-choice]');
+    if (!option) return;
+    chooseDesktopOption(option);
+    void read(rows.find((row) => row.id === choiceValue()));
+  };
   async function refresh() {
     const version = ++listing;
     try {
@@ -97,8 +117,8 @@
         return;
       }
       renderChoices();
-      if (preview?.row.id !== el('choice').value)
-        await read(rows.find((row) => row.id === el('choice').value));
+      if (preview?.row.id !== choiceValue())
+        await read(rows.find((row) => row.id === choiceValue()));
     } catch (error) {
       if (dialog.open) notice(error.message);
     }
@@ -107,28 +127,26 @@
     if (busy || !rows.length || dialog.open) return;
     dialog.querySelector('h2').textContent = t('手机笔记更新');
     el('close').setAttribute('aria-label', t('关闭'));
-    el('choice').setAttribute('aria-label', t('会议'));
     el('desk-title').textContent = t('电脑笔记');
     el('phone-title').textContent = t('手机笔记');
     el('apply').textContent = t('采用手机笔记');
     el('keep').textContent = t('保留电脑笔记');
     renderChoices();
     dialog.showModal();
-    void read(rows.find((row) => row.id === el('choice').value));
+    void read(rows.find((row) => row.id === choiceValue()));
   };
   dialog.onclose = () => {
     ++reading;
     preview = null;
   };
   el('close').onclick = () => dialog.close();
-  el('choice').onchange = () => read(rows.find((row) => row.id === el('choice').value));
   async function resolve(accept) {
     if (busy || !preview) return;
     const { row, expected, liveText } = preview;
     const id = row.meeting_id;
     busy = true;
     el('keep').disabled = el('apply').disabled = true;
-    el('choice').disabled = true;
+    el('choice').querySelector('button').disabled = true;
     try {
       if (accept && (editing(id) || (live(id) && currentNotesMarkdown() !== liveText))) {
         await read(row, '电脑笔记已更新，请重新核对。');

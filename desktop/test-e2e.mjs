@@ -72,6 +72,7 @@ const moduleProbes = [
   ['model-selection.js', 'window.BreviaModelSelection'],
   ['asr-copy.js', 'window.BreviaAsrCopy'],
   ['meeting-evidence.js', 'transcriptEvidenceLinks'],
+  ['assets/vendor/workspace.min.js', 'window.workspaceIcons'],
   ['ui-components.js', 'escapeHtml'],
   ['assets/vendor/gsap.min.js', 'window.gsap'],
   ['assets/vendor/CustomEase.min.js', 'window.CustomEase'],
@@ -82,7 +83,9 @@ const moduleProbes = [
   ['onboarding.js', 'window.BreviaOnboarding'],
   ['transcript-corrections.js', 'correctionMatches'],
   ['summary-providers.js', 'configuredSummaryProvider'],
+  ['prompt-library.js', 'window.BreviaPromptLibrary'],
   ['prompt-settings.js', 'promptSettings'],
+  ['hold-action.js', 'installHoldActions'],
   ['app.js', 't'],
   ['glossary-markdown.js', 'replaceGlossaryMarkdown'],
   ['glossary.js', 'glossaryUI'],
@@ -480,6 +483,13 @@ try {
   check(value.navItems > 0, '[data-view] 导航项为 0');
   check(pageErrors.length === 0, `渲染进程加载期异常：\n  ${pageErrors.join('\n  ')}`);
 
+  const holdGesture = `async (button,delay=1300)=>{
+    button.focus();
+    button.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+    await new Promise(resolve=>setTimeout(resolve,delay));
+    button.dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true,cancelable:true}));
+    await new Promise(resolve=>setTimeout(resolve,80));
+  }`;
   const glossary = await client.send('Runtime.evaluate', {
     expression: `(async () => {
       await document.querySelector('#open-glossary').onclick();
@@ -505,11 +515,11 @@ try {
       const reopenedDraft = settingsModal.querySelector('[data-editor] form') === edit && edit.elements.name.value === 'ACD2';
       await edit.onsubmit(new Event('submit', { cancelable: true }));
       const edited = settingsModal.querySelector('dt')?.textContent === 'ACD2' && settingsModal.querySelector('dd')?.textContent === '更新释义';
-      settingsModal.querySelector('[data-delete]').click();
-      settingsModal.querySelector('[data-editor] [data-cancel]').click();
-      const cancelled = settingsModal.querySelector('dt')?.textContent === 'ACD2' && document.activeElement?.hasAttribute('data-edit');
-      settingsModal.querySelector('[data-delete]').click();
-      await settingsModal.querySelector('[data-editor] form').onsubmit(new Event('submit', { cancelable: true }));
+      const erase=settingsModal.querySelector('[data-delete]');
+      const hold=${holdGesture};
+      await hold(erase,100);
+      const cancelled=settingsModal.querySelector('dt')?.textContent==='ACD2' && document.activeElement===erase && !erase.hasAttribute('data-holding');
+      await hold(erase);
       const deleted = ![...settingsModal.querySelectorAll('dt')].some(e => e.textContent === 'ACD2') && document.activeElement?.hasAttribute('data-action');
       closeModal(); await showView('home');
       return saved && prefilled && draftPreserved && reopenedDraft && edited && cancelled && deleted;
@@ -518,6 +528,80 @@ try {
     returnByValue: true,
   });
   check(glossary.result?.value === true, '术语库可添加、编辑名称与释义、取消删除及确认删除');
+
+  const sidebarNavigation = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const errors = [];
+      const frame = () => new Promise(requestAnimationFrame);
+      const click = selector => document.querySelector(selector).click();
+      const deadline = performance.now() + 5000;
+      while (document.querySelector('#startup-splash') && performance.now() < deadline) await frame();
+      const meeting = window.brevia.meeting, glossary = window.brevia.glossary;
+      const list = meeting.list, terms = glossary.list;
+      let release, meetingsPending, termsPending;
+      const held = new Promise(resolve => { release = resolve; });
+      meeting.list = options => meetingsPending = held.then(() => list(options));
+      glossary.list = () => termsPending = held.then(() => terms());
+      const onPage = (kind, button) => activeModal === kind && !settingsModal.hidden &&
+        settingsModal.classList.contains('settings-page') &&
+        document.querySelector('.window-actions [aria-current="page"]')?.matches(button);
+      try {
+        click('[data-home-device]');
+        await frame();
+        if (!onPage('device-connection', '[data-home-device]')) errors.push('device');
+        for (const selector of ['[data-home-library]', '[data-home-minutes]']) {
+          const button = document.querySelector(selector);
+          const r = button.getBoundingClientRect();
+          if (!button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+            errors.push('covered ' + selector);
+        }
+        click('[data-home-minutes]');
+        await frame();
+        if (!meetingsPending || !settingsModal.hidden || !document.querySelector('#home-view.active') ||
+            !minutesOnly || crumb.textContent !== t('会议纪要')) errors.push('minutes before meeting.list');
+        click('#open-glossary');
+        await frame();
+        if (!termsPending || !onPage('glossary', '#open-glossary')) errors.push('glossary before glossary.list');
+        click('[data-home-device]');
+        await frame();
+        release();
+        await Promise.all([meetingsPending, termsPending]);
+        await frame();
+        if (!onPage('device-connection', '[data-home-device]')) errors.push('late response');
+        click('[data-home-library]');
+        click('#open-glossary');
+        click('.window-settings');
+        await frame();
+        if (activeView !== 'settings' || activeModal) errors.push('latest destination');
+        let fail;
+        meeting.list = () => new Promise((resolve, reject) => { fail = reject; });
+        const trash = showLibraryNav('recently-deleted');
+        await frame();
+        if (meetingList.querySelector('.meeting-row') || !document.querySelector('#home-view.active') ||
+            !document.querySelector('.home-empty')?.textContent.includes(t('加载中'))) errors.push('stale trash rows');
+        fail(new Error('test read failure'));
+        await trash.catch(() => {});
+        const retry = document.querySelector('[data-retry-meetings]');
+        meeting.list = async () => [];
+        retry?.click();
+        await frame();
+        if (!retry || retry.isConnected || !meetingList.querySelector('.library-empty')) errors.push('retry');
+      } finally {
+        meeting.list = list;
+        glossary.list = terms;
+        release();
+        await showLibraryNav('all-meetings');
+      }
+      return errors;
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    sidebarNavigation.result?.value?.length === 0,
+    '侧栏应在首帧显示目标页面，慢请求和连点不能改变最终页面 ' +
+      JSON.stringify(sidebarNavigation.result),
+  );
 
   const storageRows = await client.send('Runtime.evaluate', {
     expression: `[...document.querySelectorAll('.settings-folder-paths [data-settings-path]')].map((row) => row.dataset.settingsPath).join(',')`,
@@ -940,11 +1024,70 @@ try {
     configDrafts.result?.value === true,
     '纪要与 AI 笔记输入应在刷新和供应商切换后保留，密钥不能进入可持久化配置',
   );
+  const liveKeyChange = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const previous = aiAssistConfig, stored = await window.brevia.aiAssist.config.get();
+      const meeting = breviaClient.state.meeting, active = meetingActive, start = window.brevia.aiNote.start;
+      const provider = 'custom-openai', endpoint = 'https://example.test/v1';
+      const entry = { model: 'test-model', endpoint, keyReference: 'ai-assist-' + crypto.randomUUID(), keyLength: 8 };
+      const wait = async predicate => {
+        const deadline = Date.now() + 5000;
+        while (!predicate()) {
+          if (Date.now() > deadline) throw Error('AI notes key change timed out');
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+      };
+      try {
+        let started;
+        window.brevia.aiNote.start = async args => { started = args; return { started: true }; };
+        meetingActive = true;
+        breviaClient.state.meeting = { id: crypto.randomUUID() };
+        aiAssistConfig = { version: 2, provider, providers: { [provider]: entry }, enabled: true, proactivity: 'auto' };
+        await persistAiAssistConfig('test-old');
+        await openModal('ai-assist');
+        const form = () => settingsModal.querySelector('.ai-assist-config-form');
+        const mask = form().elements.apiKey.placeholder;
+        form().querySelector('[data-toggle-secret]').click();
+        await wait(() => form().querySelector('.secret-field input[readonly]'));
+        const shown = form().querySelector('.secret-field input[readonly]');
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', 'test-new');
+        shown.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        if (shown.isConnected || shown.value || form().elements.apiKey.type !== 'password') return false;
+        renderModal('ai-assist');
+        if (!form().querySelector('[data-save-state="dirty"]') || form().elements.apiKey.value !== 'test-new') return false;
+        form().requestSubmit();
+        await wait(() => !pendingModelSaves.has('ai-assist'));
+        const saved = await window.brevia.aiAssist.config.get();
+        const ref = saved.providers[provider].keyReference;
+        if (ref === entry.keyReference || started?.key_reference !== ref || started.meeting_id !== breviaClient.state.meeting.id ||
+            toast.textContent.trim() !== t('API Key 已保存') || JSON.stringify(saved).includes('test-new')) return false;
+        await openModal('ai-assist');
+        return mask === '•'.repeat(8) && form().elements.apiKey.placeholder === mask && !form().elements.apiKey.value &&
+          await window.brevia.summary.revealKey({ section: 'ai-assist', provider, endpoint, key_reference: ref }) === 'test-new';
+      } finally {
+        closeModal();
+        dismissToast();
+        window.brevia.aiNote.start = start;
+        breviaClient.state.meeting = meeting;
+        meetingActive = active;
+        aiAssistConfig = previous;
+        renderAiAssistToggle();
+        await window.brevia.aiAssist.config.save(stored || previous);
+      }
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    liveKeyChange.result?.value === true,
+    '会中粘贴等长密钥后应确认保存，保持遮罩并用新密钥继续本场 AI 笔记',
+  );
   const rapidNavigation = await client.send('Runtime.evaluate', {
     expression: `(async () => {
     const homeIsActive = () => activeView === 'home' && document.querySelector('#home-view').classList.contains('active')
       && document.querySelectorAll('body > .app-shell > .workspace > .view.active').length === 1 && document.querySelector('#all-meetings').classList.contains('active')
-      && crumb.textContent === catalog[locale].views.home && !document.querySelector('.app-shell').classList.contains('is-live-meeting');
+      && crumb.textContent === t('会议库') && !document.querySelector('.app-shell').classList.contains('is-live-meeting');
     await showView('home');
     await Promise.all([showView('settings'), showView('prepare'), showView('home')]);
     if (!homeIsActive()) return false;
@@ -1025,7 +1168,7 @@ try {
     expression: `(async()=>{
       const button=document.querySelector('#focus-modality-probe button');button.focus();
       await new Promise(r=>setTimeout(r,200));const style=getComputedStyle(button);
-      return {visible:button.matches(':focus-visible'),outline:style.outlineStyle,decoration:style.textDecorationLine,keyboard:document.documentElement.hasAttribute('data-keyboard-navigation')};
+      return {visible:button.matches(':focus-visible'),outline:style.outlineStyle,decoration:style.textDecorationLine,shadow:style.boxShadow,background:style.backgroundColor,keyboard:document.documentElement.hasAttribute('data-keyboard-navigation')};
     })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -1034,8 +1177,10 @@ try {
     keyboardFocus.result?.value?.visible &&
       keyboardFocus.result.value.keyboard &&
       keyboardFocus.result.value.outline === 'none' &&
-      keyboardFocus.result.value.decoration.includes('underline'),
-    '键盘焦点使用底色与下划线，不显示外圈：' + JSON.stringify(keyboardFocus),
+      keyboardFocus.result.value.decoration === 'none' &&
+      keyboardFocus.result.value.shadow.includes('inset') &&
+      keyboardFocus.result.value.background !== 'rgba(0, 0, 0, 0)',
+    '键盘焦点使用底色和内侧描边，无下划线或外圈：' + JSON.stringify(keyboardFocus),
   );
   const restoredPointerFocus = await client.send('Runtime.evaluate', {
     expression: `(()=>{const probe=document.querySelector('#focus-modality-probe'),button=probe.querySelector('button');button.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));const outline=getComputedStyle(button).outlineStyle;probe.returnFocus?.focus({preventScroll:true});probe.remove();return outline;})()`,
@@ -1247,7 +1392,8 @@ try {
         if(groupToggle.getAttribute('aria-expanded')!=='true'||groupMeetings.hidden)errors.push('workspace tree does not expand');
       }
       for(const row of meetingList.querySelectorAll('.meeting-row')){
-        if(Math.abs(row.getBoundingClientRect().height-28)>1)errors.push('meeting tree row density');
+        // 展开动效会缩放可视区域，行高检查只取布局尺寸。
+        if(row.offsetHeight!==35)errors.push('meeting tree row density: '+row.offsetHeight);
         if([...row.querySelectorAll('.meeting-main p,.meeting-status,.meeting-row-icon,.meeting-workspace,.meeting-source')].some(node=>node.checkVisibility()))errors.push('meeting tree shows retired metadata');
       }
       const initialized=await window.brevia.initialize();
@@ -1259,9 +1405,9 @@ try {
       const currentRow=meetingList.querySelector('[data-meeting-id="'+CSS.escape(meeting.id)+'"]');
       if(!currentRow||currentRow.getAttribute('aria-current')!=='page')errors.push('open meeting missing current navigation state');
       const toggle=document.querySelector('#library-toggle'),left=workspace.getBoundingClientRect().left;
-      toggle.click();await new Promise(requestAnimationFrame);
-      if(toggle.getAttribute('aria-expanded')!=='false'||getComputedStyle(library).visibility!=='hidden'||Math.abs(library.getBoundingClientRect().width)>1||workspace.getBoundingClientRect().left>=left||Math.abs(workspace.getBoundingClientRect().left)>1||activeView!=='detail')errors.push('library toggle did not expand current workspace');
-      shortcut.click();await waitForSearch();
+      toggle.click();await new Promise(resolve=>setTimeout(resolve,280));
+      if(toggle.getAttribute('aria-expanded')!=='false'||getComputedStyle(library).visibility!=='hidden'||Math.abs(library.getBoundingClientRect().width)>1||workspace.getBoundingClientRect().left>=left||Math.abs(workspace.getBoundingClientRect().left-52)>1||activeView!=='detail')errors.push('library toggle did not expand current workspace');
+      shortcut.click();await waitForSearch();await new Promise(resolve=>setTimeout(resolve,280));
       if(toggle.getAttribute('aria-expanded')!=='true'||getComputedStyle(library).visibility!=='visible'||Math.abs(library.getBoundingClientRect().width-(innerWidth<=1050?240:260))>1||activeView!=='detail')errors.push('search did not restore library beside document');
       const wasActive=meetingActive;
       meetingActive=true;await showView('live');
@@ -1326,7 +1472,9 @@ try {
         const arrowFits=arrow.width>=11.5&&arrow.height>=11.5&&arrow.left>=bounds.left&&arrow.right<=bounds.right&&arrow.top>=bounds.top&&arrow.bottom<=bounds.bottom;
         const menuBounds=menu.getBoundingClientRect();
         const menuFits=menuBounds.left>=0&&menuBounds.right<=innerWidth+1&&menuBounds.top>=0&&menuBounds.bottom<=innerHeight+1;
-        return {initial,changed,triggerFits,arrowFits,menuFits};
+        const floating=getComputedStyle(menu);
+        const floatingLayer=floating.position==='fixed'&&Number(floating.zIndex)===160&&floating.overflowX==='hidden';
+        return {initial,changed,triggerFits,arrowFits,menuFits,floatingLayer};
       }finally{host.remove();await showView(previousView);}
     })()`,
     awaitPromise: true,
@@ -1912,10 +2060,11 @@ try {
           if(Math.abs(label.left-before.left)>1||Math.abs(after.top-before.top)>1||Math.abs(after.left-before.left)>1)errors.push(code+': toolbar moved speaker or text');
           if(getComputedStyle(bar).opacity!=='1'||barRect.right>rowRect.right+1||barRect.left<rowRect.left-1||barRect.bottom>after.top+1)errors.push(code+': toolbar clips or covers subtitle '+JSON.stringify({appearance,connected:row.isConnected,focused:document.activeElement?.tagName,hasFocus:document.hasFocus(),opacity:getComputedStyle(bar).opacity,bar:barRect,row:rowRect,copy:after}));
           if(bar.querySelectorAll('button').length!==7||[...bar.querySelectorAll('button')].some(b=>!b.getAttribute('aria-label')||b.textContent.trim()||b.getBoundingClientRect().width<24))errors.push(code+': missing accessible actions');
-          const preview=[...document.querySelectorAll('.summary-participant-preview-person > span:not(.speaker-avatar)')];
-          if(preview.length!==3||preview.some(name=>!name.textContent.trim()||!name.getBoundingClientRect().width))errors.push(code+': initial participant names hidden');
+          if(document.querySelector('.summary-participant-avatars')||!document.querySelector('.summary-participant-count')?.textContent.includes('50'))errors.push(code+': duplicate or missing participant count');
           const section=document.querySelector('.summary-participants'),toggle=section.querySelector('[data-summary-participants-toggle]'),body=document.querySelector('.summary-body');
           const bodyTop=body.getBoundingClientRect().top;
+          const padding=getComputedStyle(toggle);
+          if(parseFloat(padding.paddingLeft)<4||padding.paddingLeft!==padding.paddingRight)errors.push(code+': participant hit area lost its padding');
           if(section.getBoundingClientRect().height>60||toggle.scrollWidth>toggle.clientWidth+1)errors.push(code+': participants header expanded or clipped');
           toggle.focus({preventScroll:true});toggle.click();
           const popover=section.querySelector('[popover]'),rect=popover.getBoundingClientRect(),list=popover.querySelector('.summary-participant-list');
@@ -1952,12 +2101,12 @@ try {
       if(!person)return ['fixture missing repeated speaker'];
       const speakerButton=(scope,id)=>scope.querySelector('[data-speaker-menu="'+CSS.escape(id)+'"]');
       const header=document.querySelector('.summary-participants');
+      header.querySelector('[data-summary-participants-toggle]').click();
       const preview=speakerButton(header,person.speaker);
       preview.focus();preview.click();
       if(!speakerMenu.matches(':popover-open') || speakerMenu.querySelector('[data-filter-person]')!==document.activeElement)return ['header speaker menu did not focus filter'];
       speakerMenu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       if(document.activeElement!==preview)return ['speaker menu did not restore focus'];
-      header.querySelector('[data-summary-participants-toggle]').click();
       const rosterPerson=speakerButton(header.querySelector('.summary-participant-list'),person.speaker);
       rosterPerson.click();
       speakerMenu.querySelector('[data-filter-person]').click();
@@ -2280,7 +2429,7 @@ try {
     if(evidence.querySelector('[data-live-locate]')||!evidence.textContent.includes('生成时的原话快照'))throw Error('stale source linked to a changed live segment');
     resetAiNoteSuggestions();
     if(!document.querySelector('[data-live-accepted]').hidden||document.querySelector('[data-live-note-dialog][open]'))throw Error('stale meeting citation survived reset');
-    latestAiSuggestion={...claim,id:'live-topic',type:'topic',text:'本周试点范围'};aiNoteUserTyping=false;renderAiSuggestion();
+    latestAiSuggestion={...claim,id:'live-topic',type:'topic',text:'## 本周试点范围'};aiNoteUserTyping=false;renderAiSuggestion();
     if(!aiSuggestionRoot().querySelector('.ai-suggestion-card [data-ai-accept]')||!aiSuggestionRoot().querySelector('[data-ai-ignore]')||!aiSuggestionRoot().querySelector('[data-live-suggestion-sources]')||aiSuggestionRoot().querySelector('.ai-topic-divider'))throw Error('topic does not share the suggestion card');
     aiNoteUserTyping=true;renderAiSuggestion();
     if(!aiSuggestionRoot().querySelector('[data-ai-suggestion-badge]'))throw Error('topic interrupts note typing');
@@ -2288,6 +2437,16 @@ try {
     if(!aiSuggestionRoot().querySelector('.ai-suggestion-card'))throw Error('topic badge did not restore the card');
     await acceptAiSuggestion(latestAiSuggestion.text);
     if(!(await window.brevia.meeting.get({meeting_id:meeting.id})).notes.includes('## 本周试点范围'))throw Error('topic is not saved as a heading');
+    const richMode=liveNotesEditor.getMode();
+    const multiline='第一行\\n第二行\\n第三行'+'长内容'.repeat(40);
+    aiSuggestionQueue=Array.from({length:6},(_,i)=>({...claim,id:'multi-'+i,text:'第'+i+'条'}));
+    latestAiSuggestion={...claim,id:'multi',text:multiline};renderAiSuggestion();
+    if(!aiSuggestionRoot().querySelector('[data-suggestion-count]').textContent.includes('7'))throw Error('missing queue count');
+    await acceptAiSuggestion(multiline);
+    if(!(await window.brevia.meeting.get({meeting_id:meeting.id})).notes.endsWith(multiline)||latestAiSuggestion.id!=='multi-0')throw Error('multiline notes lost text or suggestions');
+    clearPendingAiSuggestions();
+    if(!aiSuggestionRoot().hidden||latestAiSuggestion||aiSuggestionQueue.length)throw Error('old suggestion survived template change');
+    liveNotesEditor.setMode(richMode);
     latestAiSuggestion={...claim,id:'live-topic-ignore',type:'topic',text:'忽略的话题'};renderAiSuggestion();
     aiSuggestionRoot().querySelector('[data-ai-ignore]').click();
     if(!aiSuggestionRoot().hidden||currentNotesMarkdown().includes('忽略的话题'))throw Error('topic ignore changed notes or kept the card');
@@ -2396,6 +2555,12 @@ try {
       if(scope==='summary' && Math.abs(b.width-Math.max(290,(a.width+b.width)*0.36))>2)throw Error('cause analysis must use the narrower column');
       if(rail.querySelectorAll('brevia-cause-tree').length!==1||rail.querySelectorAll('.cause-tree-spine').length!==1)throw Error('disconnected cause trees');
     }
+    const toggle=document.querySelector('.cause-toggle'),tree=document.querySelector('.detail-cause-rail');
+    if(!toggle.checkVisibility())throw Error('missing cause toggle');
+    toggle.click();await settle();
+    if(tree.checkVisibility()||toggle.getAttribute('aria-expanded')!=='false')throw Error('cause rail failed to collapse');
+    toggle.click();await settle();
+    if(!tree.checkVisibility()||toggle.getAttribute('aria-expanded')!=='true')throw Error('cause rail failed to reopen');
     const body=document.querySelector('.summary-body');
     const chapter=body.querySelector('[data-summary-section="2"]');
     body.scrollTop=chapter.offsetTop;chapter.scrollIntoView({block:'start'});await settle();
@@ -2531,6 +2696,7 @@ try {
       const reading=document.querySelector('.final-transcript'),panel=reading.querySelector('[data-detail-panel="'+tab+'"]');
       if(!reading.querySelector('.detail-cause-empty'))throw Error(tab+'：缺少原因图空态');
       if(reading.querySelector('[data-evidence-id]'))throw Error(tab+'：空态仍显示旧版原因');
+      if(reading.querySelector('.detail-cause-rail').checkVisibility()||document.querySelector('.cause-toggle').checkVisibility())throw Error(tab+'：空原因树占用阅读区');
     }
   })()`);
   await captureCorrection('transcript-without-cause-rail');
@@ -3108,7 +3274,7 @@ try {
         if(code!=='zh' && t('全局快捷键')==='全局快捷键')errors.push(code+': missing shortcut translation');
       }
       applyLanguage('zh');
-      toast.classList.remove('visible');
+      dismissToast();
       button().scrollIntoView({block:'center'});
       const groups=[...document.querySelectorAll('.desktop-shortcut')];
       const reference=document.querySelector('#preferences-basics .preference-control').getBoundingClientRect();
@@ -3362,6 +3528,12 @@ try {
     refined_model_id: 'test',
   });
   dragStore.finishImportedMeeting(dragMeeting.id, 0);
+  const secondDragMeeting = dragStore.createMeeting({
+    title: 'Batch move regression',
+    language: 'zh',
+    refined_model_id: 'test',
+  });
+  dragStore.finishImportedMeeting(secondDragMeeting.id, 0);
   dragStore.close();
   const workspaceDrag = await client.send('Runtime.evaluate', {
     expression: `(async()=>{
@@ -3384,6 +3556,14 @@ try {
         fire(row(),'dragstart');
         const source=row().closest('[data-sidebar-workspace]');
         if(!fire(source,'dragover'))throw new Error('Same workspace accepted');
+        const center=node=>{const rect=node.getBoundingClientRect();return rect.x+rect.width/2;};
+        const addX=center(document.querySelector('.navigation-library-heading .new-workspace svg'));
+        const toggleX=center(source.querySelector('.workspace-folder'));
+        if(document.querySelector('#workspace-selector svg,.sidebar-workspace-toggle > svg'))throw new Error('Unexpected workspace chevron');
+        for(const header of meetingList.querySelectorAll('.sidebar-workspace-header')){
+          if(Math.abs(center(header.querySelector('.sidebar-workspace-add svg'))-addX)>1||Math.abs(center(header.querySelector('.workspace-folder'))-toggleX)>1)throw new Error('Workspace action columns shifted');
+        }
+        if(Math.abs(center(group().querySelector('.sidebar-workspace-edit'))-center(document.querySelector('#meeting-selection-toggle')))>1)throw new Error('Workspace secondary controls misaligned');
         if(fire(group(),'dragover')||!group().classList.contains('is-drop-target'))throw new Error('Collapsed target not accepting drag');
         if(getComputedStyle(group()).outlineStyle!=='dashed')throw new Error('Drop target outline missing');
         window.brevia.workspace.assign=async()=>{throw new Error('Expected drag failure');};
@@ -3425,6 +3605,48 @@ try {
           if(sidebarPointerDrag||draggedMeetingId||document.querySelector('.is-drop-target'))throw new Error('Detached source did not cancel');
           renderMeetingList();
         }finally{window.__BREVIA_PLATFORM__=platform;delete pointerRow.setPointerCapture;delete pointerRow.hasPointerCapture;}
+        // Let the Windows drag's synthetic-click guard expire before the next gesture.
+        await new Promise(resolve=>setTimeout(resolve,0));
+        const secondId=${JSON.stringify(secondDragMeeting.id)};
+        const second=()=>meetingList.querySelector('[data-meeting-id="'+CSS.escape(secondId)+'"]');
+        const selection=document.querySelector('#meeting-selection-toggle');
+        if(!selection.checkVisibility({opacityProperty:true}))throw Error('Selection is not discoverable');
+        const selectBoth=()=>{
+          selection.click();
+          row().click();second().querySelector('[data-select-meeting]').click();
+          if(selectedMeetingKeys.size!==2)throw Error('Cannot select meetings in different workspaces');
+        };
+        selectBoth();
+        const move=batchToolbar.querySelector('[data-batch-move]');
+        if(!move.checkVisibility()||move.disabled)throw Error('Missing move command');
+        move.click();
+        const destination=document.querySelector('.workspace-picker[data-moving] [data-workspace-id=""]');
+        if(!destination?.checkVisibility())throw Error('No public destination');
+        destination.click();
+        const waitForBatch=async()=>{
+          for(let i=0;i<120 && batchOperationBusy;i++)await new Promise(r=>setTimeout(r,25));
+          if(batchOperationBusy||meetingSelectionMode||selectedMeetingKeys.size)throw Error('Batch operation did not finish');
+        };
+        await waitForBatch();
+        if(current().workspaceId)throw Error('Batch move to public failed');
+        selectBoth();
+        fire(row(),'dragstart');fire(group(),'drop');await waitForBatch();
+        for(const meeting_id of [meeting.id,secondId]){
+          if((await window.brevia.meeting.get({meeting_id})).workspace_id!==created.id)throw Error('Group drag did not persist');
+        }
+        selectBoth();
+        const erase=batchToolbar.querySelector('[data-batch-delete]');
+        erase.click();
+        if(selectedMeetingKeys.size!==2||batchOperationBusy)throw Error('Short click deleted meetings');
+        erase.focus();
+        erase.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+        for(let i=0;i<110&&meetingSelectionMode;i++)await new Promise(r=>setTimeout(r,25));
+        erase.dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}));
+        await waitForBatch();
+        if(row()||second())throw Error('Hold did not delete the selection');
+        for(const meeting_id of [meeting.id,secondId])await window.brevia.meeting.restore({meeting_id});
+        await refreshBackendMeetings(false);
+        await assignMeetingToWorkspace(secondId,'');
         return true;
       }finally{
         window.brevia.workspace.assign=assign;
@@ -3434,6 +3656,8 @@ try {
         collapsedSidebarWorkspaces.delete(created.id);
         await window.brevia.meeting.delete({meeting_id:meeting.id});
         await window.brevia.meeting.purge({meeting_id:meeting.id});
+        await window.brevia.meeting.delete({meeting_id:${JSON.stringify(secondDragMeeting.id)}});
+        await window.brevia.meeting.purge({meeting_id:${JSON.stringify(secondDragMeeting.id)}});
         await refreshBackendMeetings(false);
       }
     })()`,
@@ -3558,7 +3782,10 @@ try {
       const firstText=detail.querySelector('.segment-copy p,.refined-fulltext-body')?.textContent?.trim().slice(0,4)||'';
       search.value=firstText;search.dispatchEvent(new Event('input',{bubbles:true}));
       const mirrored=resultsPanel.querySelector('[data-transcript-search]').value===firstText && resultsPanel.querySelectorAll('.transcript-search-result').length>0;
-      resultsPanel.querySelector('[data-close-transcript-search]').click();
+      const closeSearch=resultsPanel.querySelector('[data-close-transcript-search]');
+      const closeBounds=closeSearch.getBoundingClientRect();
+      if(!closeSearch.contains(document.elementFromPoint(closeBounds.x+closeBounds.width/2,closeBounds.y+closeBounds.height/2)))throw Error('search close button is covered');
+      closeSearch.click();
       const searchRestored=resultsPanel.hidden&&detail.querySelector('.notes').hidden&&document.activeElement===search;
       search.value=''; search.dispatchEvent(new Event('input',{bubbles:true}));
       openReviewDocument('summary');
@@ -3701,7 +3928,13 @@ try {
       if(onboardingPage) await dismissOnboardingPage();
       await openOnboardingSetup();
       const cards = [...onboardingPage.querySelectorAll('.onboarding-model-card')];
+      const voiceCard = cards.shift();
+      const voice = voiceCard.querySelector('input');
+      voiceCard.click();
+      if(voice.value!=='eres2net-base-3dspeaker-zh'||!voice.checked||!voice.disabled||voiceCard.querySelector('.asr-badge')?.textContent!==t('必需')) errors.push('required voiceprint model');
+      if(onboardingPage.querySelector('.onboarding-bundled').textContent.includes('ERes2Net')) errors.push('voiceprint shown as bundled');
       const choices = cards.map(card => card.querySelector('input'));
+      if (choices.some(input => input.disabled)) errors.push('transcription models must remain selectable');
       const expected = refinedModels().filter(model => !model.bundled).map(model => model.id);
       if (choices.map(input => input.value).join() !== expected.join()) errors.push('onboarding platform model list');
       if (choices.filter(input => input.checked).map(input => input.value).join() !== onboardingRecommendedModelId()) errors.push('onboarding recommended model');
@@ -3714,19 +3947,32 @@ try {
       const last=choices.at(-1);
       const next=onboardingPage.querySelector('[data-download-onboarding-models]');
       const footer=next.getBoundingClientRect().bottom;
-      const previousPath=modelPaths.get(last.value);
-      const wasChecked=last.checked;
+      const previousPaths=new Map(modelPaths);
+      const wasChecked=choices.map(input=>input.checked);
       try {
+        for(const input of [voice,...choices])modelPaths.delete(input.value);
+        for(const input of choices)input.checked=false;
+        updateOnboardingSetup();
+        const estimate=onboardingPage.querySelector('[data-onboarding-estimate]');
+        const guard=onboardingPage.querySelector('[data-onboarding-guard]');
+        if(!next.disabled||guard.hidden||onboardingModelIds.join()!==voice.value||estimate.textContent!==formatBytes(modelSize(voice.value)))errors.push('voiceprint alone cannot produce captions');
+        modelPaths.set(voice.value,'/fixture/voice');
+        updateOnboardingSetup();
+        if(!next.disabled||onboardingModelIds.length||estimate.textContent!==formatBytes(0))errors.push('installed voiceprint is not an ASR or download');
+        modelPaths.set(last.value,'/fixture/asr');
+        updateOnboardingSetup();
+        if(next.disabled||!guard.hidden||onboardingModelIds.length)errors.push('installed ASR permits continuing without new downloads');
+        modelPaths.delete(voice.value);
         modelPaths.delete(last.value);
         last.focus();
         last.click();
-        const estimate=onboardingPage.querySelector('[data-onboarding-estimate]');
-        const bytes=choices.filter(input=>input.checked&&!modelPaths.has(input.value)).reduce((total,input)=>total+modelSize(input.value),0);
-        if (!last.checked || estimate.textContent!==formatBytes(bytes) || !onboardingModelIds.includes(last.value)) errors.push('optional model download estimate');
+        const bytes=modelSize(voice.value)+modelSize(last.value);
+        if (next.disabled || !last.checked || estimate.textContent!==formatBytes(bytes) || onboardingModelIds.join()!==[voice.value,last.value].join()) errors.push('optional model download estimate');
         if (Math.abs(next.getBoundingClientRect().bottom-footer)>1 || footer>innerHeight+1) errors.push('onboarding actions moved during model selection');
       } finally {
-        if (previousPath) modelPaths.set(last.value,previousPath);
-        last.checked=wasChecked;
+        modelPaths.clear();
+        for(const [id,path] of previousPaths)modelPaths.set(id,path);
+        choices.forEach((input,i)=>{input.checked=wasChecked[i];});
         updateOnboardingSetup();
       }
       await dismissOnboardingPage();
@@ -3754,7 +4000,35 @@ try {
         verifyMeter('[data-onboarding-mic-level]',true);
         await dismissOnboardingPage();
         setPrepareMode('record');renderCaptureMode('mic');await showView('prepare');
-        verifyMeter('#mic-level',true);
+        const wave=document.querySelector('#mic-level');
+        const beforePermission = permissionStatus;
+        try {
+          const authorize=prepareForm.querySelector('.compose-permission button');
+          for(const microphone of ['not-determined','denied']) {
+            permissionStatus={...beforePermission,microphone};
+            renderPrepareAudioSources();
+            if(wave.checkVisibility()||!authorize.checkVisibility()||!authorize.closest('#mic-input-state')||authorize.scrollWidth>authorize.clientWidth+1)errors.push('authorization should replace the meter without clipping');
+          }
+          permissionStatus={...beforePermission,microphone:'granted'};
+          renderPrepareAudioSources();
+          if(authorize.checkVisibility()||!wave.checkVisibility())errors.push('granted permission did not restore the meter');
+        } finally {
+          permissionStatus=beforePermission;
+          renderPrepareAudioSources();
+        }
+        if(!wave.checkVisibility()||wave.childElementCount!==13||wave.scrollWidth>wave.clientWidth+1||getComputedStyle(wave).maskImage!=='none')errors.push('clipped or missing microphone waveform');
+        sampleInput(0,true);
+        const bars=[...wave.children];
+        breviaClient.onLevel('mic',.5);
+        await new Promise(requestAnimationFrame);
+        const peak=()=>Number(wave.lastElementChild.style.getPropertyValue('--sample'));
+        const first=peak();
+        await new Promise(requestAnimationFrame);
+        if(!reducedWave.matches&&(!(first>0)||peak()<=first||!Number(wave.lastElementChild.previousElementSibling.style.getPropertyValue('--sample'))))errors.push('waveform did not animate between input samples');
+        if(bars.some((bar,i)=>bar!==wave.children[i]))errors.push('waveform rebuilt its bars');
+        breviaClient.onLevel('mic',0);
+        if(Number(wave.style.getPropertyValue('--level'))!==0)errors.push('meter did not register silence');
+        sampleInput(0,true);
         breviaClient.state.meeting={...(saved.meeting||currentMeetingDetail),tags:[]};
         breviaClient.state.inputs={mic:true,system:false};
         meetingActive=true;await showView('live');
@@ -3769,11 +4043,36 @@ try {
       if(!onboardingPage.querySelector('.onboarding-shared-service [data-configure-ai-summary]')) errors.push('shared service not separated');
       await dismissOnboardingPage();
       await showView('home');
+      const railPositions=()=>{
+        const toolbar=document.querySelector('.window-actions');
+        const controls=['a[href="https://github.com/zerolovesea/Brevia"]','[data-home-library]','[data-home-minutes]','[data-home-device]','#open-glossary','.window-settings','#theme-toggle'];
+        return controls.map(selector=>{
+          const button=toolbar.querySelector(selector),icon=button?.querySelector('svg');
+          const visible=node=>node?.checkVisibility({opacityProperty:true,visibilityProperty:true})&&node.getBoundingClientRect().width>0&&node.getBoundingClientRect().height>0;
+          if(!visible(button)||!visible(icon)){
+            errors.push(activeView+': missing toolbar icon '+selector);
+            return [];
+          }
+          const {x,y,width,height}=button.getBoundingClientRect();
+          return [x,y,width,height,button.contains(document.elementFromPoint(x+width/2,y+height/2))];
+        });
+      };
+      const rail=railPositions();
+      if(rail.some(r=>!r[4]))errors.push('unreachable meeting toolbar');
       for(const destination of ['all-meetings','recently-deleted']) {
         await showView('settings');
         await openModal('models');
+        if(JSON.stringify(railPositions())!==JSON.stringify(rail))errors.push('settings toolbar moved or covered');
         if(!document.querySelector('.app-shell').classList.contains('is-settings-view')) errors.push('settings layout state missing');
         await showLibraryNav(destination);
+        if(destination==='recently-deleted'){
+          const toggle=document.querySelector('#meeting-selection-toggle');
+          toggle.click();
+          const back=document.querySelector('#trash-back').getBoundingClientRect();
+          const toolbar=batchToolbar.getBoundingClientRect();
+          if(!back.width || !toolbar.height || back.right>toggle.getBoundingClientRect().left || back.bottom>toolbar.top || toolbar.bottom>meetingList.getBoundingClientRect().top)errors.push('trash navigation overlaps selection toolbar');
+          toggle.click();
+        }
         if(activeView!=='home' || activeLibraryNav!==destination || !settingsModal.hidden || document.querySelector('.app-shell').inert || document.querySelector('.app-shell').classList.contains('is-settings-view')) errors.push('settings navigation blocked '+destination);
       }
       await showView('settings');
@@ -3782,15 +4081,21 @@ try {
       await new Promise(resolve=>setTimeout(resolve,300));
       if(onboardingPage || document.body.classList.contains('modal-open')) errors.push('AI settings still cover library');
       showRefinementProgress(42,100,'视觉回归任务',currentMeetingDetail.id,'正在识别');
-      miniPlayback.hidden=false;syncTaskCardStack(miniPlayback);
+      miniMeeting.hidden=false;syncTaskCardStack(miniMeeting);
       const taskSummary=document.querySelector('[data-task-summary]');
       if(taskCards.classList.contains('is-collapsed'))taskSummary.click();
       const r=refinementCard.getBoundingClientRect(),bar=refinementBar.parentElement.getBoundingClientRect();
       if(bar.height<3 || bar.top<r.top || bar.bottom>r.bottom+.5 || refinementBar.parentElement.getAttribute('aria-valuenow')!=='42') errors.push('rear task progress hidden');
       taskSummary.click();
       if(getComputedStyle(taskCards).display!=='none'||taskSummary.getAttribute('aria-expanded')!=='false') errors.push('task stack cannot collapse');
+      setLibraryVisible(false);
+      await new Promise(resolve=>setTimeout(resolve,350));
       taskSummary.click();
       if(getComputedStyle(taskCards).display==='none'||taskSummary.getAttribute('aria-expanded')!=='true') errors.push('task stack cannot restore');
+      await new Promise(resolve=>setTimeout(resolve,300));
+      const cardBounds=taskCards.getBoundingClientRect();
+      if(!taskCards.checkVisibility({opacityProperty:true,visibilityProperty:true})||!taskCards.contains(document.elementFromPoint(cardBounds.x+cardBounds.width/2,cardBounds.y+cardBounds.height/2)))errors.push('collapsed library hides task popover');
+      setLibraryVisible(true);
       miniPlayback.hidden=true;refinementCard.hidden=true;
       miniMeeting.hidden=false;syncTaskCardStack(miniMeeting);
       await showView('settings');
@@ -3804,17 +4109,53 @@ try {
       if(activeView!=='settings'||taskSummary.getAttribute('aria-expanded')!=='false'||getComputedStyle(taskCards).display!=='none')errors.push('task summary cannot collapse in settings');
       await showView('home');
       miniMeeting.hidden=true;
-      for(const tone of ['success','error','info']) {
+      for(const tone of ['success','deleted','error','info','pending']) {
         showToast(t('工作区已创建'),undefined,tone);
-        if(!toast.querySelector('.toast-status-mark svg') || getComputedStyle(toast).borderRadius!=='8px' || toast.dataset.tone!==tone || toast.getAttribute('role')!==(tone==='error'?'alert':'status')) errors.push('legacy notification '+tone);
+        const box=toast.getBoundingClientRect();
+        if(!toast.matches(':popover-open')||!toast.querySelector('.toast-remaining')||parseFloat(getComputedStyle(toast).borderRadius)<box.height/2||Math.abs(box.x+box.width/2-innerWidth/2)>1||toast.dataset.tone!==tone||toast.getAttribute('role')!==(tone==='error'?'alert':'status'))errors.push('status capsule '+tone);
       }
-      toast.classList.remove('visible');
+      const pendingClock=toastClock;
+      showToast(t('已保存'),{label:t('重试'),run:()=>showToast(t('已删除'),undefined,'deleted')},'success');
+      toast.dispatchEvent(new PointerEvent('pointerenter'));
+      if(toastClock.playState!=='paused')errors.push('capsule did not pause on hover');
+      toast.querySelector('button').focus();
+      toast.dispatchEvent(new PointerEvent('pointerleave'));
+      if(pendingClock.playState!=='idle'||toastClock.playState!=='paused')errors.push('capsule did not replace or pause');
+      toast.querySelector('button').blur();
+      if(toastClock.playState!=='running')errors.push('capsule did not resume');
+      toast.querySelector('button').click();
+      if(!toast.matches(':popover-open')||toast.dataset.tone!=='deleted'||toast.querySelector('button'))errors.push('action dismissed next capsule');
+      toastClock.finish();
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      if(toast.matches(':popover-open')||toast.classList.contains('visible'))errors.push('capsule did not expire');
+      const beforeWarning={meeting:breviaClient.state.meeting,active:meetingActive};
+      meetingActive=false;breviaClient.state.meeting=null;
+      showLiveCaptionUnavailable('failed-start','diagnostic');
+      showToast('failure',undefined,'error');dismissToast();
+      if(toast.matches(':popover-open'))errors.push('premature warning before capture started');
+      showLiveCaptionUnavailable('test-warning','diagnostic');
+      meetingActive=true;breviaClient.state.meeting={id:'test-warning'};
+      presentCaptionNotice();
+      const notice=toast.querySelector('#live-transcription-unavailable');
+      if(!notice||toastClock||!toast.matches(':popover-open'))errors.push('persistent warning missing');
+      notice.querySelector('summary').click();
+      const icon=notice.querySelector('.toast-status-mark').getBoundingClientRect();
+      const copy=notice.querySelector('p').getBoundingClientRect();
+      if(!copy.height||icon.right>copy.left||copy.right>notice.querySelector('button').getBoundingClientRect().left)errors.push('warning layout');
+      showToast(t('已保存'),undefined,'success');
+      dismissLiveCaptionUnavailable('test-warning');
+      dismissToast();
+      if(!notice.isConnected||!notice.querySelector('details').open||toastClock)errors.push('persistent warning did not resume');
+      notice.querySelector('button').click();
+      if(liveCaptionNotice||toast.matches(':popover-open'))errors.push('warning did not close');
+      meetingActive=beforeWarning.active;breviaClient.state.meeting=beforeWarning.meeting;
       const actions=document.querySelector('.window-actions');
-      const center=actions.getBoundingClientRect().top+actions.getBoundingClientRect().height/2;
-      const visibleActions=[...actions.children].filter(element=>element.checkVisibility());
-      for(const [index,e] of visibleActions.entries()) {
-        const r=e.getBoundingClientRect();if(Math.abs(r.top+r.height/2-center)>1) errors.push('window action alignment');
-        if(index&&Math.abs(r.left-visibleActions[index-1].getBoundingClientRect().right-8)>1)errors.push('window action spacing');
+      const bounds=actions.getBoundingClientRect();
+      const visibleActions=[...actions.children].filter(element=>element.checkVisibility()).map(element=>element.getBoundingClientRect()).sort((a,b)=>a.top-b.top);
+      if(visibleActions.length<5)errors.push('library tools missing');
+      for(const [index,r] of visibleActions.entries()){
+        if(Math.abs(r.left+r.width/2-bounds.left-bounds.width/2)>1)errors.push('tool alignment');
+        if(index&&r.top<visibleActions[index-1].bottom+4)errors.push('tool overlap');
       }
       return errors;
     })()`,
@@ -3823,7 +4164,7 @@ try {
   });
   check(
     Array.isArray(finalAtlasControls.result?.value) && !finalAtlasControls.result.value.length,
-    `电平、首启选型、共享 AI、任务进度及通知：${JSON.stringify(finalAtlasControls.result?.value || finalAtlasControls.exceptionDetails)}`,
+    `电平、首启选型、共享 AI、任务进度及通知：${JSON.stringify(finalAtlasControls.exceptionDetails || finalAtlasControls.result?.value)}`,
   );
   const detailToolChecks = await client.send('Runtime.evaluate', {
     expression: `(async()=>{
@@ -3883,21 +4224,90 @@ try {
         await new Promise(requestAnimationFrame);
         button.scrollIntoView({block:'nearest'});await new Promise(requestAnimationFrame);
         const r=button.getBoundingClientRect(),v=view.getBoundingClientRect(),formBounds=prepareForm.getBoundingClientRect();
-        const workspace=prepareForm.querySelector('.compose-workspace').getBoundingClientRect();
-        if(!visible(button)||r.left<formBounds.left||r.right>formBounds.right+1||formBounds.width>741)errors.push(mode+': start action escaped the centered composer');
-        if(r.top<workspace.bottom-1||r.top-workspace.bottom>40)errors.push(mode+': start action is detached from the form');
+        const stage=prepareForm.querySelector('.compose-import-stage').getBoundingClientRect();
+        if(!visible(button)||r.left<formBounds.left||r.right>formBounds.right+1||formBounds.width>791)errors.push(mode+': start action escaped the centered composer');
+        if(mode==='import'&&(r.top<stage.bottom-1||r.top-stage.bottom>40))errors.push(mode+': start action is detached from the form');
         if(r.top<v.top-1||r.bottom>v.bottom+1||view.scrollWidth>view.clientWidth+1)errors.push(mode+': start action cannot be reached without horizontal overflow');
         view.scrollTop=view.scrollHeight;await new Promise(requestAnimationFrame);
         if(!visible(button))errors.push(mode+': submit action is unreachable after scrolling');
         view.scrollTop=0;
       }
       setPrepareMode('record');await showView('prepare');
+      const original=meetingTabs.draftKey,context=agendaField.value;
+      agendaField.value='Draft A';
+      document.querySelector('.document-new').click();
+      const second=meetingTabs.draftKey;
+      if(original===second||agendaField.value)errors.push('tabs: new draft inherited context');
+      agendaField.value='Draft B';
+      const tabFor=key=>document.querySelector('.background-tab[data-tab-key="'+key+'"]');
+      tabFor(original).querySelector('[data-open-document]').click();
+      if(agendaField.value!=='Draft A')errors.push('tabs: context lost');
+      const waiting=pendingModelTasks.get('meeting.start:new');
+      queueModelTask('meeting.start',{},['test-offline'],{draftKey:second});
+      tabFor(second).querySelector('[data-close-document]').click();
+      if(pendingModelTasks.has('meeting.start:new'))errors.push('tabs: closed draft still scheduled to record');
+      if(waiting)pendingModelTasks.set('meeting.start:new',waiting);
+      if(tabFor(second)||meetingTabs.draftKey!==original)errors.push('tabs: close affected active draft');
+      agendaField.value=context;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      const agenda=prepareForm.querySelector('.meeting-agenda').getBoundingClientRect();
+      const startButton=prepareForm.querySelector('.compose-submit').getBoundingClientRect();
+      if(!agenda.width||agenda.bottom>startButton.top||startButton.top-agenda.bottom>28) errors.push('agenda and start control must share the same surface');
+      const icons=['.compose-source-switch > svg','.form-grid label:nth-child(2) > svg','#mic-device-setting [data-interface-icon] svg','.compose-translation label > svg'].map(s=>prepareForm.querySelector(s)?.getBoundingClientRect());
+      if(icons.some(r=>!r?.width || Math.abs(r.top+r.height/2-startButton.top-startButton.height/2)>1))errors.push('capture: source, language, microphone and translation icons must share a center line');
+      for(const selector of ['#mic-device-mount','.compose-translation']){
+        const trigger=prepareForm.querySelector(selector+' .flow-select-toggle');
+        trigger.click();
+        if(!visible(trigger)||!visible(trigger.parentElement.querySelector('[role=option]')))errors.push('direct choice not reachable: '+selector);
+        trigger.click();
+      }
+      const modelToggle=prepareForm.querySelector('.prepare-model-select .flow-select-toggle');
+      modelToggle.click();
+      const downloadButton=prepareForm.querySelector('[data-prepare-download]');
+      if(!downloadButton || !visible(downloadButton) || downloadButton.closest('[data-flow-select-choice]'))errors.push('prepare: separate model download action missing');
+      modelToggle.click();
       const primaryFields=[...prepareForm.querySelectorAll('.form-grid label')];
       if(primaryFields.length!==2||primaryFields.some(field=>field.getBoundingClientRect().width<=0)||!visible(prepareForm.querySelector('section.prepare-options [name=meeting-speakers]').closest('label')))errors.push('record: core fields or visible processing options missing');
       const speakerInput=prepareForm.querySelector('[name="meeting-speakers"]');
       const previousSpeakers=speakerInput.value;
-      prepareForm.querySelector('section.prepare-options [data-flow-select-choice="summary-template"][data-value=interview]').click();
-      speakerInput.value='4';renderPrepareSelects();setPrepareMode('import');
+      prepareForm.querySelector('[data-prepare-prompts]').click();
+      const prompts=prepareView.querySelector('.prepare-prompt-picker');
+      if(!prompts.matches(':popover-open')||prompts.querySelectorAll('[data-task]').length!==3) errors.push('prepare: missing prompt tasks');
+      prompts.querySelector('[data-inspect=weekly]').click();
+      const full=prompts.querySelector('.prompt-full-text');
+      if(full?.textContent!==window.BreviaPromptLibrary.text('summary','weekly',locale)||!visible(full))errors.push('prepare: template preview should show user instructions only');
+      prompts.querySelector('[data-prompt-action=copy]').click();
+      if(prompts.querySelector('input').readOnly||prompts.querySelector('textarea').value!==full.innerText)errors.push('prepare: duplicate must be editable');
+      prompts.querySelector('[data-prompt-action=back]').click();
+      prompts.querySelector('[data-prompt-action=edit]').click();
+      if(prompts.querySelector('textarea')?.value!==full.querySelector('p').textContent)errors.push('prepare: template lost its instructions during edit');
+      prompts.querySelector('textarea').value='Unsaved notes';
+      prompts.querySelector('[data-prompt-action=saveAs]').click();
+      if(prompts.querySelector('textarea').value!=='Unsaved notes'||prompts.querySelector('input').readOnly)errors.push('prepare: save as lost draft');
+      prompts.querySelector('[data-prompt-action=back]').click();
+      if(prompts.querySelector('textarea').value!=='Unsaved notes'||!prompts.querySelector('input').readOnly)errors.push('prepare: save as cancelled into wrong editor');
+      prompts.querySelector('[data-prompt-action=back]').click();
+      prompts.querySelector('[data-prompt-action=back]').click();
+      prompts.querySelector('[data-choice=interview]').click();
+      prompts.querySelector('[data-task=ai_note]').click();
+      prompts.querySelector('[data-choice=actions]').click();
+      prompts.querySelector('[data-task=translation]').click();
+      prompts.querySelector('[data-choice=formal]').click();
+      prompts.querySelector('[data-prompt-action=new]').click();
+      if(!visible(prompts.querySelector('textarea'))||!prompts.querySelector('[data-prompt-action=save]').disabled)errors.push('prepare: missing inline prompt editor');
+      prompts.querySelector('textarea').value='Keep my draft';
+      renderPrepareSelects();
+      await new Promise(requestAnimationFrame);
+      if(!prompts.matches(':popover-open')||prompts.querySelector('textarea')?.value!=='Keep my draft')errors.push('prepare: model refresh discarded prompt draft');
+      prompts.querySelector('[data-prompt-action=back]').click();
+      prompts.querySelector('[data-prompt-action=done]').click();
+      const choices=promptSettings.preparedChoices(new FormData(prepareForm),false);
+      if(choices.note.id!=='actions'||choices.translation.id!=='formal'||promptSettings.defaultId('translation')!=='general') errors.push('prepare: incorrect template scope');
+      promptSettings.applyPrepared('test-prepared',choices);
+      if(!promptSettings.scenario('translation','test-prepared')||promptSettings.scenario('ai_note','test-prepared')!==choices.note.text)errors.push('prepare: scenario not applied');
+      prepareForm.querySelector('[name=ai_note-template]').value='general';
+      prepareForm.querySelector('[name=translation-template]').value='general';
+      prepareForm.querySelector('[name=meeting-speakers]').value='4';renderPrepareSelects();setPrepareMode('import');
       if(new FormData(prepareForm).get('meeting-speakers')!=='4' || !prepareForm.querySelector('[data-prepare-processing] [name="meeting-speakers"]')) errors.push('prepare: processing values lost when moving fields');
       if(new FormData(prepareForm).get('summary-template')!=='interview'||!prepareForm.querySelector('[data-prepare-processing] [name="summary-template"]')) errors.push('prepare: meeting template missing from import');
       setPrepareMode('record');prepareForm.querySelector('[name="summary-template"]').value='general';prepareForm.querySelector('[name="meeting-speakers"]').value=previousSpeakers;renderPrepareSelects();
@@ -3936,10 +4346,13 @@ try {
         applyLanguage(code);
         for(const mode of ['both','phone']){
           renderCaptureMode(mode);
+          const trigger=prepareForm.querySelector('.compose-source-switch .flow-select-toggle');
+          if(!visible(trigger))errors.push(code+': source trigger hidden');
+          trigger.click();
           const sources=sourceRows();
           const columns=new Set(sources.map(radio=>Math.round(radio.getBoundingClientRect().left)));
           const rows=new Set(sources.map(radio=>Math.round(radio.getBoundingClientRect().top)));
-          if(columns.size!==4||rows.size!==1)errors.push(code+': recording sources are not one horizontal row');
+          if(columns.size!==1||rows.size!==4)errors.push(code+': recording sources must form one vertical menu');
           for(const radio of sources){
             const icon=radio.querySelector('.interface-icon').getBoundingClientRect();
             if(Math.abs(icon.width-icon.height)>0.1||icon.width<13.9) errors.push(code+': recording source icon was squeezed');
@@ -3947,12 +4360,16 @@ try {
           }
           if(sources.some(radio=>!radio.title.trim()))errors.push(code+': recording source title is missing');
           if(sources.filter(radio=>radio.getAttribute('aria-checked')==='true').length!==1)errors.push(code+': recording source selection is ambiguous');
+          trigger.click();
           const meter=prepareForm.querySelector('.capture-status');
+          if(getComputedStyle(meter).display!=='flex'||prepareForm.querySelector('.compose-device-routes [hidden]')?.checkVisibility())errors.push(code+'/'+mode+': legacy capture layout overrides');
           const start=prepareForm.querySelector('.primary-action');
           const overlaps=(a,b)=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;const mr=meter.getBoundingClientRect(),sr=start.getBoundingClientRect(),sourceBounds=prepareForm.querySelector('fieldset').getBoundingClientRect();if(!visible(meter)||!visible(start)||overlaps(mr,sr)||overlaps(sourceBounds,mr)||overlaps(sourceBounds,sr))errors.push(code+'/'+mode+': sources, audio levels or start button overlap '+JSON.stringify({meter:mr,start:sr,source:sourceBounds,meterVisible:visible(meter),startVisible:visible(start)}));
         }
       }
       applyLanguage('zh');
+      renderCaptureMode('system');
+      if(prepareForm.querySelector('#mic-level').checkVisibility()||!prepareForm.querySelector('#system-input-label').checkVisibility())errors.push('system: wrong active input status');
       updateCapturePhones([]);renderCaptureMode('phone');
       if(!prepareForm.querySelector('.primary-action').disabled||!prepareForm.querySelector('#phone-device-mount .flow-select-toggle').disabled) errors.push('phone: empty device list permits recording');
       if(!prepareForm.querySelector('.compose-device-routes [data-capture-phone]')) errors.push('phone: connection entry missing without connected devices');
@@ -3971,6 +4388,34 @@ try {
         }
       }
       applyLanguage('zh');
+      const summaryPage=detail.querySelector('.summary-preview');
+      const previousText=summaryPage.textContent,previousTop=summaryPage.getBoundingClientRect().top;
+      detail.querySelector('[data-regenerate-summary]').click();
+      const chooser=detail.querySelector('.summary-template-workspace');
+      if(!chooser?.checkVisibility()||!chooser.matches(':popover-open')||Math.abs(summaryPage.getBoundingClientRect().top-previousTop)>1||!summaryPage.checkVisibility()||!chooser.querySelector('[data-origin=builtin]'))errors.push('template picker must float without pushing content');
+      chooser.querySelector('[data-choice=weekly]').click();
+      if(chooser.querySelector('[aria-pressed=true]').dataset.choice!=='weekly'||!chooser.querySelector('.template-inspect').textContent.includes(t('周会')))errors.push('summary template preview mismatch');
+      chooser.querySelector('[data-prompt-action=copy]').click();
+      if(chooser.querySelector('textarea').value!==window.BreviaPromptLibrary.text('summary','weekly',locale)||chooser.querySelector('input').readOnly)errors.push('summary template copy missing');
+      chooser.querySelector('[data-prompt-action=back]').click();
+      chooser.querySelector('[data-prompt-action=new]').click();
+      if(chooser.querySelector('textarea')?.value!==''||chooser.querySelector('[data-prompt-action=save]')?.disabled!==true)errors.push('custom prompt editor missing or not empty');
+      chooser.querySelector('[data-prompt-action=back]').click();
+      chooser.querySelector('[data-prompt-action=cancel]').click();
+      if(chooser.isConnected||summaryPage.textContent!==previousText)errors.push('cancel changed summary');
+      const originalSnapshot=window.brevia.prompts.summarySnapshot;
+      const saved={name:t('周会'),text:'Snapshot <b>literal</b> & details'};
+      try{
+        window.brevia.prompts.summarySnapshot=async({meeting_id})=>meeting_id===meeting.id?saved:null;
+        await promptSettings.chooseSummary({...meeting,summary_template:'weekly',summary_template_name:saved.name});
+        const history=detail.querySelector('.summary-template-workspace');
+        if(!history?.querySelector('[data-choice=saved][aria-pressed=true]')||history.querySelector('.template-inspect p').textContent!==saved.text)errors.push('meeting template must preserve the saved version');
+        history.querySelector('[data-prompt-action=copy]').click();
+        if(history.querySelector('textarea').value!==saved.text)errors.push('copied current library instead of saved meeting template');
+        history.dispatchEvent(new Event('cancel'));
+      }finally{
+        window.brevia.prompts.summarySnapshot=originalSnapshot;
+      }
       const player=detail.querySelector('.player'),source=player.querySelector('.player-source');
       if(!source.contains(playerTime)||!source.contains(playerDuration)||!source.textContent.includes('/')) errors.push('playback times separated');
       if (![...player.querySelectorAll('.player-actions .skip')].every(visible) || player.querySelectorAll('.player-actions .skip').length!==2) errors.push('15-second transport controls unreachable');
@@ -3986,10 +4431,10 @@ try {
       detail.querySelector('[data-cancel-inline-summary-edit]').click();
       for(const theme of ['light','dark']){
         applyTheme(theme);
-        const expected=getComputedStyle(document.body).getPropertyValue('--color-surface').trim();
+        const expected=getComputedStyle(detail).getPropertyValue('--color-surface').trim();
         const canvasProbe=document.createElement('span');canvasProbe.style.backgroundColor=expected;document.body.append(canvasProbe);
         const canvasColor=getComputedStyle(canvasProbe).backgroundColor;canvasProbe.remove();
-        if(getComputedStyle(document.body).backgroundColor!==canvasColor||getComputedStyle(player).backgroundColor!==canvasColor) errors.push(theme+': canvas background');
+        if(getComputedStyle(detail).backgroundColor!==canvasColor||getComputedStyle(player).backgroundColor!==canvasColor) errors.push(theme+': canvas background');
         if(getComputedStyle(document.querySelector('.sidebar .new-meeting')).backgroundColor!=='rgba(0, 0, 0, 0)') errors.push(theme+': legacy navigation fill');
       }
       applyTheme('light');applyBackendDetail(meeting);
@@ -4016,6 +4461,25 @@ try {
       document.body.append(host);host.style.cssText='position:fixed;left:200px;top:100px;width:500px;height:500px;z-index:9999;background:white';
       let changes=0;
       const notes=createNotesEditor(host,{onInput:()=>changes++,getHighlightTime:()=>1200});
+      for(const mode of ['rich','markdown']){
+        const longNote='Meeting notes.\\n\\n'.repeat(80)+'hello world';
+        notes.setMarkdown(longNote);notes.setMode(mode);
+        const surface=host.querySelector(mode==='rich'?'.notes-editor':'.notes-input');
+        const find=host.querySelector('[data-notes-find]');
+        surface.style.cssText='height:160px;flex:none;overflow:auto';
+        surface.focus();surface.scrollTop=0;
+        surface.dispatchEvent(new KeyboardEvent('keydown',{key:'f',ctrlKey:true,bubbles:true,cancelable:true}));
+        if(document.activeElement!==find)errors.push(mode+' find did not open with focus');
+        for(const query of ['h','he','hello']){
+          find.value=query;
+          find.dispatchEvent(new Event('input',{bubbles:true}));
+          if(document.activeElement!==find)errors.push(mode+' find moved focus to notes');
+        }
+        find.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        if(document.activeElement!==surface || notes.getMarkdown()!==longNote||changes)errors.push(mode+' find changed notes');
+        if(!surface.scrollTop)errors.push(mode+' find missed the end of a long note');
+      }
+      notes.setMode('rich');
       notes.setMarkdown('普通笔记');
       const quote='明确验收范围，保留完整原文 <unsafe> **plain** '.repeat(12).trim();
       if(!notes.addHighlight(1200,quote)||notes.addHighlight(1200,quote)||notes.addHighlight(-1,quote))errors.push('highlight validation/dedup');
@@ -4062,6 +4526,47 @@ try {
   );
 
   // 底栏工具与收起侧栏在最小窗口和双语主题下都保留稳定位置。
+  // 在旧的 850px 断点以内核对真实级联，避免高权重 :has() 或媒体规则抢占桌面布局。
+  await client.send('Emulation.setDeviceMetricsOverride', {
+    width: 760,
+    height: 680,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const compactCascade = await client.send('Runtime.evaluate', {
+    expression: `(async()=>{
+      const previous=activeView,wasActive=meetingActive,previousTheme=theme,errors=[];
+      try {
+        if(innerWidth>850) errors.push('compact breakpoint not active');
+        for(const view of ['live','settings','detail']){
+          meetingActive=view==='live';
+          await showView(view);
+          const workspace=document.querySelector('#desktop-app .workspace');
+          const style=getComputedStyle(workspace);
+          if(style.overflow!=='hidden'||style.paddingBottom!=='0px')errors.push(view+': workspace escapes its grid');
+          if(view==='live'&&!document.querySelector('#timer').checkVisibility())errors.push('timer hidden');
+          if(view==='detail'&&getComputedStyle(document.querySelector('#detail-view .player')).position==='fixed')errors.push('player pinned to window');
+          if(view==='settings'){
+            applyTheme('dark');
+            await openModal('glossary');
+            const panel=settingsModal.querySelector('.preferences-workspace');
+            const general=document.querySelector('#settings-view .preferences-workspace');
+            if(!panel||!general||getComputedStyle(panel).borderTopColor!==getComputedStyle(general).borderTopColor)errors.push('dark settings borders differ');
+            closeModal();
+          }
+        }
+      }finally{
+        applyTheme(previousTheme);meetingActive=wasActive;await showView(previous);
+      }
+      return errors;
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    compactCascade.result?.value?.length === 0,
+    `窄窗口样式覆盖：${JSON.stringify(compactCascade)}`,
+  );
   const liveToolbarErrors = [];
   await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 800, y: 100 });
   for (const width of [880, 1280]) {
@@ -4092,6 +4597,9 @@ try {
         }
 
         if(studio.querySelector('.control-source'))errors.push('unexpected live input source');
+        const libraryToggle=document.querySelector('#library-toggle');
+        if(libraryToggle.getAttribute('aria-expanded')!=='false')errors.push('entering live view should collapse the library');
+        libraryToggle.click();
         for(const [code,theme] of Object.keys(catalog).map(code=>[code,code==='zh'?'light':'dark'])){
           applyLanguage(code);applyTheme(theme);renderLiveModelControl();
           await new Promise(resolve=>setTimeout(resolve,300));
@@ -4182,7 +4690,7 @@ try {
         const mark=host.querySelector('.save-state-mark'),style=getComputedStyle(mark);
         if(state==='saved' && (!mark.querySelector('svg')||style.backgroundColor==='rgba(0, 0, 0, 0)')) errors.push('saved circular check');
         if(state==='dirty' && Math.abs(parseFloat(style.width)-8)>.1) errors.push('dirty dot');
-        if(state==='saving' && style.animationName!=='save-state-spin') errors.push('saving spinner');
+        if(state==='saving' && style.animationName!=='button-spin') errors.push('saving spinner');
         if(state==='failed' && mark.textContent!=='!') errors.push('failure mark');
         host.remove();
       }
@@ -4203,9 +4711,7 @@ try {
       const clearBounds=clear.getBoundingClientRect(),storageViewport=settingsModal.querySelector('.modal-body').getBoundingClientRect();
       if(clearBounds.top<storageViewport.top-1 || clearBounds.bottom>storageViewport.bottom+1)errors.push('storage clear action unreachable');
       clear.click();
-      if(!storageConfirmationPage||!storageConfirmationPage.page.querySelector('.storage-usage-bar')||!storageConfirmationPage.page.inert)errors.push('storage confirmation lost page');
-      settingsModal.querySelector('[data-cancel-confirmation]').click();
-      if(activeModal!=='storage'||document.activeElement!==clear||!settingsModal.querySelector('.storage-usage-bar'))errors.push('storage confirmation return');
+      if(storageConfirmationPage||activeModal!=='storage'||!settingsModal.querySelector('.storage-usage-bar')||!clear.hasAttribute('data-hold'))errors.push('storage must require an uninterrupted hold');
       closeModal();await new Promise(resolve=>setTimeout(resolve,250));await showView('home');
       const originalWorkspace=activeWorkspaceId,workspace=workspaces.find(w=>w.id===originalWorkspace)||workspaces[0];
       if(workspace){
@@ -4216,10 +4722,12 @@ try {
         const popup=document.querySelector('.workspace-dialog:popover-open');
         if(!popup||!popup.querySelector('[data-delete-workspace]')||popup.querySelector('[name=name]').value!==workspace.name||popup.getBoundingClientRect().bottom>innerHeight)errors.push('workspace edit popover');
         const name=popup.querySelector('[name=name]'),desc=popup.querySelector('[name=description]');name.value='draft name';desc.value='draft description';const erase=popup.querySelector('[data-delete-workspace]');erase.click();
-        if(!settingsModal.matches(':popover-open')||!popup.matches(':popover-open')||document.querySelector('.app-shell').inert)errors.push('workspace deletion replaced draft editor');
+        erase.focus();erase.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
+        if(!erase.hasAttribute('data-holding'))errors.push('workspace hold not started');
         document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        if(erase.hasAttribute('data-holding'))errors.push('workspace hold not cancelled');
         if(!settingsModal.hidden||!popup.matches(':popover-open')||name.value!=='draft name'||desc.value!=='draft description')errors.push('workspace deletion cancelled but draft lost');
-        document.querySelector('.workspace-dialog [data-close-modal]').click();toast.classList.remove('visible');await new Promise(resolve=>setTimeout(resolve,250));await switchWorkspace(originalWorkspace);
+        document.querySelector('.workspace-dialog [data-close-modal]').click();dismissToast();await new Promise(resolve=>setTimeout(resolve,250));await switchWorkspace(originalWorkspace);
       }
       return errors;
     })()`,
@@ -4260,7 +4768,7 @@ try {
       const errors=[];
       const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
       const wait=async(predicate)=>{const deadline=Date.now()+5000;while(!predicate()){if(Date.now()>deadline)throw Error('settings save timed out');await pause();}};
-      const originalPrompts=await window.brevia.prompts.get();
+      if('get' in window.brevia.prompts||'save' in window.brevia.prompts)errors.push('obsolete prompt API');
       const originalTemplates=await window.brevia.prompts.templates();
       const originalOptimize=window.brevia.prompts.optimize;
       const originalSummary=summaryConfig;
@@ -4268,7 +4776,7 @@ try {
       try {
         await window.brevia.agent.settings.save({enabled:false,permissions:{read:true,infer:false,record:false}});
         await showView('settings');await openModal('agent-settings');
-        if(settingsModal.querySelector('[role=switch],[data-agent-permission]'))errors.push('retired agent permission switches remain');
+        if(settingsModal.querySelector('[role=switch]:not([data-agent-glossary]),[data-agent-permission]'))errors.push('retired agent permission switches remain');
         if(['guide','mcp','cli'].some(kind=>!settingsModal.querySelector('[data-agent-copy="'+kind+'"]')))errors.push('agent integration copy missing');
         if(settingsModal.querySelectorAll('[data-agent-copy=prompt]').length!==3)errors.push('agent prompt examples missing');
         const guide=agentSetupGuide();
@@ -4282,6 +4790,82 @@ try {
           if(!enabled.enabled||['read','infer','record'].some(key=>!enabled.permissions[key]))errors.push('agent access not fully enabled');
           if(settingsModal.querySelector('[data-agent-enable]'))errors.push('agent enable control is stale');
         }
+        if((await window.brevia.agent.settings.get()).permissions.glossary)errors.push('unexpected glossary write grant');
+        const toggleTerms=()=>settingsModal.querySelector('[data-agent-glossary]').click();
+        toggleTerms();await wait(()=>!agentSettingsBusy);
+        if(!(await window.brevia.agent.settings.get()).permissions.glossary)errors.push('glossary opt-in failed');
+        toggleTerms();await wait(()=>!agentSettingsBusy);
+        const existingPicker=window.brevia.glossary.pickTerms;
+        const existingTemplate=window.brevia.glossary.saveTemplate;
+        const previousModels=window.brevia.summary.models;
+        const previousConfig=await window.brevia.summary.config.get();
+        try{
+          window.brevia.glossary.pickTerms=async()=>[{name:'Unique example',meaning:'First'},{name:'Unique example',meaning:'Second'},null];
+          await openModal('glossary');
+          settingsModal.querySelector('[data-scope="public"]').click();
+          let templateSaves=0;
+          window.brevia.glossary.saveTemplate=async()=>{templateSaves++;return true;};
+          await settingsModal.querySelector('[data-glossary-template]').onclick();
+          if(templateSaves!==1)errors.push('glossary template not saved');
+          settingsModal.querySelector('[data-import-json]').click();
+          await wait(()=>settingsModal.querySelectorAll('[data-transfer-preview] dt').length===3);
+          if(settingsModal.querySelector('[name=glossaryTarget]').value!=='public'||settingsModal.querySelector('[data-transfer-preview] [role=switch]').getAttribute('aria-checked')!=='false')errors.push('unsafe glossary preview defaults');
+          settingsModal.querySelector('[data-cancel-import]').click();
+          if((await window.brevia.glossary.list()).entries.some(e=>e.name==='Unique example'))errors.push('preview wrote terms');
+          await openModal('ai-features');
+          settingsModal.querySelector('[name=ai-service-way][value=online]').click();
+          const configForm=()=>settingsModal.querySelector('.summary-model-form');
+          const type=(name,value)=>{const input=configForm().elements[name];input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
+          type('profileName','Test connection');type('apiKey','test-key');
+          window.brevia.summary.models=async()=>['model-alpha','model-beta'];
+          configForm().querySelector('[data-list-models]').click();
+          await wait(()=>configForm().querySelector('[data-model-browser] input'));
+          if(!configForm().querySelector('[data-model-browser]:popover-open'))errors.push('model list must open as a dropdown');
+          const searchModel=configForm().querySelector('[data-model-browser] input');
+          searchModel.value='beta';searchModel.dispatchEvent(new Event('input',{bubbles:true}));
+          configForm().querySelector('[data-model-browser] button').click();
+          if(configForm().elements.model.value!=='model-beta')errors.push('model search ignored');
+          configForm().requestSubmit();await wait(()=>!pendingModelSaves.size);
+          const eye=configForm().querySelector('[data-toggle-secret]');
+          eye.click();
+          await wait(()=>configForm().querySelector('.secret-field input[readonly]'));
+          const shown=configForm().querySelector('.secret-field input[readonly]');
+          if(shown.value!=='test-key'||new FormData(configForm()).get('apiKey')||!configForm().elements.apiKey.hidden)
+            errors.push('saved key display or isolation failed');
+          window.dispatchEvent(new Event('blur'));
+          if(shown.isConnected||shown.value||configForm().elements.apiKey.hidden)errors.push('saved key not cleared on blur');
+          type('model','model-alpha');type('apiKey','other-test-key');
+          configForm().requestSubmit();await wait(()=>!pendingModelSaves.size);
+          const keys=()=>Object.fromEntries(summaryConfig.profiles.map(p=>[p.entry.model,p.entry.keyReference]));
+          const beforeSwitch=keys();
+          const save=window.brevia.summary.config.save;
+          let release;
+          const gate=new Promise(resolve=>release=resolve);
+          try{
+            window.brevia.summary.config.save=async data=>{await save(data);await gate;};
+            settingsModal.querySelector('[data-flow-select-choice=service-profile][data-value="1"]').click();
+            settingsModal.querySelector('[data-ai-settings-tab=ai-assist]').click();
+            await wait(()=>activeModal==='ai-assist');
+          }finally{
+            release();
+            window.brevia.summary.config.save=save;
+          }
+          await wait(()=>!pendingModelSaves.size);
+          settingsModal.querySelector('[data-ai-settings-tab=summary-model]').click();
+          await wait(()=>configForm());
+          if(configForm().elements.model.value!=='model-beta')errors.push('stale draft after switching tabs');
+          configForm().querySelector('[type=submit]').click();await wait(()=>!pendingModelSaves.size);
+          const current=await window.brevia.summary.config.get();
+          if(beforeSwitch['model-beta']===beforeSwitch['model-alpha']||current.profiles.some(p=>p.entry.keyReference!==beforeSwitch[p.entry.model]))errors.push('profile key changed after switching tabs');
+          if(current.providers[current.provider]?.model!=='model-beta'||current.profiles?.length!==2||JSON.stringify(current).includes('test-key'))errors.push('named model switch failed');
+        }finally{
+          window.brevia.glossary.pickTerms=existingPicker;
+          window.brevia.glossary.saveTemplate=existingTemplate;
+          window.brevia.summary.models=previousModels;
+          await window.brevia.summary.config.save(previousConfig||currentSummaryConfig(originalSummary));
+          summaryConfig=originalSummary;
+          await openModal('agent-settings');
+        }
         const navigation=settingsModal.querySelector('.settings-navigation');
         const search=navigation.querySelector('[data-settings-search]');
         search.value=t('提示词');search.dispatchEvent(new Event('input',{bubbles:true}));
@@ -4289,6 +4873,7 @@ try {
         if(!entry?.checkVisibility())errors.push('prompt settings missing in search');
         entry.click();
         await wait(()=>activeModal==='prompts');
+        const hold=${holdGesture};
         const find=selector=>settingsModal.querySelector('.prompt-settings '+selector);
         const click=action=>find('[data-prompt-action="'+action+'"]').click();
         const edit=(value,selector='textarea')=>{
@@ -4296,21 +4881,96 @@ try {
         };
         const ready=()=>wait(()=>!settingsModal.querySelector('.prompt-settings').disabled);
         const draft='\\nFocus on risks </textarea><img src=x> & deadlines';
-        edit(draft);click('name');edit('Weekly <review>','input');click('add');await ready();
-        if(find('img')||find('review')||find('[data-prompt-template]')?.textContent!=='Weekly <review>')errors.push('prompt template escaping or save');
-        if(JSON.stringify(await window.brevia.prompts.get())!==JSON.stringify(originalPrompts))errors.push('template changed active prompts');
-        find('[data-prompt-kind=translation]').click();
-        if(find('[data-prompt-template]'))errors.push('template leaked to another task');
-        edit('Translation draft');
-        find('[data-prompt-kind=summary]').click();
-        if(find('textarea').value!==draft)errors.push('prompt lost when switching tabs');
-        click('reset');find('[data-prompt-template]').click();
-        if(find('textarea').value||find('.prompt-preview p').textContent!==draft)errors.push('template applied before acceptance');
-        click('apply');click('save');await ready();
-        const saved=await window.brevia.prompts.get();
-        if(saved.summary!==draft||saved.translation!==originalPrompts.translation)errors.push('saving prompt changed another tab');
-        find('[data-prompt-delete]').click();click('delete');await ready();
-        if((await window.brevia.prompts.templates()).length!==originalTemplates.length||find('textarea').value!==draft)errors.push('deleting template changed prompt');
+        if(find('[data-edit-global],[data-prompt-action=clearGlobal]'))errors.push('obsolete global control');
+        for(const task of ['summary','ai_note','translation']){
+          find('[data-prompt-filter="'+task+'"]').click();
+          for (const [index,id] of Object.keys(window.BreviaPromptLibrary.templates[task]).entries()){
+            find('[data-template-row="'+index+'"]').click();
+            const body=find('.prompt-sheet .prompt-text').textContent;
+            const form=new FormData();
+            form.set(task+'-template',id);
+            const sent=task==='summary'?promptSettings.summaryChoice(id).summary_snapshot.text:promptSettings.preparedChoices(form)[task==='ai_note'?'note':'translation'].text;
+            if(body!==sent||body!==window.BreviaPromptLibrary.text(task,id,locale))errors.push('preview and selected instructions differ '+task+'/'+id);
+          }
+          find('[data-template-row="0"]').click();
+          const original=find('.prompt-sheet .prompt-text').textContent;
+          find('[data-template-op=edit]').click();
+          if(find('textarea').value!==original || original.includes('[[')||/conclusion:|topic_id|speaker_id/.test(original))errors.push('internal rules leaked into template '+task);
+          edit('Only decisions');click('save');await ready();
+          const content=()=>task==='summary'?promptSettings.summaryChoice('general').summary_snapshot?.text:promptSettings.scenario(task,'override-test');
+          if(content()!=='Only decisions'||find('.prompt-sheet .prompt-text').textContent!=='Only decisions')errors.push('default template not applied '+task);
+          promptSettings.forgetMeetings(new Set(['override-test']));
+          find('[data-template-op=edit]').click();click('restore');
+          if(find('textarea').value!==original)errors.push('factory content not restored '+task);
+          click('save');await ready();
+          if(content()!==original)errors.push('factory behavior not restored '+task);
+          promptSettings.forgetMeetings(new Set(['override-test']));
+        }
+        find('[data-prompt-filter="summary"]').click();
+        const custom=()=>find('[data-task=summary][data-template-row="4"]');
+        if(find('select')||find('[data-task=translation]')||!find('[data-task=summary]'))errors.push('show just meeting templates initially');
+        find('[data-prompt-filter=""]').click();
+        if(settingsModal.querySelectorAll('.prompt-index [data-category]').length!==3)errors.push('defaults not unified');
+        find('[data-task=translation]').click();
+        if(!find('.prompt-sheet .prompt-text')?.textContent.trim()) errors.push('template body not visible');
+        const translationText=find('.prompt-sheet .prompt-text').textContent;
+        find('[data-template-op=copy]').click();
+        const nameField=()=>find('[name=template-name]');
+        if(find('textarea').value!==translationText||!nameField().value||nameField().selectionEnd!==nameField().value.length||find('[name=template-default]').checked)errors.push('template copy lost instructions or inherited default');
+        if(find('[data-prompt-task][aria-pressed=true]').dataset.promptTask!=='translation')errors.push('template copy lost its task');
+        click('cancel');
+        if((await window.brevia.prompts.templates()).length!==originalTemplates.length)errors.push('copy wrote before save');
+        click('new');edit('Shared instructions');
+        if(find('[data-prompt-task][aria-pressed=true]').dataset.promptTask!=='translation')errors.push('new template lost its type');
+        edit('Shared style','[name=template-name]');find('[data-prompt-task="ai_note"]').click();find('[name=template-default]').click();
+        click('save');await ready();
+        if(promptSettings.defaultId('ai_note')!=='custom:Shared style'||promptSettings.defaultId('translation')!=='general')errors.push('template defaults leaked across tasks');
+        await hold(find('[data-template-op=delete]'));await ready();
+        find('[data-prompt-filter="translation"]').click();
+        click('new');edit('111111');edit('111','[name=template-name]');click('save');await ready();
+        const remove=find('[data-template-op=delete]');
+        await hold(remove,120);
+        if(!remove.isConnected || remove.hasAttribute('data-countdown') || /1[.,]2/.test(remove.title))errors.push('short hold activated deletion or showed timer');
+        await hold(remove);await ready();
+        if((await window.brevia.prompts.templates()).some(row=>row.kind==='translation'&&row.name==='111'))errors.push('translation template deletion failed');
+        find('[data-prompt-filter="summary"]').click();
+        click('new');edit(draft);edit('Weekly <review>','[name=template-name]');click('save');await ready();
+        if(find('img')||find('review')||custom()?.querySelector('b').textContent!=='Weekly <review>')errors.push('prompt template escaping or save');
+        find('[data-template-op=default]').click();
+        for(const mode of ['record','import']){
+          setPrepareMode(mode);
+          const key=new FormData(prepareForm).get('summary-template');
+          if(key!=='custom:Weekly <review>'||promptSettings.summaryChoice(key).summary_snapshot?.text!==draft)errors.push('missing custom template: '+mode);
+        }
+        find('[data-prompt-filter="translation"]').click();
+        if(custom()||find('[data-template-op=edit]'))errors.push('template leaked to another task');
+        find('[data-prompt-filter=""]').click();edit('deadlines','[name=prompt-search]');
+        if(!custom()||find('[data-task=translation]'))errors.push('unified template search');
+        edit('','[name=prompt-search]');
+        custom().click();find('[data-template-op=edit]').click();
+        if(find('textarea').value!==draft)errors.push('template body lost');
+        edit('Only in the draft');click('saveAs');
+        if(find('textarea').value!=='Only in the draft'||find('[name=template-default]').checked||find('img'))errors.push('save as must use current draft and leave default unchecked');
+        find('[data-prompt-task=translation]').click();edit('Changed copy');click('cancel');
+        if(find('textarea').value!=='Only in the draft'||!find('[name=template-default]').checked||nameField().value!=='Weekly <review>'||!find('[data-prompt-task=summary][aria-pressed=true]'))errors.push('cancel save as lost original edit');
+        click('saveAs');
+        const suggested=nameField().value;
+        edit('Weekly <review>','[name=template-name]');click('save');await ready();
+        if(!find('[role=alert]').checkVisibility()||find('textarea').value!=='Only in the draft')errors.push('name conflict lost draft');
+        edit(suggested,'[name=template-name]');click('save');await ready();
+        const savedCopies=await window.brevia.prompts.templates();
+        if(!savedCopies.some(r=>r.name===suggested&&r.text==='Only in the draft')||!savedCopies.some(r=>r.name==='Weekly <review>'&&r.text===draft)||promptSettings.defaultId('summary')!=='custom:Weekly <review>')errors.push('save as overwrote original or default');
+        custom().click();find('[data-template-op=copy]').click();
+        if(nameField().value===suggested||find('textarea').value!==draft)errors.push('duplicate name not disambiguated or wrong copy source');
+        click('cancel');
+        find('[data-task=summary][data-template-row="5"]').click();
+        await hold(find('[data-template-op=delete]'));await ready();
+        custom().click();find('[data-template-op=edit]').click();
+        edit('Revised instructions');edit('Renamed','[name=template-name]');click('save');await ready();
+        if(promptSettings.defaultId('summary')!=='custom:Renamed')errors.push('template edit lost default');
+        if(custom().getAttribute('aria-expanded')!=='true')custom().click();await hold(find('[data-template-op=delete]'));await ready();
+        click('new');edit(draft);
+        if(promptSettings.defaultId('summary')!=='general'||(await window.brevia.prompts.templates()).length!==originalTemplates.length||find('textarea').value!==draft)errors.push('deleting template changed prompt');
         summaryConfig={provider:'custom-openai',providers:{'custom-openai':{model:'example-model',endpoint:'https://example.invalid/v1',keyReference:'test'}}};
         let finish;
         window.brevia.prompts.optimize=payload=>new Promise(resolve=>{finish=resolve;});
@@ -4320,8 +4980,8 @@ try {
         if(find('.prompt-preview')||find('textarea').value!=='Edited while waiting')errors.push('late optimization replaced draft');
         click('optimize');click('confirm');finish({text:'Better instructions'});await wait(()=>find('[data-prompt-action=apply]'));
         click('apply');
-        if(find('textarea').value!=='Better instructions'||(await window.brevia.prompts.get()).summary!==draft)errors.push('AI result must remain a draft');
-        click('reset');click('save');await ready();
+        if(find('textarea').value!=='Better instructions'||JSON.stringify(await window.brevia.prompts.templates())!==JSON.stringify(originalTemplates))errors.push('AI result must remain a draft');
+        click('cancel');await ready();
         const previousBridge=window.brevia, previousProfiles=speakerProfiles, previousSelection=expandedSpeakerProfileId;
         try {
           speakerProfiles=[{id:'one',name:'A',sample_count:0},{id:'two',name:'B',sample_count:1}];
@@ -4331,20 +4991,45 @@ try {
           await openModal('speaker-profiles');
           settingsModal.querySelector('[data-toggle-speaker-samples=two]').click();
           await openModal('prompts');
-          edit('Keep editing');const field=find('textarea');field.focus();
+          click('new');edit('Keep editing');const field=find('textarea');field.focus();
           releaseSamples([]);await pause();
           if(find('textarea')!==field||document.activeElement!==field||field.value!=='Keep editing')errors.push('late voice samples replaced the active editor');
         } finally {
           window.brevia=previousBridge;speakerProfiles=previousProfiles;expandedSpeakerProfileId=previousSelection;
           speakerSamples.delete('one');speakerSamples.delete('two');
         }
-        if((await window.brevia.prompts.get()).summary)errors.push('default prompt not restored');
+        click('cancel');
+        find('[data-prompt-filter=translation]').click();
+        click('new');edit('Original');edit('Style','[name=template-name]');click('save');await ready();
+        const form=new FormData();
+        form.set('translation-template','custom:Style');
+        const prepared=promptSettings.preparedChoices(form,false);
+        promptSettings.applyPrepared('test-choice',prepared);
+        find('[data-template-op=edit]').click();
+        edit('Stale draft');
+        const before=await window.brevia.prompts.templates();
+        const revised=before.map(row=>row.name==='Style'?{...row,name:'Renamed',text:'Newer'}:row);
+        await window.brevia.prompts.saveTemplates({expected:before,rows:revised});
+        click('save');await ready();
+        if(!find('textarea')||find('textarea').value!=='Stale draft'||!find('[role=alert]').checkVisibility())errors.push('stale edit not preserved');
+        if(JSON.stringify(await window.brevia.prompts.templates())!==JSON.stringify(revised))errors.push('stale edit overwrote newer template');
+        click('save');await ready();
+        if(promptSettings.scenario('translation','test-choice')!=='Original')errors.push('renamed template changed prepared meeting');
+        promptSettings.forgetMeetings(new Set(['test-choice']));
+        if(promptSettings.scenario('translation','test-choice')!==window.BreviaPromptLibrary.text('translation','general',locale))errors.push('closed meeting retained old choice');
+        const after=await window.brevia.prompts.templates();
+        if(!after.some(r=>r.name==='Style'&&r.text==='Stale draft')||!after.some(r=>r.name==='Renamed'&&r.text==='Newer'))errors.push('cannot save draft separately');
+        for(let n=0;n<2;n++){
+          const row=find('[data-template-row="3"]');
+          if(row.getAttribute('aria-expanded')!=='true')row.click();
+          await hold(find('[data-template-op=delete]'));await ready();
+        }
+        find('[data-prompt-filter=summary]').click();
         return errors;
       } finally {
         summaryConfig=originalSummary;
         window.brevia.prompts.optimize=originalOptimize;
-        await window.brevia.prompts.save(originalPrompts);
-        await window.brevia.prompts.saveTemplates(originalTemplates);
+        await window.brevia.prompts.saveTemplates({expected:await window.brevia.prompts.templates(),rows:originalTemplates});
         await window.brevia.agent.settings.save({enabled:originalAgent.enabled,permissions:originalAgent.permissions});
       }
     })()`,
@@ -4421,6 +5106,12 @@ try {
       if(shell.classList.contains('is-library-hidden'))libraryToggle.click();
       await showView('settings');
       const navigation=document.querySelector('#settings-view .settings-navigation');
+      const previousTheme=theme;
+      for(const mode of ['dark','light',previousTheme]){
+        const choice=document.querySelector('.theme-choices [data-value="'+mode+'"]');
+        choice.click();
+        if(theme!==mode||choice.getAttribute('aria-pressed')!=='true'||document.querySelectorAll('.theme-choices [aria-pressed=true]').length!==1)errors.push('settings theme selection: '+mode);
+      }
       const settingPages=[...navigation.querySelectorAll('[data-settings-page]')].map(button=>button.dataset.settingsPage).sort();
       const expectedPages=['general','advanced-settings','whats-new','models','ai-features','glossary','speaker-profiles','device-connection','agent-settings','prompts','storage'].sort();
       if(JSON.stringify(settingPages)!==JSON.stringify(expectedPages)) errors.push('general navigation '+JSON.stringify(settingPages));
@@ -4528,7 +5219,7 @@ try {
         aiAssistConfig=originalAssist;
         if(!form.querySelector('[data-save-state="failed"]') || form.querySelector('[type="submit"]').disabled!==originalDisabled || JSON.stringify(summaryConfig)!==originalConfig) errors.push('config failure state');
       } finally {persistSummaryConfig=originalPersist;closeModal();}
-      toast.classList.remove('visible');
+      dismissToast();
       return errors;
     })()`,
     awaitPromise: true,
@@ -4613,7 +5304,7 @@ try {
         showToast(t('保存失败'),undefined,'error');
         if(toast.querySelector('button')||toast.getAttribute('role')!=='alert')errors.push(theme+': stale notification action');
       }
-      applyTheme('light');toast.classList.remove('visible');
+      applyTheme('light');dismissToast();
       return errors;
     })()`,
     awaitPromise: true,
@@ -4754,7 +5445,7 @@ try {
     mobile: false,
   });
   await client.send('Runtime.evaluate', {
-    expression: `closeModal();toast.classList.remove('visible');miniMeeting.hidden=true;miniPlayback.hidden=true;refinementCard.hidden=true;syncTaskCardStack()`,
+    expression: `closeModal();dismissToast();miniMeeting.hidden=true;miniPlayback.hidden=true;refinementCard.hidden=true;syncTaskCardStack()`,
   });
   const restoredViewport = await client.send('Runtime.evaluate', {
     expression: `({width:innerWidth,height:innerHeight})`,
@@ -4776,7 +5467,7 @@ try {
       showRefinementProgress(42,100,longTitle,currentMeetingDetail.id,'正在识别');
       miniMeeting.hidden=false;miniTitle.textContent=longTitle;miniTimer.textContent='00:12:36';
       miniPlayback.hidden=false;document.querySelector('#mini-playback-title').textContent=longTitle;
-      syncTaskCardStack(miniPlayback);
+      syncTaskCardStack(miniMeeting);
       if(taskCards.classList.contains('is-collapsed'))document.querySelector('[data-task-summary]').click();
       const minimize=refinementCard.querySelector('[data-minimize-task-card]');
       minimize.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
@@ -4835,15 +5526,16 @@ try {
       const row=meetingList.querySelector('.meeting-row:not(.is-recording):not(.is-paused)'),menu=row.querySelector('[data-meeting-menu]');
       const ids=uiData.meetings.map(m=>m.id).join(',');
       document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
-      menu.click();row.querySelector('[data-meeting-action=delete]').click();
-      if([...document.querySelectorAll('.meeting-menu')].some(e=>!e.hidden)||settingsModal.contains(document.activeElement))errors.push('delete menu/focus not retired');
-      if(!settingsModal.matches(':popover-open')||!menu.classList.contains('is-confirmation-anchor')||document.querySelector('.app-shell').inert||!settingsModal.querySelector('.confirmation-actions p').textContent.includes(meetingDeletionConsequence([uiData.meetings[Number(menu.dataset.meetingMenu)]])))errors.push('row delete must explain consequence from its button');
-
-      settingsModal.querySelector('[data-cancel-confirmation]').click();await new Promise(resolve=>setTimeout(resolve,250));
+      menu.click();
+      const erase=row.querySelector('[data-meeting-action=delete]');
+      erase.click();
+      if(!settingsModal.hidden||!erase.dataset.hold.includes(meetingDeletionConsequence([uiData.meetings[Number(menu.dataset.meetingMenu)]])))errors.push('row delete must explain consequences without overlay');
+      const hold=${holdGesture};await hold(erase,100);
       if(ids!==uiData.meetings.map(m=>m.id).join(',')||!settingsModal.hidden||document.querySelector('.app-shell').inert)errors.push('delete cancel changes data or traps focus');
-      const stableRow=row.dataset.selectionKey;menu.click();row.querySelector('[data-meeting-action=delete]').click();settingsModal.querySelector('[data-cancel-confirmation]').focus();
+      erase.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
       applyLanguage(locale);
-      if(activeModal==='confirmation'||confirmationAction||!settingsModal.hidden||document.activeElement.closest('.meeting-row')?.dataset.selectionKey!==stableRow||ids!==uiData.meetings.map(m=>m.id).join(','))errors.push('locale refresh must cancel deletion, preserve data and refocus the rebuilt meeting');
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      if(activeModal==='confirmation'||confirmationAction||!settingsModal.hidden||erase.hasAttribute('data-holding')||ids!==uiData.meetings.map(m=>m.id).join(','))errors.push('locale refresh must cancel deletion and preserve data');
 
       return errors;
     })()`,
@@ -4965,17 +5657,20 @@ try {
       if(selectedMeetingKeys.size!==1||!batchToolbar.querySelector('#batch-select-all').indeterminate)errors.push('mixed checkbox state');
       batchToolbar.querySelector('#batch-select-all').click();
       if(selectedMeetingKeys.size!==4||!batchToolbar.querySelector('#batch-select-all').checked)errors.push('select all');
+      for(const field of [batchToolbar.querySelector('#batch-select-all'),...meetingList.querySelectorAll('[data-select-meeting]')]){
+        const mark=getComputedStyle(field,'::before');
+        if(!field.checked||mark.transform!=='none'||mark.clipPath==='none')errors.push('selection checkbox glyph overridden');
+      }
       const batchDelete=batchToolbar.querySelector('[data-batch-delete]');batchDelete.click();
-      if(!settingsModal.matches(':popover-open')||!batchDelete.classList.contains('is-confirmation-anchor')||!settingsModal.querySelector('.confirmation-actions p').textContent.includes(t('会议将移至最近删除，可在那里恢复。')))errors.push('batch deletion anchor or consequence');
-      settingsModal.querySelector('[data-cancel-confirmation]').click();
+      if(!settingsModal.hidden||!batchDelete.dataset.hold.includes(t('会议将移至最近删除，可在那里恢复。')))errors.push('batch deletion hold or consequence');
       batchToolbar.querySelector('#batch-select-all').click();
       if(selectedMeetingKeys.size||!meetingSelectionMode||!batchToolbar.querySelector('[data-batch-delete]').disabled)errors.push('clear all exits selection or enables delete');
       document.querySelector('#meeting-selection-toggle').click();
       if(meetingSelectionMode||!batchToolbar.hidden)errors.push('explicit exit');
       activeLibraryNav='recently-deleted';uiData.meetings=[{...backendMeeting(actual),deleted:true,isExample:false,deletedAt:new Date().toISOString()}];renderMeetingList();
       const purgeButton=meetingList.querySelector('[data-meeting-menu]');purgeButton.click();meetingList.querySelector('[data-meeting-action=purge]').click();
-      if(!settingsModal.matches(':popover-open')||!purgeButton.classList.contains('is-confirmation-anchor')||!settingsModal.querySelector('.confirmation-actions p').textContent.includes(t('此操作不可恢复。')))errors.push('permanent deletion lacks anchored consequence');
-      settingsModal.querySelector('[data-cancel-confirmation]').click();activeLibraryNav='all-meetings';
+      if(!settingsModal.hidden||!meetingList.querySelector('[data-meeting-action=purge]').dataset.hold.includes(t('此操作不可恢复。')))errors.push('permanent deletion lacks hold consequence');
+      activeLibraryNav='all-meetings';
       uiData.meetings=originalMeetings;workspaces=originalWorkspaces;activeWorkspaceId='';renderWorkspaceNav();renderMeetingList();
       return errors;
     })()`,
@@ -5104,7 +5799,10 @@ try {
       let migrationDelay=null, downloaded=false;
       const modelNextStarted=performance.now();
       HTMLDialogElement.prototype.showModal=function(){if(this.classList.contains('storage-migration-dialog'))migrationDelay=performance.now()-modelNextStarted;return originalShow.call(this);};
-      downloadRequiredModels=()=>{downloaded=true;};
+      downloadRequiredModels=(ids)=>{
+        downloaded=true;
+        if(ids.filter(id=>id==='eres2net-base-3dspeaker-zh').length!==1||ids.includes('pyannote-segmentation-3.0'))errors.push('Next must download only the missing voiceprint and selected ASR models');
+      };
       try {
         onboardingPage.querySelector('[data-download-onboarding-models]').click();
         const until=Date.now()+3000;
@@ -5193,7 +5891,7 @@ try {
       const host=document.createElement('section');host.id='summary-motion-test';
       const previous=uiData.detail.summary,previousTab=detailActiveTab;uiData.detail.summary={markdown:'# 已有纪要',generating:true};detailActiveTab='summary';host.innerHTML=renderDetailTabbar();uiData.detail.summary=previous;detailActiveTab=previousTab;
       document.body.append(host);
-      const spinners=[...host.querySelectorAll('[aria-busy="true"] .summary-generating-icon')];
+      const spinners=[...host.querySelectorAll('[aria-busy="true"] .loading-spinner')];
       await new Promise(requestAnimationFrame);
       // 直接取样动画时钟，验证真实旋转，不依赖 CI 的帧率或固定 80ms 等待。
       return {count:spinners.length,spinners:spinners.map(spinner=>{
@@ -5217,7 +5915,7 @@ try {
       buttonMotion.spinners.every(
         (item) => item.disabled && item.running && item.infinite && item.rotated,
       ),
-    '纪要生成按钮：禁用重复提交并持续旋转星星 ' +
+    '纪要生成按钮：禁用重复提交并持续旋转进度环 ' +
       JSON.stringify(buttonMotion || summaryButtonMotion.exceptionDetails),
   );
   await client.send('Emulation.setEmulatedMedia', {
@@ -5228,7 +5926,7 @@ try {
       await new Promise(requestAnimationFrame);
       const controls=[...document.querySelectorAll('button,summary,a[href],input,textarea,select,[role="button"]')];
       const host=document.getElementById('summary-motion-test');
-      const reduced=[...host.querySelectorAll('.summary-generating-icon')].every(spinner=>parseFloat(getComputedStyle(spinner).animationDuration)===0);
+      const reduced=[...host.querySelectorAll('.loading-spinner')].every(spinner=>parseFloat(getComputedStyle(spinner).animationDuration)===0);
       const transitions=controls.every(control=>getComputedStyle(control).transitionDuration.split(',').every(value=>parseFloat(value)===0));
       host.remove();
       return reduced && transitions;
@@ -5490,7 +6188,7 @@ try {
       ],
       [
         'desktop-notes-save-failed',
-        `(async()=>{window.visualRejectNotes(new Error('fixture: save failed'));await new Promise(resolve=>setTimeout(resolve,50));toast.classList.remove('visible');})()`,
+        `(async()=>{window.visualRejectNotes(new Error('fixture: save failed'));await new Promise(resolve=>setTimeout(resolve,50));dismissToast();})()`,
       ],
       [
         'desktop-component-states',
@@ -5926,8 +6624,7 @@ try {
         )
           throw new Error('导出格式菜单未对齐 D12 的行高与类型名称');
       }
-      if (!name.startsWith('desktop-notification-'))
-        await evaluate(`toast.classList.remove('visible')`);
+      if (!name.startsWith('desktop-notification-')) await evaluate(`dismissToast()`);
       await evaluate(`document.fonts.ready.then(()=>true)`);
       if (await evaluate(`!!document.querySelector('#startup-splash')`))
         throw Error(name + ': 启动遮罩尚未退出');
@@ -6190,12 +6887,29 @@ try {
       await playerAudio.play();
       await window.brevia.desktop.publish(desktopRecordingSnapshot());
       const playing = await window.brevia.desktop.state();
+      const showCapsule = document.querySelector('.player [data-playback-capsule]');
+      if(showCapsule.hidden)throw Error('Playback capsule button hidden');
+      showCapsule.click();
+      if(!(await window.brevia.desktop.state()).playbackCapsule)throw Error('Player did not open capsule');
       await window.brevia.desktop.action({action: 'playback-pause', meetingId: meeting.id});
       const paused = await window.brevia.desktop.state();
+      await showView('settings');
+      await openModal('glossary');
+      const track = miniPlaybackSeek.getBoundingClientRect();
+      if (track.width < 50 || !miniPlaybackSeek.contains(document.elementFromPoint(track.x + track.width/2, track.y + track.height/2)))
+        throw Error('Background player unreachable in settings');
+      seekMiniPlayback(track.left + track.width / 2);
+      if (Math.abs(playerAudio.currentTime - playerAudio.duration/2) > .05 || !playerAudio.paused)
+        throw Error('Background seek lost position or pause state');
+      miniPlaybackTitle.click();
+      await pageTransition;
+      if (activeView !== 'detail' || !miniPlayback.hidden || !settingsModal.hidden || currentMeetingDetail.id !== meeting.id)
+        throw Error('Background player did not return to the same meeting');
+      await showView('home');
       await window.brevia.desktop.action({action: 'playback-pause', meetingId: meeting.id});
       const resumed = await window.brevia.desktop.state();
       await window.brevia.desktop.action({action: 'return', meetingId: meeting.id});
-      const returned = activeView === 'detail' && currentMeetingDetail.id === meeting.id;
+      const returned = activeView === 'detail' && currentMeetingDetail.id === meeting.id && showCapsule.getAttribute('aria-pressed')==='false';
       await window.brevia.desktop.action({action: 'playback-stop', meetingId: meeting.id});
       const stopped = await window.brevia.desktop.state();
       playerAudio.loop = false;
@@ -6210,6 +6924,247 @@ try {
   check(
     playbackCapsule.result?.value === true,
     `真实录音播放胶囊应支持暂停、继续、返回会议和关闭：${JSON.stringify(playbackCapsule.exceptionDetails || playbackCapsule.result)}`,
+  );
+  // 最后才清空测试宿主的临时会议库，覆盖跨标签、后台事件和工作区删除的交互。
+  const lifecycleStore = new Store(dataDir, { meetingsDir: recordingsDir });
+  try {
+    for (const title of ['Lifecycle test A', 'Lifecycle test B']) {
+      const meeting = lifecycleStore.createMeeting({
+        title,
+        language: 'zh',
+        refined_model_id: 'test',
+      });
+      lifecycleStore.finishImportedMeeting(meeting.id, 0);
+    }
+  } finally {
+    lifecycleStore.close();
+  }
+  const meetingLifecycle = await client.send('Runtime.evaluate', {
+    expression: `(async () => {
+      const expect = (value, message) => { if (!value) throw Error(message); };
+      const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const until = async (condition, message) => {
+        for (let i = 0; i < 180; i++) {
+          if (condition()) return;
+          await pause(25);
+        }
+        throw Error(message + ' ' + document.querySelector('#toast').textContent);
+      };
+      const hold = async (button) => {
+        button.focus();
+        button.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true}));
+        expect(button.hasAttribute('data-holding'), '长按未开始');
+        await until(() => !button.hasAttribute('data-holding'), '长按未结束');
+        button.dispatchEvent(new KeyboardEvent('keyup', {key: ' ', bubbles: true}));
+        await until(() => !button.disabled, '清空操作未结束');
+      };
+      closeModal();
+      applyLanguage('zh');
+      await showLibraryNav('all-meetings');
+      await refreshBackendMeetings();
+      const row = (title) => uiData.meetings.find((item) => item.title === title);
+      const a = row('Lifecycle test A'), b = row('Lifecycle test B');
+      const sample = uiData.meetings.find((item) => item.exampleLocale === 'zh');
+      const open = (item) => openMeetingRow({style: {}}, item.id);
+      const tab = (item) => [...document.querySelectorAll('.background-tab')].find(
+        (node) => node.querySelector('[data-open-document]').title === item.title
+      );
+      // 模拟手机改归属：只调用后端，不经过会同时改写桌面列表的移动菜单。
+      const remote = await window.brevia.workspace.create({name: 'Lifecycle mobile', description: ''});
+      workspaces.push(remote);
+      await open(b);
+      switchDetailDocument('notes');
+      document.querySelector('[data-edit-notes]').click();
+      detailNotesEditor.setMode('markdown');
+      const notes = document.querySelector('[data-detail-notes-root] textarea');
+      notes.value = 'Keep my notes';
+      notes.dispatchEvent(new Event('input', {bubbles: true}));
+      await showView('home');
+      await window.brevia.workspace.assign({meeting_id: b.id, workspace_id: remote.id});
+      showEditWorkspaceDialog(remote.id);
+      const erase = document.querySelector('.workspace-dialog:popover-open [data-delete-workspace]');
+      await hold(erase);
+      await until(() => document.querySelector('#toast').textContent.includes(t('请先保存或取消当前编辑')),
+        '跨端编辑冲突没有显示保护提示');
+      expect(workspaces.includes(remote) && tab(b) && detailNotesEditor.getMarkdown() === notes.value,
+        '跨端移入后，未保存的笔记未阻止删除工作区');
+      await refreshBackendMeetings();
+      expect(row(b.title)?.workspaceId === remote.id && currentMeetingDetail.workspace_id === remote.id,
+        '刷新未同步被移动的会议');
+      await window.brevia.workspace.assign({meeting_id: b.id, workspace_id: null});
+      await hold(erase);
+      await until(() => !workspaces.includes(remote) && !row(b.title)?.workspaceId,
+        '跨端移出后，仍误阻止删除空工作区');
+      expect(tab(b) && row(b.title) && currentMeetingDetail.id === b.id &&
+        !currentMeetingDetail.workspace_id && detailNotesEditor.getMarkdown() === 'Keep my notes',
+        '删除空工作区误清编辑中的会议');
+      await showView('detail');
+      switchDetailDocument('notes');
+      document.querySelector('[data-notes-cancel]').click();
+      await open(sample);
+      // 示例录音的默认精修是全文，在此模拟带时间戳的逐句编辑入口。
+      uiData.detail.refinedMode = 'timestamps';
+      for (const [section, edit, cancel] of [
+        ['summary', 'data-open-summary-edit', 'data-cancel-inline-summary-edit'],
+        ['notes', 'data-edit-notes', 'data-notes-cancel'],
+        ['transcript', 'data-edit-transcript', 'data-transcript-cancel'],
+      ]) {
+        switchDetailDocument(section);
+        document.querySelector('['+edit+']').click();
+        const editor = section === 'summary' ? inlineSummaryEditor : detailNotesEditor;
+        editor?.setMode('markdown');
+        const field = document.querySelector(section === 'transcript' ? '[data-segment-text]' :
+          section === 'summary' ? '[data-inline-summary-editor] textarea' : '[data-detail-notes-root] textarea');
+        field.value = 'Keep my ' + section;
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+        if (section !== 'transcript') {
+          await showView('home');
+          tab(sample).querySelector('[data-close-document]').click();
+          expect(tab(sample), '后台编辑中的标签不能被关闭');
+        }
+        const preparing = meetingTabs.prepare('import');
+        if (section === 'transcript')
+          document.querySelector('.correction-draft-dialog [data-choice=cancel]').click();
+        expect(!await preparing, '导入绕过 ' + section + ' 编辑');
+        const finished = await window.brevia.meeting.get({meeting_id: b.id});
+        meetingActive = true;
+        breviaClient.state.meeting = finished;
+        const config = summaryConfig.enabled;
+        summaryConfig.enabled = false;
+        await finishCurrentRecording(finished);
+        summaryConfig.enabled = config;
+        expect(!meetingActive && !breviaClient.state.meeting && currentMeetingDetail.id === sample.id &&
+          breviaClient.state.selectedMeetingId === sample.id &&
+          uiData.detail[section+'Editing'] && field.value === 'Keep my ' + section && field.isConnected,
+          '停录覆盖 ' + section + ' 编辑');
+        if (section === 'summary') {
+          await showView('settings');
+          await openModal('storage');
+          await hold(settingsModal.querySelector('[data-clear-storage=meetings]'));
+          expect(uiData.meetings.length && tab(sample) && inlineSummaryEditor.getMarkdown() === field.value,
+            '清空会议丢失纪要草稿');
+          closeModal();
+          await pause(250);
+        }
+        await showView('detail');
+        switchDetailDocument(section);
+        document.querySelector('['+cancel+']').click();
+      }
+      // 导入 IPC 未返回前，从侧栏切到另一会议并开始写纪要。
+      const api = window.brevia.meeting;
+      const saved = {import: api.import, refine: api.refine};
+      try {
+        await meetingTabs.prepare('import');
+        const draft = meetingTabs.draftKey;
+        importAudioSelection = {name: 'delayed.wav', path: 'delayed.wav'};
+        renderImportAudioSelection();
+        let complete, refined;
+        api.import = () => new Promise((resolve) => { complete = resolve; });
+        api.refine = async (payload) => { refined = payload; };
+        const submitting = submitMeeting({preventDefault() {}, currentTarget: prepareForm});
+        await open(sample);
+        switchDetailDocument('summary');
+        document.querySelector('[data-open-summary-edit]').click();
+        inlineSummaryEditor.setMode('markdown');
+        const field = document.querySelector('[data-inline-summary-editor] textarea');
+        field.value = 'Pending import';
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+        complete(await api.get({meeting_id: b.id}));
+        await submitting;
+        expect(refined?.meeting_id === b.id && currentMeetingDetail.id === sample.id &&
+          !document.querySelector('[data-tab-key="'+draft+'"]') && field.isConnected &&
+          inlineSummaryEditor.getMarkdown() === field.value, '导入迟到覆盖编辑或精修了其他会议');
+        document.querySelector('[data-cancel-inline-summary-edit]').click();
+      } finally {
+        Object.assign(api, saved);
+      }
+      await showView('home');
+      homeWorkspace = null;
+      minutesOnly = true;
+      renderHomeMeetings();
+      const listed = () => document.querySelector('[data-open-recent="'+a.id+'"]');
+      expect(!listed(), '空纪要不应进入有纪要列表');
+      window.__breviaReceive({type: 'summary.ready', payload: {
+        meeting_id: a.id, summary: {template: 'general', markdown: 'Ready'},
+      }});
+      const cache = JSON.parse(localStorage.getItem(meetingCacheKey));
+      expect(listed() && cache.meetings.find((item) => item.id === a.id).hasSummary &&
+        currentMeetingDetail.id === sample.id, '生成纪要未同步筛选和缓存');
+      minutesOnly = false;
+      const workspace = await window.brevia.workspace.create({name: 'Lifecycle destination', description: ''});
+      workspaces.push(workspace);
+      renderMeetingList();
+      const menu = () => {
+        const trigger = meetingList.querySelector('[data-meeting-id="'+a.id+'"] [data-meeting-menu]');
+        trigger.click();
+        trigger.parentElement.querySelector('[data-meeting-action=workspace]').click();
+        const popup = document.querySelector('.meeting-workspace-menu');
+        window.__breviaReceive({type:'meeting.imported',payload:{meeting:{
+          id: crypto.randomUUID(), title: 'Reordered', tags: [], created_at: new Date().toISOString(),
+        }}});
+        return popup;
+      };
+      menu().querySelector('[data-assign-workspace="'+workspace.id+'"]').click();
+      await until(() => row(a.title)?.workspaceId === workspace.id, '重排后移错会议');
+      menu().querySelector('[data-new-workspace-assign]').click();
+      const form = document.querySelector('.workspace-dialog:popover-open form');
+      form.elements.name.value = 'Lifecycle created';
+      form.requestSubmit();
+      await until(() => row(a.title)?.workspace?.name === 'Lifecycle created', '新建工作区后移错会议');
+      const destination = row(a.title).workspaceId;
+      await refreshBackendMeetings();
+      await open(a);
+      await meetingTabs.prepare('import', destination);
+      const inactive = meetingTabs.draftKey;
+      await meetingTabs.prepare('import', destination);
+      showEditWorkspaceDialog(destination);
+      await hold(document.querySelector('.workspace-dialog:popover-open [data-delete-workspace]'));
+      await until(() => !workspaces.some((item) => item.id === destination), '删除工作区失败');
+      expect(!tab(a) && tab(sample) && !currentMeetingDetail && !breviaClient.state.selectedMeetingId,
+        '删除工作区没有按 ID 清理详情或标签');
+      const workspaceField = () => prepareForm.querySelector('[name=meeting-workspace]');
+      for (const key of [meetingTabs.draftKey, inactive]) {
+        if (meetingTabs.draftKey !== key) {
+          document.querySelector('[data-tab-key="'+key+'"] [data-open-document]').click();
+          await until(() => meetingTabs.draftKey === key, '打开后台草稿失败');
+        }
+        expect(workspaceField().value === destination &&
+          workspaceField().previousElementSibling.textContent.includes(t('工作区已不存在，请重新选择')),
+          '被删除工作区的草稿悄悄回落到公开工作区');
+        prepareForm.requestSubmit();
+        expect(document.activeElement === workspaceField().previousElementSibling, '失效工作区未阻止提交');
+        prepareForm.querySelector('[data-flow-select-choice="meeting-workspace"][data-value=""]').click();
+        expect(workspaceField().value === '', '无法明确重新选择公开工作区');
+      }
+      await showLibraryNav('recently-deleted');
+      meetingSearch.value = 'Lifecycle test';
+      await updateSearchPopup();
+      const matches = searchResultsPanel.querySelectorAll('[data-search-result]');
+      expect(matches.length === 1 && matches[0].dataset.searchResult === a.id, '回收站搜索混入未删除会议');
+      matches[0].click();
+      expect(document.activeElement.dataset.restoreRecent === a.id, '搜索结果无法定位到恢复按钮');
+      await showLibraryNav('all-meetings');
+      await open(b);
+      await mutateMeetings('delete', [b]);
+      await until(() => activeView === 'home', '删除当前详情后未返回首页');
+      expect(!currentMeetingDetail && !tab(b) && tab(sample), '删除当前会议清理有误');
+      await open(sample);
+      await showView('settings');
+      await openModal('storage');
+      await hold(settingsModal.querySelector('[data-clear-storage=meetings]'));
+      expect(!currentMeetingDetail && !breviaClient.state.selectedMeetingId && !uiData.meetings.length &&
+        !tab(sample) && !detailIsEditing() && !inlineSummaryEditor && !detailNotesEditor &&
+        !document.querySelector('#detail-view h1').textContent &&
+        document.querySelector('[data-tab-key="'+inactive+'"]'), '清空会议留下旧状态或误删准备页草稿');
+      return true;
+    })()`,
+    userGesture: true,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    meetingLifecycle.result?.value === true,
+    `会议编辑、归属与删除回归：${JSON.stringify(meetingLifecycle.exceptionDetails || meetingLifecycle.result)}`,
   );
   check(consoleErrors.length === 0, `渲染进程控制台错误：${consoleErrors.join('\n')}`);
   check(pageErrors.length === 0, `页面操作期间脚本异常：${pageErrors.join('\n')}`);

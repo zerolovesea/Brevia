@@ -31,6 +31,7 @@ class Host extends DesktopConnection {
   };
   List<Object?> actions = [];
   Completer<void>? gate;
+  Completer<void>? snapshotRequested;
   int snapshots = 0;
   final downloads = <String>[];
   int imageReads = 0;
@@ -53,6 +54,7 @@ class Host extends DesktopConnection {
     if (route == '/desktop-meetings') return catalogue;
     if (route.endsWith('/snapshot')) {
       snapshots++;
+      snapshotRequested?.complete();
       if (offlineAfterSubmit) throw const SocketException('Wi-Fi disconnected');
       await gate?.future;
       return {...detail};
@@ -245,6 +247,35 @@ void main() {
       restored.resolve({'notes': 'other', 'revision': '4'}, keepLocal: false);
       expect(restored.dirty, false);
       expect(restored.text, 'other');
+    },
+  );
+
+  test(
+    'opening a meeting waits only until its in-flight draft check finishes',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('brevia-draft-wait-');
+      addTearDown(() => dir.delete(recursive: true));
+      final host = Host()
+        ..gate = Completer<void>()
+        ..snapshotRequested = Completer<void>();
+      addTearDown(host.dispose);
+      final library = DesktopLibrary(host, directory: dir);
+      library.editingNotes.add('one');
+      await library.refresh();
+      await library.saveDraft('one', {
+        'base': 'First draft',
+        'text': 'Updated',
+        'revision': 'initial',
+      });
+      library.editingNotes.clear();
+      await library.refresh();
+      await host.snapshotRequested!.future.timeout(const Duration(seconds: 2));
+      final waiting = library.syncingSavedNotes['one']!;
+      library.editingNotes.add('one');
+      host.gate!.complete();
+      await waiting.timeout(const Duration(seconds: 2));
+      expect(library.syncingSavedNotes, isEmpty);
+      expect((await library.draft('one'))['text'], 'Updated');
     },
   );
 

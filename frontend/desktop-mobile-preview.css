@@ -83,7 +83,6 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
-  background: var(--color-surface);
   font-size: 11px;
 }
 .desktop-mobile-preview .dmp-island {
@@ -101,7 +100,6 @@
   display: flex;
   flex-direction: column;
   padding-bottom: 24px;
-  background: var(--color-surface);
   transform: translateX(100%);
   visibility: hidden;
   transition:
@@ -157,9 +155,11 @@
 .desktop-mobile-preview .dmp-brand > span,
 .desktop-mobile-preview .dmp-create button {
   border-radius: 99px;
-  background: var(--color-surface);
   padding: 7px 11px;
   font-size: 10px;
+}
+.desktop-mobile-preview .dmp-brand > span {
+  background: var(--color-surface);
 }
 .desktop-mobile-preview .dmp-create {
   display: flex;
@@ -172,6 +172,8 @@
 .desktop-mobile-preview .dmp-phone-nav > span:first-child,
 .desktop-mobile-preview .dmp-meeting-tabs [aria-pressed="true"] {
   background: var(--color-text);
+}
+.desktop-mobile-preview .dmp-phone-nav > span:first-child {
   color: var(--color-surface);
 }
 .desktop-mobile-preview .dmp-scroll,
@@ -192,6 +194,9 @@
 .desktop-mobile-preview .dmp-playback {
   background: var(--color-surface);
   border-radius: 18px;
+}
+.desktop-mobile-preview .dmp-meeting,
+.desktop-mobile-preview .dmp-summary article {
   padding: 14px;
 }
 .desktop-mobile-preview .dmp-meeting {
@@ -204,7 +209,7 @@
 .desktop-mobile-preview .dmp-meeting small {
   display: block;
 }
-.desktop-mobile-preview .dmp-screen button {
+.desktop-mobile-preview :where(.dmp-screen) button {
   border: 0;
   color: inherit;
 }
@@ -416,7 +421,7 @@
   line-height: 1.65;
 }
 #mobile-dialog .desktop-mobile-preview .dmp-task input {
-  appearance: auto;
+  appearance: none;
   width: 14px;
   height: 14px;
   flex: 0 0 14px;

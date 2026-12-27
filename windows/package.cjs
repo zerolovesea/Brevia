@@ -4,8 +4,7 @@ const path = require('node:path');
 const { build } = require('esbuild');
 const { buildNative, run, download, digest } = require('./build.cjs');
 const { prepareInstallerTools } = require('./installer-tools.cjs');
-const { ModelManager } = require('../macos/backend/models.cjs');
-const { TaskControl } = require('../macos/backend/tasks.cjs');
+const { packageModels } = require('../scripts/package-models.cjs');
 const { packageAgent } = require('../scripts/package-agent.cjs');
 const root = path.resolve(__dirname, '..');
 const out = path.join(root, 'dist/native-win');
@@ -59,14 +58,7 @@ async function main() {
   fs.cpSync(path.join(root, 'backend/fixtures'), path.join(backend, 'fixtures'), {
     recursive: true,
   });
-  const manager = new ModelManager(path.join(out, 'models'), () => {});
-  await manager.install('silero-vad', new TaskControl());
-  fs.mkdirSync(path.join(backend, 'bundled-models'), { recursive: true });
-  fs.cpSync(
-    manager.path('silero-vad'),
-    path.join(backend, 'bundled-models', path.basename(manager.path('silero-vad'))),
-    { recursive: true },
-  );
+  await packageModels(path.join(out, 'models'), backend);
   fs.mkdirSync(path.join(resources, 'frontend'));
   for (const name of ['summary-providers.js', 'i18n-data.js', 'model-selection.js'])
     fs.copyFileSync(path.join(root, 'frontend', name), path.join(resources, 'frontend', name));

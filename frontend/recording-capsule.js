@@ -421,13 +421,17 @@
     renderControls();
   }
   const shell = select('.capsule-shell');
+  let dragEnd;
   shell.addEventListener('pointerenter', () => {
     clearTimeout(closeTimer);
     if (closingAnimation) void expand(true);
   });
   // 靠近暂停或结束时保持位置稳定，只有读数和字幕按钮触发悬停预览。
   document.querySelectorAll('.capsule-identity, .capsule-preview').forEach((trigger) => {
-    trigger.addEventListener('pointerenter', () => {
+    trigger.addEventListener('pointerenter', (event) => {
+      // 释放指针捕获后，即使鼠标没动也会重发进入事件。
+      if (dragEnd && dragEnd.x === event.screenX && dragEnd.y === event.screenY) return;
+      dragEnd = undefined;
       if (!expanded && !pointerDown) openTimer = setTimeout(() => void expand(true), 60);
     });
     trigger.addEventListener('pointerleave', () => clearTimeout(openTimer));
@@ -441,7 +445,10 @@
     if (!pinned && !draft && !pointerDown && !keyboardInside)
       closeTimer = setTimeout(() => void expand(false), 350);
   }
-  shell.addEventListener('pointerleave', scheduleClose);
+  shell.addEventListener('pointerleave', () => {
+    dragEnd = undefined;
+    scheduleClose();
+  });
   document.addEventListener('pointerdown', () => {
     pointerDown = true;
     suppressClick = false;
@@ -532,6 +539,7 @@
   function finishDrag() {
     if (!drag) return;
     suppressClick = drag.moved;
+    if (drag.moved) dragEnd = drag;
     drag = null;
     pointerDown = false;
     pill.classList.remove('is-dragging');

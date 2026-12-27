@@ -225,14 +225,14 @@ const glossaryUI = (() => {
       const pendingKeys = new Set(pending().map(key));
       for (const k of seen) if (!pendingKeys.has(k)) seen.delete(k);
       if (state.settings?.enabled === false) closePrompt();
-      paint();
+      if (libraryChanged || !hydrated) paint();
       updateIndicators(hydrated ? [...pendingKeys].filter((k) => !previous.has(k)).length : 0);
       hydrated = true;
       if (active && !pendingKeys.has(key(active))) closePrompt(false);
       if (
         libraryChanged &&
         activeModal === 'glossary' &&
-        !settingsModal.querySelector('[data-editor] form')
+        !settingsModal.querySelector('[data-editor] form, [data-transfer-preview]')
       )
         render();
       schedulePrompt();
@@ -362,9 +362,141 @@ const glossaryUI = (() => {
       (input) => input.value !== input.defaultValue,
     );
     if (!saving && !dirty) return false;
-    showToast(t(saving ? '正在保存…' : '已修改 · 尚未保存'));
+    showToast(
+      t(saving ? '正在保存…' : '已修改 · 尚未保存'),
+      undefined,
+      saving ? 'pending' : 'info',
+    );
     form.querySelector('input, textarea, button')?.focus();
     return true;
+  }
+  function bindTransfer(lib) {
+    const api = window.brevia.glossary;
+    lib.querySelector('[data-glossary-template]').onclick = async () => {
+      try {
+        if (await api.saveTemplate()) showToast(t('已保存'), undefined, 'success');
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    lib.querySelector('[data-export-json]').onclick = async () => {
+      try {
+        const n = await api.export({ workspace_id: scope });
+        if (typeof n === 'number')
+          showToast(t('已导出 {n} 条术语').replace('{n}', n), undefined, 'success');
+        else if (n?.saved)
+          showToast(
+            (n.duplicate ? t('文件名重复，已停止导出') : t('已取消')) +
+              ' · ' +
+              t('已导出 {n} 条术语').replace('{n}', n.saved + '/' + n.total),
+          );
+      } catch (error) {
+        reportError(error);
+      }
+    };
+    lib.querySelector('[data-import-json]').onclick = async () => {
+      if (preserveEditor(lib)) return;
+      try {
+        const entries = await api.pickTerms();
+        if (!entries || !lib.isConnected || preserveEditor(lib)) return;
+        const panel = lib.querySelector('.speaker-profile-detail');
+        panel.innerHTML = `<div data-transfer-preview>
+          <header class="speaker-detail-header"><h2>${t('导入术语')}</h2><button class="secondary" data-cancel-import>${t('取消')}</button><button class="modal-action" disabled data-apply-import>${t('导入')}</button></header>
+          <div class="transfer-options">${desktopSelect(
+            'glossaryTarget',
+            scope,
+            scopes().map((s) => [s.id, s.name]),
+          )}
+          <label>${t('覆盖同名释义')}<button class="preference-toggle" role="switch" aria-checked="false" aria-label="${t('覆盖同名释义')}"><span></span></button></label></div>
+          <p role="status"></p><div class="preferences-section glossary-list"><dl></dl></div></div>`;
+        const target = panel.querySelector('[name=glossaryTarget]');
+        const targetButton = panel.querySelector('[data-flow-select-toggle]');
+        targetButton.setAttribute('aria-label', t('工作区'));
+        const toggle = panel.querySelector('[role=switch]');
+        const apply = panel.querySelector('[data-apply-import]');
+        const cancel = panel.querySelector('[data-cancel-import]');
+        const labels = {
+          add: '新增',
+          skip: '同名跳过',
+          duplicate: '文件内重复',
+          invalid: '无效',
+          replace: '覆盖',
+        };
+        let revision = 0;
+        let previewToken;
+        const payload = () => ({
+          workspace_id: target.value,
+          entries,
+          overwrite: toggle.getAttribute('aria-checked') === 'true',
+        });
+        async function preview() {
+          const id = ++revision;
+          previewToken = undefined;
+          apply.disabled = true;
+          try {
+            const result = await api.import({ ...payload(), preview: true });
+            if (id !== revision || !lib.isConnected) return;
+            panel.querySelector('[role=status]').textContent =
+              `${t('待导入')} ${result.success} · ${t('同名')} ${result.conflicts} · ${t('跳过')} ${result.skipped} · ${t('无效')} ${result.failed}`;
+            panel.querySelector('dl').innerHTML = result.rows
+              .map(
+                (row) =>
+                  `<div><dt>${escapeHtml(row.name || '—')}</dt><dd>${row.status === 'replace' ? `<s>${escapeHtml(row.previous)}</s> ` : ''}${escapeHtml(row.meaning)}${row.status === 'skip' && row.previous ? `<small>${t('已有释义')} · ${escapeHtml(row.previous)}</small>` : ''}</dd><dd data-term-action="${row.status}">${t(labels[row.status])}</dd></div>`,
+              )
+              .join('');
+            previewToken = result.preview_token;
+            apply.disabled = !result.success || !previewToken;
+          } catch (error) {
+            reportError(error);
+          }
+        }
+        target.onchange = () => {
+          toggle.setAttribute('aria-checked', 'false');
+          preview();
+        };
+        toggle.onclick = () => {
+          toggle.setAttribute(
+            'aria-checked',
+            String(toggle.getAttribute('aria-checked') !== 'true'),
+          );
+          preview();
+        };
+        cancel.onclick = () => render();
+        apply.onclick = async () => {
+          const plan = payload();
+          targetButton.disabled = apply.disabled = cancel.disabled = toggle.disabled = true;
+          panel.querySelector('.flow-select-options').hidden = true;
+          try {
+            const result = await api.import({
+              ...plan,
+              preview: false,
+              preview_token: previewToken,
+            });
+            if (result.stale) {
+              if (!lib.isConnected) return;
+              targetButton.disabled = cancel.disabled = toggle.disabled = false;
+              showToast(t('术语已变化，请重新核对导入预览。'), undefined, 'info');
+              await preview();
+              return;
+            }
+            await refresh();
+            if (lib.isConnected) {
+              scope = plan.workspace_id;
+              render();
+            }
+            showToast(
+              `${t('已导入')} ${result.success} · ${t('跳过')} ${result.skipped} · ${t('失败')} ${result.failed}`,
+            );
+          } catch (error) {
+            reportError(error);
+            targetButton.disabled = apply.disabled = cancel.disabled = toggle.disabled = false;
+          }
+        };
+        await preview();
+      } catch (error) {
+        reportError(error);
+      }
+    };
   }
   function render(focusName) {
     if (libraryDraft && !libraryDraft.form.isConnected) scope = libraryDraft.scope;
@@ -397,11 +529,12 @@ const glossaryUI = (() => {
         )
         .join(
           '',
-        )}</div></div></div><header class="speaker-detail-header"><div><h2>${escapeHtml(selected.name)}</h2><small>${escapeHtml(t(queue ? '待确认名词：{n}' : '术语：{n}').replace('{n}', rows.length))}</small></div>${!queue || rows.length ? `<button type="button" class="secondary" data-action>${queue ? t('清空队列') : t('添加术语')}</button>` : ''}</header>
+        )}</div></div></div><header class="speaker-detail-header"><div><h2>${escapeHtml(selected.name)}</h2><small>${escapeHtml(t(queue ? '待确认名词：{n}' : '术语：{n}').replace('{n}', rows.length))}</small></div><span class="glossary-transfer">${queue ? '' : `<button type="button" data-glossary-template title="glossary-template.json">${t('下载模板')}</button><button type="button" class="secondary" data-import-json>${interfaceIcon('upload')}${t('导入')}</button><button type="button" class="secondary" data-export-json ${rows.length ? '' : 'disabled'}>${interfaceIcon('download')}${t('导出')}</button>`}${!queue || rows.length ? `<button type="button" class="secondary" ${queue ? 'data-hold' : ''} data-action>${queue ? t('清空队列') : t('添加术语')}</button>` : ''}</span></header>
       ${queue ? `<div class="glossary-queue-status" role="status">${(state.scanning || []).map((s) => `<p>${escapeHtml(s.title)} · ${t('正在检查术语')} · ${s.completed}/${s.total}</p>`).join('')}${(state.regeneration || []).map((m) => `<div class="glossary-regenerate"><span><b>${escapeHtml(m.title)}</b><small>${t('重新生成可将已确认的术语用于整场纪要与鱼骨图')}</small></span><button type="button" class="secondary" data-regenerate="${escapeHtml(m.id)}"${summaryGeneratingMeetingId ? ' disabled' : ''}>${t('重新生成')}</button></div>`).join('')}</div>` : ''}
-      <section class="preferences-section glossary-list"><div data-editor hidden></div>${rows.length ? (queue ? rows.map((m, i) => `<button class="glossary-row" data-mention="${i}"><b>${escapeHtml(m.original)}</b><small>${escapeHtml(m.title)}</small>${interfaceIcon('chevron-right')}</button>`).join('') : `<dl>${rows.map((e, i) => `<div><dt title="${escapeHtml(e.name)}">${escapeHtml(e.name)}</dt><dd>${escapeHtml(displayMeaning(e.meaning))}</dd><dd class="glossary-entry-actions"><button type="button" class="icon-button" data-edit="${i}" title="${t('编辑')}" aria-label="${escapeHtml(t('编辑') + ' · ' + e.name)}">${interfaceIcon('edit')}</button><button type="button" class="icon-button" data-delete="${i}" title="${t('删除')}" aria-label="${escapeHtml(t('删除') + ' · ' + e.name)}">${interfaceIcon('trash')}</button></dd></div>`).join('')}</dl>`) : `<p class="page-empty">${queue ? t('暂无待确认名词') : t('暂无术语')}</p>`}</section></section></div>`,
+      <section class="preferences-section glossary-list"><div data-editor hidden></div>${rows.length ? (queue ? rows.map((m, i) => `<button class="glossary-row" data-mention="${i}"><b>${escapeHtml(m.original)}</b><small>${escapeHtml(m.title)}</small>${interfaceIcon('chevron-right')}</button>`).join('') : `<dl>${rows.map((e, i) => `<div><dt title="${escapeHtml(e.name)}">${escapeHtml(e.name)}</dt><dd>${escapeHtml(displayMeaning(e.meaning))}</dd><dd class="glossary-entry-actions"><button type="button" class="icon-button" data-edit="${i}" title="${t('编辑')}" aria-label="${escapeHtml(t('编辑') + ' · ' + e.name)}">${interfaceIcon('edit')}</button><button type="button" class="icon-button" data-hold="${escapeHtml(t('删除此术语及其别名关联？会议原文将保留。'))}" data-delete="${i}"  title="${t('删除')}" aria-label="${escapeHtml(t('删除') + ' · ' + e.name)}">${interfaceIcon('trash')}</button></dd></div>`).join('')}</dl>`) : `<p class="page-empty">${queue ? t('暂无待确认名词') : t('暂无术语')}</p>`}</section></section></div>`,
     );
     const lib = settingsModal.querySelector('#glossary-library');
+    if (!queue) bindTransfer(lib);
     lib.querySelector('.glossary-sensitivity').onkeydown = (event) => {
       if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
       const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
@@ -468,35 +601,23 @@ const glossaryUI = (() => {
         editor.querySelector('input').focus();
       };
     for (const b of lib.querySelectorAll('[data-delete]'))
-      b.onclick = () => {
-        if (preserveEditor(lib)) return;
-        libraryDraft = null;
+      b.onclick = async () => {
+        if (preserveEditor(lib) || b.disabled) return;
         const entry = rows[Number(b.dataset.delete)];
-        const editor = lib.querySelector('[data-editor]');
-        editor.hidden = false;
-        editor.dataset.mode = 'delete';
-        editor.innerHTML = `<form class="glossary-form"><b>${escapeHtml(entry.name)}</b><p>${t('删除此术语及其别名关联？会议原文将保留。')}</p><footer><button type="button" class="secondary" data-cancel>${t('取消')}</button><button class="modal-action modal-danger">${t('删除')}</button></footer></form>`;
-        const f = editor.querySelector('form');
-        f.querySelector('[data-cancel]').onclick = () => {
-          if (!f.dataset.saving) render(entry.name);
-        };
-        f.onsubmit = async (event) => {
-          event.preventDefault();
-          if (f.dataset.saving) return;
-          f.dataset.saving = 'true';
-          const submit = f.querySelector('.modal-action');
-          submit.disabled = true;
-          try {
-            await update({ action: 'delete', workspace_id: entry.scope, name: entry.name });
-            if (f.isConnected && activeModal === 'glossary') render(null);
-          } catch (error) {
-            reportError(error);
-          } finally {
-            delete f.dataset.saving;
-            submit.disabled = false;
+        b.disabled = true;
+        try {
+          await update({ action: 'delete', workspace_id: entry.scope, name: entry.name });
+          showToast(t('已删除'), undefined, 'deleted');
+          if (activeModal === 'glossary' && !preserveEditor(lib)) {
+            if (b.isConnected) render(null);
+            else if (document.activeElement === document.body)
+              settingsModal.querySelector('[data-action]')?.focus();
           }
-        };
-        f.querySelector('[data-cancel]').focus();
+        } catch (error) {
+          reportError(error);
+        } finally {
+          b.disabled = false;
+        }
       };
     const action = lib.querySelector('[data-action]');
     if (action)
@@ -722,8 +843,7 @@ const glossaryUI = (() => {
           ? currentMeetingDetail.workspace_id || 'public'
           : '';
     if (onboardingPage) await dismissOnboardingPage();
-    if (activeView !== 'settings') await showView('settings');
-    if (activeView === 'settings') await openModal('glossary');
+    await showView('settings', 'glossary');
   };
   window.addEventListener('brevia:language-changed', () => {
     paint();

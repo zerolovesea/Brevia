@@ -1,12 +1,98 @@
 import 'dart:async';
 
 import 'package:brevia_mobile/app_model.dart';
+import 'package:brevia_mobile/connection.dart';
 import 'package:brevia_mobile/i18n.dart';
 import 'package:brevia_mobile/main.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _StartingPhone extends AppModel {
+  final localRefreshStarted = Completer<void>();
+  final localRefreshReady = Completer<void>();
+
+  @override
+  Future<void> refresh({bool localOnly = false}) async {
+    if (!localOnly) return;
+    localRefreshStarted.complete();
+    await localRefreshReady.future;
+  }
+
+  @override
+  Future<void> discover() async {}
+}
+
+class _CaptureConnection extends DesktopConnection {
+  _CaptureConnection() : super(address: '192.168.1.9', fingerprint: 'old');
+  final requested = Completer<void>();
+  final response = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<dynamic> call(String method, String route, [Object? data]) async {
+    if (route == '/meetings') return {'meetings': []};
+    requested.complete();
+    return response.future;
+  }
+}
+
+class _CapturePhone extends AppModel {
+  final previewChangesSeen = <bool>[];
+
+  @override
+  Future<void> setCapturePreview(bool enabled) async {
+    if (!disposed) previewChangesSeen.add(enabled);
+  }
+}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'startup shares one initialization and keeps early recording events',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      final model = _StartingPhone();
+      addTearDown(() async {
+        model.dispose();
+        await FlutterForegroundTask.streamSubscription?.cancel();
+        FlutterForegroundTask.receivePort?.close();
+      });
+      final initialized = model.initialize();
+      expect(model.initialize(), same(initialized));
+      await model.localRefreshStarted.future;
+      final received = Completer<void>();
+      model.addListener(() {
+        if (model.live?['id'] == 'active-recording' && !received.isCompleted) {
+          received.complete();
+        }
+      });
+      FlutterForegroundTask.sendDataToMain({
+        'id': 'active-recording',
+        'state': 'recording',
+      });
+      await received.future.timeout(const Duration(seconds: 2));
+      model.localRefreshReady.complete();
+      await initialized;
+    },
+  );
+
+  test('a former desktop cannot change the phone microphone preview', () async {
+    final previous = _CaptureConnection();
+    final phone = _CapturePhone()..desktop = previous;
+    addTearDown(phone.dispose);
+    final refresh = phone.refresh();
+    await previous.requested.future;
+    await previous.dispose();
+    phone.desktop = null;
+    previous.response.complete({'preview': true});
+    await refresh;
+    expect(phone.previewChangesSeen, isEmpty);
+  });
+
   testWidgets('desktop start opens recording from another page only once', (
     tester,
   ) async {

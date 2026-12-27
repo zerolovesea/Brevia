@@ -40,38 +40,60 @@
         : kind === 'back'
           ? -24
           : 0;
+    const reveal = kind === 'disclosure' || kind === 'menu';
+    // 仅正文轻微提亮，避免给含固定定位控件的页面创建新的定位容器。
     const frames =
-      kind === 'settings'
-        ? [
-            { opacity: 0, transform: 'translateY(8px)' },
-            { opacity: 1, transform: 'translateY(0)' },
-          ]
-        : isStep
-          ? [
-              { opacity: 0, transform: `translateX(${offset}px)` },
-              { opacity: 1, transform: 'translateX(0)' },
-            ]
-          : kind === 'attention'
+      kind === 'page'
+        ? [{ opacity: 0.86 }, { opacity: 1 }]
+        : reveal
+          ? kind === 'menu'
             ? [
-                { backgroundColor: 'var(--color-selected)', offset: 0 },
-                { backgroundColor: 'var(--color-selected)', offset: 0.22 },
-                { backgroundColor: 'transparent' },
+                {
+                  opacity: 0,
+                  translate: element.style.transformOrigin.startsWith('bottom')
+                    ? '0 3px'
+                    : '0 -3px',
+                },
+                { opacity: 1, translate: '0 0' },
               ]
-            : kind === 'tab'
+            : [
+                { opacity: 0, translate: '0 -4px' },
+                { opacity: 1, translate: '0 0' },
+              ]
+          : kind === 'settings'
+            ? [
+                { opacity: 0.86, transform: 'translateY(6px)' },
+                { opacity: 1, transform: 'translateY(0)' },
+              ]
+            : isStep
               ? [
-                  { opacity: 1, transform: 'translateY(6px)' },
-                  { opacity: 1, transform: 'translateY(0)' },
+                  { opacity: 0, transform: `translateX(${offset}px)` },
+                  { opacity: 1, transform: 'translateX(0)' },
                 ]
-              : kind === 'press'
-                ? [{ scale: 0.98 }, { scale: 1.004, offset: 0.65 }, { scale: 1 }]
-                : offset
+              : kind === 'attention'
+                ? [
+                    { backgroundColor: 'var(--color-selected)', offset: 0 },
+                    { backgroundColor: 'var(--color-selected)', offset: 0.22 },
+                    { backgroundColor: 'transparent' },
+                  ]
+                : kind === 'tab'
                   ? [
-                      { opacity: 1, transform: `translateX(${offset}px)` },
-                      { opacity: 1, transform: 'translateX(0)' },
+                      { opacity: 1, transform: 'translateY(6px)' },
+                      { opacity: 1, transform: 'translateY(0)' },
                     ]
-                  : [{ opacity: 0.72 }, { opacity: 1 }];
-    const duration =
-      kind === 'settings'
+                  : kind === 'press'
+                    ? [{ scale: 0.98 }, { scale: 1.004, offset: 0.65 }, { scale: 1 }]
+                    : offset
+                      ? [
+                          { opacity: 1, transform: `translateX(${offset}px)` },
+                          { opacity: 1, transform: 'translateX(0)' },
+                        ]
+                      : [{ opacity: 0.72 }, { opacity: 1 }];
+    const duration = reveal
+      ? kind === 'menu'
+        ? timing.menu
+        : timing.surface
+      : kind === 'settings'
         ? timing.state
         : isStep
           ? timing.spatial
@@ -84,7 +106,7 @@
               : kind === 'press' || kind === 'tab'
                 ? timing.state
                 : timing.feedback;
-    const curve = kind === 'settings' ? 'ease-out' : isStep ? easing.step : easing.out;
+    const curve = isStep ? easing.step : easing.out;
     const animation = element.animate(frames, { duration, easing: curve });
     running.set(element, animation);
     const clean = () => {
@@ -207,6 +229,79 @@
     )
       enter(control, 'press');
   });
+  // 只移动选中底板。标签文字、键盘焦点和菜单锚点始终留在最终位置。
+  const groups = [
+    '.prompt-tabs',
+    '.prepare-prompt-tasks',
+    '.tabbar-tabs',
+    '.preferences-tabs.settings-tabs',
+    '.glossary-sensitivity .flow-select-options',
+  ];
+  const selected =
+    ':scope > button:is([aria-pressed=true],[aria-selected=true],[aria-checked=true])';
+  function followSelection(event) {
+    if (preference.matches || document.hidden) return;
+    const button = event.target.closest?.('button');
+    const group = button?.parentElement;
+    const selector = group && groups.find((s) => group.matches(s));
+    if (!selector) return;
+    const previous = group.querySelector(selected);
+    if (!previous || previous === button) return;
+    const old = group.querySelector('.motion-selection') || previous;
+    const from = old.getBoundingClientRect();
+    requestAnimationFrame(() => {
+      if (preference.matches || document.hidden) return;
+      const host = group.isConnected
+        ? group
+        : [...document.querySelectorAll(selector)].find((el) => el.getClientRects().length);
+      const next = host?.querySelector(selected);
+      if (!next?.animate) return;
+      const to = next.getBoundingClientRect();
+      if (!to.width || Math.abs(to.top - from.top) > 4 || Math.abs(to.left - from.left) < 1) return;
+      const last = host.querySelector('.motion-selection');
+      if (last) {
+        cancel(last);
+        last.remove();
+      }
+      const plate = document.createElement('span');
+      plate.className = 'motion-selection';
+      plate.setAttribute('aria-hidden', 'true');
+      host.append(plate);
+      const bounds = host.getBoundingClientRect();
+      Object.assign(plate.style, {
+        left: to.left - bounds.left + host.scrollLeft + 'px',
+        top: to.top - bounds.top + 'px',
+        width: to.width + 'px',
+        height: to.height + 'px',
+        borderRadius: getComputedStyle(next).borderRadius,
+      });
+      const animation = plate.animate(
+        [
+          { transform: `translateX(${from.left - to.left}px) scaleX(${from.width / to.width})` },
+          { transform: 'none' },
+        ],
+        { duration: timing.surface, easing: easing.out },
+      );
+      running.set(plate, animation);
+      const clear = () => {
+        plate.remove();
+        running.delete(plate);
+      };
+      animation.finished.then(clear, clear);
+    });
+  }
+  document.addEventListener('click', followSelection, true);
+  document.addEventListener(
+    'toggle',
+    (event) => {
+      if (event.target.open && event.target.matches?.('.evidence-claim,.cause-tree-more'))
+        enter(
+          event.target.querySelector(':scope > .evidence-quotes,:scope > .cause-tree-branches'),
+          'disclosure',
+        );
+    },
+    true,
+  );
   window.BreviaMotion = {
     timing,
     easing,

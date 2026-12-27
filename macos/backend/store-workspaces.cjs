@@ -1,14 +1,129 @@
+const { createHmac, randomBytes, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+
 const {
   isTermCandidate,
   containsTerm,
   termIdentity,
   distinctMentions,
 } = require('./glossary-candidate.cjs');
-const { randomUUID } = require('node:crypto');
-const fs = require('node:fs');
 const { wavInfo, wavHeader } = require('./store-audio.cjs');
 const { utcNow } = require('./store-base.cjs');
 const { replaceGlossaryMarkdown } = require('../../frontend/glossary-markdown.js');
+// 预览包含只写 Agent 无权读取的旧释义。签名仅在当前进程有效，不保留用户的预览数据。
+const previewKey = randomBytes(32);
+
+function effectiveMeaning(store, workspace, name) {
+  return store.one(
+    "SELECT meaning FROM glossary_entries WHERE name=? AND scope IN ('',?) ORDER BY scope DESC LIMIT 1",
+    name,
+    workspace,
+  )?.meaning;
+}
+
+function effectiveAlias(store, workspace, original) {
+  return store.one(
+    "SELECT name FROM glossary_aliases WHERE original=? AND scope IN ('',?) ORDER BY scope DESC LIMIT 1",
+    original,
+    workspace,
+  )?.name;
+}
+
+function summaryTermNames(names) {
+  // 生成时先收直接命中，再收别名。旧快照里的同名别名是第二次出现的字符串。
+  const direct = new Set();
+  return names.map((term) => {
+    if (Array.isArray(term)) return term;
+    if (direct.has(term)) return [term, term];
+    direct.add(term);
+    return term;
+  });
+}
+
+function movedSummaryChanged(store, meeting, target) {
+  const source = meeting.workspace_id || 'public';
+  const changed = (original, name, alias = original !== name) => {
+    if (alias) {
+      const before = effectiveAlias(store, source, original);
+      if (before !== effectiveAlias(store, target, original)) return true;
+      name = before || name;
+    }
+    return effectiveMeaning(store, source, name) !== effectiveMeaning(store, target, name);
+  };
+  // 有生成快照的会议只按已采用的少量词条查索引，空数组表示没有引用。
+  if (meeting.names)
+    return summaryTermNames(JSON.parse(meeting.names)).some((term) =>
+      Array.isArray(term) ? changed(term[0], term[1], true) : changed(term, term),
+    );
+  // 旧纪要只核对本场会议，先保留已确认但逐字稿后来被编辑的关联。
+  const mentions = store.query(
+    "SELECT original,name,dismissed FROM glossary_mentions WHERE meeting_id=? AND (dismissed=1 OR scope IN ('',?))",
+    meeting.id,
+    source,
+  );
+  if (mentions.some((m) => !m.dismissed && m.name && changed(m.original, m.name))) return true;
+  // 只有两边自定义的词、别名，以及引用这些词的全局别名可能变化。
+  const candidates = store.query(
+    `WITH local_names AS (SELECT name FROM glossary_entries WHERE scope IN (?,?))
+     SELECT name AS original,name FROM local_names
+     UNION SELECT original,NULL FROM glossary_aliases
+       WHERE scope IN (?,?) OR (scope='' AND name IN (SELECT name FROM local_names))`,
+    source,
+    target,
+    source,
+    target,
+  );
+  if (!candidates.length) return false;
+  const transcript = store
+    .currentSegments(meeting.id)
+    .map((s) => s.text)
+    .join('\n');
+  return candidates.some(
+    ({ original, name }) =>
+      transcript.includes(original) &&
+      (name || !mentions.some((m) => m.dismissed && m.original === original)) &&
+      changed(original, name),
+  );
+}
+
+// 修改前按工作区解析受影响的原词。工作区可以单独覆盖全局释义或别名。
+function changedTermInputs(store, workspace, scope, names, removed, remapped) {
+  const direct = new Set(names);
+  const aliases = new Map();
+  if (
+    remapped &&
+    (scope ||
+      !store.one(
+        'SELECT 1 FROM glossary_aliases WHERE scope=? AND original=?',
+        workspace,
+        remapped.original,
+      ))
+  )
+    aliases.set(remapped.original, remapped.name);
+  if (!names.length) return { direct, aliases };
+  const filter = JSON.stringify(names);
+  if (!scope)
+    for (const row of store.query(
+      'SELECT name FROM glossary_entries WHERE scope=? AND name IN (SELECT value FROM json_each(?))',
+      workspace,
+      filter,
+    ))
+      direct.delete(row.name);
+  // 全局词被删除或改名时，继承其别名的工作区即使自有同名释义也受影响。
+  for (const alias of store.query(
+    `SELECT scope,original,name FROM glossary_aliases a
+     WHERE scope IN ('',?) AND name IN (SELECT value FROM json_each(?))
+     AND (scope<>'' OR NOT EXISTS(
+       SELECT 1 FROM glossary_aliases local WHERE local.scope=? AND local.original=a.original
+     ))`,
+    workspace,
+    filter,
+    workspace,
+  ))
+    if (direct.has(alias.name) || (!alias.scope && alias.name === removed))
+      aliases.set(alias.original, alias.name);
+  return { direct, aliases };
+}
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 module.exports = {
   glossaryDocument(meeting) {
@@ -149,6 +264,180 @@ module.exports = {
     const saved = this.one("SELECT value FROM app_meta WHERE key='glossary_settings'");
     return saved ? JSON.parse(saved.value) : { enabled: true, sensitivity: 'balanced' };
   },
+  recordSummaryTerms(mid, terms) {
+    // 只记录实际送入模型的名称，别名还要保留原词。空数组表示没有采用任何词条。
+    const names = summaryTermNames(
+      terms.map(([original, name]) => (original === name ? name : [original, name])),
+    );
+    this.run(
+      'INSERT OR REPLACE INTO summary_glossary_terms VALUES(?,?)',
+      mid,
+      JSON.stringify(names),
+    );
+    if (!terms.length) return;
+    // 首次生成时还没有可标记的旧纪要，提交前复核请求在途期间发生的修改。
+    const scope =
+      this.one('SELECT workspace_id FROM meetings WHERE id=?', mid).workspace_id || 'public';
+    for (const [index, [original, name, meaning]] of terms.entries()) {
+      if (
+        effectiveMeaning(this, scope, name) !== meaning ||
+        (Array.isArray(names[index]) && effectiveAlias(this, scope, original) !== name)
+      ) {
+        this.bumpGlossaryRevision(mid);
+        break;
+      }
+    }
+  },
+  bumpGlossaryRevision(mid) {
+    this.run(
+      'INSERT INTO glossary_revisions VALUES(?,1) ON CONFLICT(meeting_id) DO UPDATE SET revision=revision+1',
+      mid,
+    );
+  },
+  markTermsChanged(scope, names, { except, removed, remapped } = {}) {
+    if (!names.length && !remapped) return;
+    const inputs = new Map();
+    // 批量导入只遍历一次会议。全局释义不会盖过本工作区同名词条。
+    const meetings = this.query(
+      `SELECT m.id,m.workspace_id,t.names,s.meeting_id AS summarized
+       FROM meetings m LEFT JOIN summaries s ON s.meeting_id=m.id
+       LEFT JOIN summary_glossary_terms t ON t.meeting_id=m.id
+       WHERE (?='' OR COALESCE(m.workspace_id,'public')=?)
+       AND (s.meeting_id IS NOT NULL OR EXISTS(
+         SELECT 1 FROM glossary_mentions g WHERE g.meeting_id=m.id AND g.dismissed=0 AND g.name IS NOT NULL
+       ))`,
+      scope,
+      scope,
+    );
+    for (const meeting of meetings) {
+      if (meeting.id === except) continue;
+      const workspace = meeting.workspace_id || 'public';
+      if (!inputs.has(workspace))
+        inputs.set(workspace, changedTermInputs(this, workspace, scope, names, removed, remapped));
+      const { direct, aliases } = inputs.get(workspace);
+      if (!direct.size && !aliases.size) continue;
+      const matches = (original, name) => direct.has(name) || aliases.get(original) === name;
+      if (meeting.names) {
+        if (
+          summaryTermNames(JSON.parse(meeting.names)).some((term) =>
+            Array.isArray(term) ? matches(...term) : direct.has(term),
+          )
+        )
+          this.bumpGlossaryRevision(meeting.id);
+        continue;
+      }
+      // 旧纪要没有记录生成时采用的术语。仅检查受影响的词及其有效别名，保留忽略记录。
+      const mentions = this.query(
+        "SELECT original,name,dismissed FROM glossary_mentions WHERE meeting_id=? AND (dismissed=1 OR scope='' OR scope=?)",
+        meeting.id,
+        workspace,
+      );
+      if (mentions.some((m) => !m.dismissed && m.name && matches(m.original, m.name))) {
+        this.bumpGlossaryRevision(meeting.id);
+        continue;
+      }
+      if (!meeting.summarized) continue;
+      const transcript = this.currentSegments(meeting.id)
+        .map((s) => s.text)
+        .join('\n');
+      if (
+        [...direct].some((name) => transcript.includes(name)) ||
+        [...aliases.keys()].some(
+          (original) =>
+            transcript.includes(original) &&
+            !mentions.some((m) => m.dismissed && m.original === original),
+        )
+      )
+        this.bumpGlossaryRevision(meeting.id);
+    }
+  },
+  transferGlossary({
+    workspace_id: scope,
+    entries,
+    preview = true,
+    overwrite = false,
+    preview_token,
+  }) {
+    const transfer = () => {
+      if (scope !== '' && scope !== 'public' && !this.getWorkspace(scope))
+        throw new Error('Workspace unavailable');
+      const rows = this.query(
+        'SELECT name,meaning FROM glossary_entries WHERE scope=? ORDER BY name',
+        scope,
+      );
+      if (!entries) return { entries: rows };
+      const existing = new Map(rows.map((row) => [row.name, row]));
+      const seen = new Set();
+      const result = { success: 0, skipped: 0, failed: 0, conflicts: 0, rows: [] };
+      for (const entry of entries) {
+        const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+        const meaning = typeof entry?.meaning === 'string' ? entry.meaning.trim() : '';
+        const old = existing.get(name);
+        let status;
+        if (
+          !name ||
+          name.length > 80 ||
+          typeof entry.meaning !== 'string' ||
+          meaning.length > 1000 ||
+          (name + meaning).includes('\0')
+        ) {
+          status = 'invalid';
+          result.failed++;
+        } else if (seen.has(name)) {
+          status = 'duplicate';
+          result.skipped++;
+        } else {
+          seen.add(name);
+          if (old) result.conflicts++;
+          if (old && (!overwrite || !meaning || old.meaning === meaning)) {
+            status = 'skip';
+            result.skipped++;
+          } else {
+            status = old ? 'replace' : 'add';
+            result.success++;
+          }
+        }
+        result.rows.push({
+          name: name.slice(0, 80),
+          meaning: meaning.slice(0, 1000),
+          status,
+          previous: old?.meaning,
+        });
+      }
+      const token = createHmac('sha256', previewKey)
+        .update(JSON.stringify([scope, overwrite, result.rows]))
+        .digest('hex');
+      if (preview) return { ...result, preview_token: token };
+      if (preview_token !== undefined && preview_token !== token)
+        return { stale: true, success: 0, rows: [] };
+      const inherited = scope
+        ? new Map(
+            this.query("SELECT name,meaning FROM glossary_entries WHERE scope=''").map((row) => [
+              row.name,
+              row.meaning,
+            ]),
+          )
+        : new Map();
+      const changed = result.rows.filter(
+        (row) =>
+          row.status === 'replace' ||
+          (row.status === 'add' &&
+            inherited.has(row.name) &&
+            inherited.get(row.name) !== row.meaning),
+      );
+      this.markTermsChanged(
+        scope,
+        changed.map((row) => row.name),
+      );
+      const save = this.db.prepare(
+        'INSERT INTO glossary_entries(scope,name,meaning) VALUES(?,?,?) ON CONFLICT(scope,name) DO UPDATE SET meaning=excluded.meaning',
+      );
+      for (const { status, name, meaning } of result.rows)
+        if (status === 'add' || status === 'replace') save.run(scope, name, meaning);
+      return { ...result, rows: [] };
+    };
+    return this.transaction(transfer, { readOnly: preview || !entries });
+  },
   glossary() {
     return {
       entries: this.query('SELECT * FROM glossary_entries ORDER BY name'),
@@ -185,19 +474,25 @@ module.exports = {
             );
       } else if (p.action === 'edit' || p.action === 'delete') {
         const name = p.action === 'edit' ? p.original_name : p.name;
-        if (
-          !this.one(
-            'SELECT name FROM glossary_entries WHERE scope=? AND name=?',
-            p.workspace_id,
-            name,
-          )
-        )
-          throw new Error('Term unavailable');
-        this.run(
-          'INSERT INTO glossary_revisions SELECT DISTINCT meeting_id,1 FROM glossary_mentions WHERE scope=? AND name=? ON CONFLICT(meeting_id) DO UPDATE SET revision=revision+1',
+        const previous = this.one(
+          'SELECT meaning FROM glossary_entries WHERE scope=? AND name=?',
           p.workspace_id,
           name,
         );
+        if (!previous) throw new Error('Term unavailable');
+        if (p.action === 'delete' || name !== p.name || previous.meaning !== p.meaning) {
+          const changed = [name];
+          if (p.workspace_id && name !== p.name) {
+            const inherited = this.one(
+              "SELECT meaning FROM glossary_entries WHERE scope='' AND name=?",
+              p.name,
+            );
+            if (inherited && inherited.meaning !== p.meaning) changed.push(p.name);
+          }
+          this.markTermsChanged(p.workspace_id, changed, {
+            removed: p.action === 'delete' || name !== p.name ? name : undefined,
+          });
+        }
         if (p.action === 'edit') {
           this.run(
             'UPDATE glossary_entries SET name=?,meaning=? WHERE scope=? AND name=?',
@@ -230,26 +525,29 @@ module.exports = {
       } else {
         if (p.workspace_id && p.workspace_id !== 'public' && !this.getWorkspace(p.workspace_id))
           throw new Error('Workspace unavailable');
+        const previous = effectiveMeaning(this, p.workspace_id, p.name);
+        const meaning = p.meaning || previous || '';
+        const resolving = p.action === 'resolve';
+        const alias = resolving ? effectiveAlias(this, p.workspace_id, p.original) : undefined;
+        const changed = previous !== undefined && previous !== meaning ? [p.name] : [];
+        // 其他会议保留各自确认的原意，只提示曾使用旧别名映射的纪要。
+        this.markTermsChanged(p.workspace_id, changed, {
+          except: resolving ? p.meeting_id : undefined,
+          remapped: alias && alias !== p.name ? { original: p.original, name: alias } : undefined,
+        });
         this.run(
           "INSERT INTO glossary_entries VALUES(?,?,?) ON CONFLICT(scope,name) DO UPDATE SET meaning=CASE WHEN excluded.meaning<>'' THEN excluded.meaning ELSE glossary_entries.meaning END",
           p.workspace_id,
           p.name,
-          p.meaning ||
-            this.one(
-              "SELECT meaning FROM glossary_entries WHERE name=? AND (scope=? OR scope='') ORDER BY scope DESC LIMIT 1",
-              p.name,
-              p.workspace_id,
-            )?.meaning ||
-            '',
+          meaning,
         );
-        if (p.action === 'resolve')
+        if (resolving) {
           this.run(
             'INSERT INTO glossary_aliases VALUES(?,?,?) ON CONFLICT(scope,original) DO UPDATE SET name=excluded.name',
             p.workspace_id,
             p.original,
             p.name,
           );
-        if (p.action === 'resolve')
           this.run(
             'UPDATE glossary_mentions SET name=?,scope=? WHERE meeting_id=? AND original=?',
             p.name,
@@ -257,11 +555,7 @@ module.exports = {
             p.meeting_id,
             p.original,
           );
-        if (p.action === 'resolve') {
-          this.run(
-            'INSERT INTO glossary_revisions VALUES(?,1) ON CONFLICT(meeting_id) DO UPDATE SET revision=revision+1',
-            p.meeting_id,
-          );
+          this.bumpGlossaryRevision(p.meeting_id);
           for (const mention of this.query(
             'SELECT original FROM glossary_mentions WHERE meeting_id=? AND name IS NULL',
             p.meeting_id,
@@ -347,16 +641,19 @@ module.exports = {
       return this.getWorkspace(id);
     });
   },
-  deleteWorkspace(id) {
+  deleteWorkspace(id, checkMeeting) {
     return this.transaction(() => {
       if (!this.one('SELECT id FROM workspaces WHERE id=?', id))
         throw new Error('Workspace not found');
-      this.run(
-        'UPDATE meetings SET deleted_at=?,previous_workspace_id=workspace_id WHERE workspace_id=? AND deleted_at IS NULL',
+      // 等待任务退出期间，其他客户端可能移动会议。按事务内实际命中的行校验，冲突则整体回滚。
+      const meetings = this.query(
+        'UPDATE meetings SET deleted_at=?,previous_workspace_id=workspace_id WHERE workspace_id=? AND deleted_at IS NULL RETURNING id',
         utcNow(),
         id,
       );
+      if (checkMeeting) for (const meeting of meetings) checkMeeting(meeting.id);
       this.run('UPDATE workspaces SET deleted_at=? WHERE id=?', utcNow(), id);
+      return { meeting_ids: meetings.map((meeting) => meeting.id) };
     });
   },
   reorderWorkspaces(ids) {
@@ -368,9 +665,17 @@ module.exports = {
   },
   assignMeetingToWorkspace(mid, wid) {
     this.transaction(() => {
-      if (!this.one('SELECT id FROM meetings WHERE id=?', mid))
-        throw new Error('Meeting not found');
+      const meeting = this.one(
+        `SELECT m.id,m.workspace_id,t.names,s.meeting_id AS summarized
+         FROM meetings m LEFT JOIN summaries s ON s.meeting_id=m.id
+         LEFT JOIN summary_glossary_terms t ON t.meeting_id=m.id WHERE m.id=?`,
+        mid,
+      );
+      if (!meeting) throw new Error('Meeting not found');
       this.checkedWorkspace(wid);
+      if (meeting.workspace_id === (wid || null)) return;
+      if (meeting.summarized && movedSummaryChanged(this, meeting, wid || 'public'))
+        this.bumpGlossaryRevision(mid);
       this.run('UPDATE meetings SET workspace_id=? WHERE id=?', wid || null, mid);
     });
   },

@@ -74,9 +74,9 @@ assert.ok(
 );
 motion.enter(element, 'settings');
 assert.equal(animations.at(-1).options.duration, 180);
-assert.equal(animations.at(-1).options.easing, 'ease-out');
-assert.equal(animations.at(-1).frames[0].transform, 'translateY(8px)');
-assert.equal(animations.at(-1).frames[0].opacity, 0);
+assert.equal(animations.at(-1).options.easing, motion.easing.out);
+assert.equal(animations.at(-1).frames[0].transform, 'translateY(6px)');
+assert.ok(animations.at(-1).frames[0].opacity >= 0.8);
 assert.equal(animations.at(-1).frames.at(-1).opacity, 1);
 const settingsEntry = animations.at(-1);
 motion.enter(element, 'step-forward');

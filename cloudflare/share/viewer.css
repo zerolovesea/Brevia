@@ -3,7 +3,7 @@
   src: url("/manrope.woff2") format("woff2");
   font-display: swap;
 }
-html[data-theme="dark"] {
+html.share-viewer[data-theme="dark"] {
   --color-surface: #080808;
   --color-overlay: #171717;
   --color-navigation: #171717;
@@ -12,12 +12,11 @@ html[data-theme="dark"] {
   --color-text: #fafafa;
   --color-text-body: #ebebeb;
   --color-text-muted: #bababa;
-  color-scheme: dark;
 }
 html,
 body {
   height: auto;
-  min-height: 100%;
+  min-height: 100vh;
   overflow: auto;
 }
 body {
@@ -29,8 +28,6 @@ body {
     "Segoe UI",
     sans-serif;
   font-synthesis: none;
-  background: var(--color-surface);
-  color: var(--color-text);
 }
 .shared-document {
   max-width: 1280px;
@@ -109,8 +106,7 @@ html[data-theme="dark"] .shared-brand img {
   margin: 8px 0 0;
   white-space: pre-wrap;
 }
-button:focus-visible,
-a:focus-visible {
+.share-viewer :is(button, a):focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 4px;
 }
@@ -149,10 +145,6 @@ a:focus-visible {
   border-radius: 6px;
   padding: 9px 16px;
   cursor: pointer;
-}
-html,
-body {
-  min-height: 100vh;
 }
 #detail-view.shared-document {
   display: block;
@@ -322,8 +314,8 @@ body {
 }
 .shared-statistics {
   display: flex;
+  gap: 12px;
   align-items: center;
-  gap: 20px;
   color: var(--color-text-muted);
   font-size: 12px;
 }
@@ -360,9 +352,6 @@ body {
   width: 22px;
   height: 22px;
   flex: none;
-}
-.shared-statistics {
-  gap: 12px;
 }
 .shared-transcript-toolbar {
   display: flex;

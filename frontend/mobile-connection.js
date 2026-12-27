@@ -116,9 +116,7 @@
       settingsModal.hidden ||
       settingsModal.classList.contains('modal-leave')
     ) {
-      if (activeView === 'live' && meetingActive) minimizeMeeting();
-      await showView('settings');
-      if (activeView === 'settings') await openModal('device-connection');
+      await showView('settings', 'device-connection');
     }
   }
   async function run(action) {

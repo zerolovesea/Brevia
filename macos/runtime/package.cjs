@@ -4,6 +4,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { build } = require('esbuild');
+const { packageModels } = require('../../scripts/package-models.cjs');
 
 const root = path.resolve(__dirname, '../..');
 const out = path.join(root, 'dist/native');
@@ -168,19 +169,6 @@ async function copyNode(control) {
     }
   }
 }
-async function prepareVAD(destination) {
-  const { ModelManager } = require('../backend/models.cjs');
-  const { TaskControl } = require('../backend/tasks.cjs');
-  const manager = new ModelManager(path.join(out, 'cache/models'), () => {}, {
-    catalogPath: path.join(root, 'backend/models.json'),
-  });
-  await manager.install('silero-vad', new TaskControl());
-  fs.cpSync(
-    manager.path('silero-vad'),
-    path.join(destination, path.basename(manager.path('silero-vad'))),
-    { recursive: true },
-  );
-}
 async function updater(app) {
   const publicKey = process.env.BREVIA_NATIVE_UPDATE_PUBKEY;
   const privateKey =
@@ -250,7 +238,7 @@ async function main() {
     fs.cpSync(path.join(root, 'backend/fixtures'), path.join(backend, 'fixtures'), {
       recursive: true,
     });
-    await prepareVAD(path.join(backend, 'bundled-models'));
+    await packageModels(path.join(out, 'cache/models'), backend);
     await copyNode(control);
     const options = { bundle: true, platform: 'node', target: 'node22', absWorkingDir: root };
     await build({

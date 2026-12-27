@@ -124,9 +124,11 @@ button svg {
 .capsule-identity strong,
 .capsule-readout small {
   display: block;
-  overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.capsule-readout small {
+  overflow: hidden;
 }
 .capsule-identity strong {
   width: fit-content;
@@ -352,9 +354,11 @@ body[data-phase="paused"] .capsule-readout small::before {
   padding: 12px 14px;
   margin-bottom: 16px;
 }
+.capsule-suggestion p {
+  white-space: pre-wrap;
+}
 .capsule-suggestion p,
 .capsule-note-copy {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.7;
 }

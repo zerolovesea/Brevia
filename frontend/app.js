@@ -21,21 +21,39 @@ async function focusLibrarySearch() {
   setLibraryVisible(true);
   meetingSearch.focus({ preventScroll: true });
 }
-function setLibraryVisible(visible) {
+// 只撤销进入实时页时的自动收起。按钮和搜索发起的操作保留原有语义。
+function setLibraryVisible(visible, automatic = false) {
   if (!visible) closeSearchPopup();
-  document.querySelector('.app-shell').classList.toggle('is-library-hidden', !visible);
+  const shell = document.querySelector('.app-shell');
+  shell.classList.toggle('is-library-hidden', !visible);
+  shell.classList.toggle('is-library-auto-collapsed', automatic);
   document.querySelector('#library-toggle').setAttribute('aria-expanded', String(visible));
 }
 document.querySelector('#library-toggle').addEventListener('click', () => {
   setLibraryVisible(document.querySelector('.app-shell').classList.contains('is-library-hidden'));
 });
 function syncCurrentMeetingNavigation() {
-  meetingList.querySelectorAll('[data-meeting-id]').forEach((row) => {
+  const rows = activeView === 'detail' ? '[data-meeting-id]' : '[data-meeting-id].is-current';
+  meetingList.querySelectorAll(rows).forEach((row) => {
     const current = activeView === 'detail' && row.dataset.meetingId === currentMeetingDetail?.id;
     row.classList.toggle('is-current', current);
     if (current) row.setAttribute('aria-current', 'page');
     else row.removeAttribute('aria-current');
   });
+}
+function syncSettingsNavigation() {
+  const current =
+    activeModal === 'device-connection'
+      ? '[data-home-device]'
+      : activeModal === 'glossary'
+        ? '#open-glossary'
+        : '.window-settings';
+  for (const selector of ['[data-home-device]', '#open-glossary', '.window-settings']) {
+    const button = document.querySelector(selector);
+    if (activeView === 'settings' && current === selector)
+      button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
 }
 librarySearchShortcut.addEventListener('click', () => void focusLibrarySearch());
 document.addEventListener('keydown', (event) => {
@@ -55,6 +73,9 @@ document.addEventListener('keydown', (event) => {
 });
 const miniMeeting = document.querySelector('#mini-meeting');
 const miniPlayback = document.querySelector('#mini-playback');
+const miniPlaybackTitle = document.querySelector('#mini-playback-title');
+const miniPlaybackTime = document.querySelector('#mini-playback-time');
+const miniPlaybackDuration = document.querySelector('#mini-playback-duration');
 const miniPlaybackSeek = document.querySelector('#mini-playback-seek');
 const miniPlaybackToggle = document.querySelector('#mini-playback-toggle');
 const miniPlaybackClose = document.querySelector('#mini-playback-close');
@@ -64,8 +85,7 @@ const refinementCard = document.querySelector('#refinement-progress');
 const refinementPercent = document.querySelector('#refinement-percent');
 const refinementBar = document.querySelector('#refinement-bar');
 const taskCards = document.querySelector('#task-cards');
-const stackableTaskCardSelector =
-  ':is(.processing-card, .mini-meeting, .mini-playback):not([hidden])';
+const stackableTaskCardSelector = ':is(.processing-card, .mini-meeting):not([hidden])';
 function syncTaskCardStack(active) {
   const cards = [...taskCards.children].filter((card) => card.matches(stackableTaskCardSelector));
   const toggle = document.querySelector('[data-toggle-task-stack]');
@@ -74,14 +94,6 @@ function syncTaskCardStack(active) {
   toggle.querySelector('[data-task-count]').textContent = `${t('任务')} · ${cards.length}`;
   active ||= cards.find((card) => !card.classList.contains('is-task-card-back')) || cards[0];
   renderTaskSummary(cards, active);
-  const completed = Number(active?.dataset.completed);
-  const total = Number(active?.dataset.total);
-  document
-    .querySelector('.app-shell')
-    ?.style.setProperty(
-      '--task-progress',
-      total > 0 ? Math.min(1, Math.max(0, completed / total)) : 0,
-    );
   cards.forEach((card, index) => {
     const percent = card.querySelector('.task-mini-percent');
     if (percent) {
@@ -89,13 +101,6 @@ function syncTaskCardStack(active) {
       if (percent.textContent !== value) percent.textContent = value;
     }
     const pause = card.querySelector('[data-pause-task]');
-    if (card === miniPlayback && !card.querySelector('.task-card-actions')) {
-      const controls = document.createElement('span');
-      controls.className = 'task-card-actions';
-      miniPlaybackClose.innerHTML = interfaceIcon('close');
-      controls.append(miniPlaybackToggle, miniPlaybackClose);
-      card.querySelector('.task-card-heading').append(controls);
-    }
     const actions = card.querySelector('.task-card-actions');
     if (pause && actions && pause.parentElement !== actions) actions.prepend(pause);
     const isBack = card !== active;
@@ -154,10 +159,7 @@ function toggleTaskStack() {
 }
 document.querySelector('[data-toggle-task-stack]').addEventListener('click', toggleTaskStack);
 function activateTaskCard(card) {
-  if (
-    !card?.matches(':is(.processing-card, .mini-meeting, .mini-playback):not([hidden])') ||
-    card.classList.contains('task-card-leave')
-  )
+  if (!card?.matches(stackableTaskCardSelector) || card.classList.contains('task-card-leave'))
     return;
   taskCards.append(card);
   syncTaskCardStack(card);
@@ -166,12 +168,73 @@ function activateTaskCard(card) {
 new MutationObserver(() => syncTaskCardStack()).observe(taskCards, {
   childList: true,
   attributes: true,
-  attributeFilter: ['hidden', 'data-completed', 'data-total', 'data-paused', 'data-failed'],
+  attributeFilter: [
+    'hidden',
+    'data-completed',
+    'data-total',
+    'data-paused',
+    'data-failed',
+    'data-meeting-id',
+    'data-complete',
+  ],
   characterData: true,
   subtree: true,
 });
 /** 底部摘要始终反映真实任务与展开状态，详细操作仍由原有任务节点拥有。 */
+function syncLibraryActivity(cards) {
+  const active = new Map();
+  for (const card of cards) {
+    const { meetingId, total, completed, complete } = card.dataset;
+    if (meetingId && Number(total) > 0 && complete !== 'true') {
+      const ratio = Math.max(
+        0,
+        Math.min(100, Math.round((100 * Number(completed || 0)) / Number(total))),
+      );
+      active.set(meetingId, { kind: 'progress', value: ratio });
+    }
+  }
+  if (meetingActive && breviaClient?.state.meeting?.id) {
+    active.set(breviaClient.state.meeting.id, {
+      kind: meetingPaused() ? 'pause' : 'waveform',
+      value: miniTimer.textContent.replace(/^00:/, ''),
+    });
+  }
+  for (const slot of meetingList.querySelectorAll('.library-activity')) {
+    const row = slot.closest('[data-meeting-id]');
+    const state = active.get(row.dataset.meetingId);
+    if (!state) {
+      if (slot.dataset.kind) {
+        slot.replaceChildren();
+        delete slot.dataset.kind;
+        row.setAttribute('aria-label', slot.dataset.originalLabel);
+        delete slot.dataset.originalLabel;
+      }
+      continue;
+    }
+    const { kind, value } = state;
+    if (slot.dataset.kind !== kind) {
+      slot.dataset.originalLabel ??= row.getAttribute('aria-label');
+      slot.dataset.kind = kind;
+      slot.innerHTML =
+        kind === 'progress'
+          ? '<i class="bv-radial-progress" aria-hidden="true"></i><number-flow></number-flow>'
+          : interfaceIcon(kind) + '<time></time>';
+    }
+    if (kind === 'progress') {
+      const flow = slot.lastElementChild;
+      if (flow.value === value) continue;
+      slot.firstElementChild.style.setProperty('--bv-value', value);
+      flow.numberSuffix = '%';
+      flow.update(value);
+    } else if (slot.lastElementChild.textContent !== value)
+      slot.lastElementChild.textContent = value;
+    const description =
+      kind === 'progress' ? value + '%' : t(kind === 'pause' ? '已暂停' : '正在录制') + ' ' + value;
+    row.setAttribute('aria-label', row.querySelector('h2').textContent + ' · ' + description);
+  }
+}
 function renderTaskSummary(cards, active) {
+  syncLibraryActivity(cards);
   const summary = document.querySelector('[data-task-summary]');
   if (!summary) return;
   summary.hidden = !cards.length;
@@ -185,8 +248,6 @@ function renderTaskSummary(cards, active) {
     status = t('任务失败');
   else if (active?.dataset.paused === 'true') status = t('已暂停');
   else if (active === miniMeeting) status = miniTimer.textContent;
-  else if (active === miniPlayback)
-    status = document.querySelector('#player-time')?.textContent || '00:00';
   else if (Number(active?.dataset.total) > 0)
     status =
       Math.round(
@@ -333,7 +394,6 @@ function revealTaskCard(card) {
 }
 const {
   onboardingStorageCopy,
-  aiNotePromptCopy,
   storageCleanupCopy,
   exportHubCopy,
   appCopy: {
@@ -364,11 +424,12 @@ document.addEventListener(
   (event) => {
     const scroller = event.target instanceof Element ? event.target : document.scrollingElement;
     if (!scroller) return;
-    scroller.classList.add('is-scrolling');
+    // 改动 class 会触发组件库 [class~=…] 后代选择器，长逐字稿每次滚动都会整树重算。
+    scroller.toggleAttribute('data-scrolling', true);
     clearTimeout(scrollingTimers.get(scroller));
     scrollingTimers.set(
       scroller,
-      setTimeout(() => scroller.classList.remove('is-scrolling'), 900),
+      setTimeout(() => scroller.removeAttribute('data-scrolling'), 900),
     );
   },
   true,
@@ -386,7 +447,6 @@ let segmentSpeakerDraft;
 const liveSegmentData = new Map();
 const maxLiveSegments = 500;
 let followLiveTranscript = true;
-let toastTimer;
 // 镜像当前会议的实时配置，使实时面板控件能够反映（并驱动）热切换。
 let liveConfig = { language: 'auto', target_language: null, refined_model_id: null };
 // —— 设备能力（弱机检测）——
@@ -462,7 +522,6 @@ function persistUpdatePolicy() {
   }
 }
 let installedAppVersion = '—';
-const appVersion = document.querySelector('#app-version');
 let speakerProfiles = [];
 const modelSize = (modelId) => modelCatalog.find((model) => model.id === modelId)?.size_bytes || 0;
 // 识别模型文案（8 语种）由 asr-copy.js 提供。必须在文件靠前的位置声明：
@@ -601,10 +660,12 @@ function renderUpdateButton() {
   const check = section.querySelector('[data-check-app-update]');
   check.querySelector('span').textContent = updateButton.textContent;
   check.disabled = updateButton.disabled;
+  check.setAttribute('aria-busy', String(updateBusy === 'check'));
   const install = section.querySelector('[data-install-app-update]');
   install.title = copy.restart;
   install.hidden = !updateAvailable;
   install.disabled = Boolean(updateBusy);
+  install.setAttribute('aria-busy', String(updateBusy === 'install'));
   install.querySelector('span').textContent =
     updateBusy === 'install' ? copy.updating : availableUpdateActionLabel();
   const status = section.querySelector('[role="status"]');
@@ -675,6 +736,7 @@ function currentSummaryConfig(config = summaryConfig) {
     enabled: config.enabled,
     language: config.language,
     provider: config.provider,
+    ...(config.profiles ? { profiles: config.profiles } : {}),
     providers: config.providers,
   };
 }
@@ -692,6 +754,7 @@ function applySummaryConfig(config) {
     enabled: config?.enabled !== false,
     language: config?.language,
     provider: summaryProviders.includes(config?.provider) ? config.provider : 'built-in',
+    ...(config?.profiles ? { profiles: config.profiles } : {}),
     providers: config?.providers && typeof config.providers === 'object' ? config.providers : {},
   };
   selectedBuiltinModel = '';
@@ -717,6 +780,7 @@ let aiAssistConfig = {
 let aiAssistConfigRevision = 0;
 let aiAssistConfigDraft = null;
 const modelConfigSecrets = new WeakMap();
+const lastOnlineProvider = new WeakMap();
 const pendingModelSaves = new Set();
 let aiAssistTemporarilyDisabled = false;
 /** 返回当前 AI 辅助配置的可持久化形态。@returns {object} */
@@ -726,6 +790,7 @@ function currentAiAssistConfig(config = aiAssistConfig) {
     enabled: config.enabled,
     proactivity: config.proactivity,
     provider: config.provider,
+    ...(config.profiles ? { profiles: config.profiles } : {}),
     providers: config.providers,
   };
 }
@@ -743,6 +808,7 @@ function applyAiAssistConfig(config) {
       ? config.proactivity
       : 'assist',
     provider: summaryProviders.includes(config?.provider) ? config.provider : 'built-in',
+    ...(config?.profiles ? { profiles: config.profiles } : {}),
     providers: config?.providers && typeof config.providers === 'object' ? config.providers : {},
   };
   selectedAiAssistBuiltinModel = '';
@@ -1055,7 +1121,7 @@ batchToolbar.className = 'batch-toolbar';
 batchToolbar.hidden = true;
 batchToolbar.setAttribute('aria-live', 'polite');
 batchToolbar.innerHTML =
-  '<label class="batch-select-all"><input id="batch-select-all" type="checkbox" /><span data-batch-all-label></span></label><strong data-batch-count></strong><div class="batch-actions"><button type="button" data-batch-restore></button><button type="button" data-batch-export></button><button class="batch-delete" type="button" data-batch-delete></button><button type="button" data-batch-clear></button></div>';
+  '<label class="batch-select-all"><input id="batch-select-all" type="checkbox" /><span data-batch-all-label></span></label><strong data-batch-count></strong><div class="batch-actions"><button type="button" data-batch-move aria-expanded="false"></button><button type="button" data-batch-restore></button><button type="button" data-batch-export></button><button class="batch-delete" type="button" data-hold data-batch-delete></button><button type="button" data-batch-clear></button></div>';
 document.querySelector('.navigation-library-heading').after(batchToolbar);
 /** 同步选中行样式和上下文批量工具栏。@param {boolean} updateToolbar 是否重绘批量操作。@returns {void} */
 function syncMeetingSelection(updateToolbar = true) {
@@ -1071,15 +1137,12 @@ function syncMeetingSelection(updateToolbar = true) {
     row.classList.toggle('is-selected', selected);
     row.setAttribute('aria-selected', String(selected));
     const checkbox = row.querySelector('[data-select-meeting]');
-    if (checkbox) {
-      checkbox.checked = selected;
-      checkbox.hidden = !meetingSelectionMode;
-    }
+    if (checkbox && checkbox.checked !== selected) checkbox.checked = selected;
   });
   if (!updateToolbar) return;
   batchToolbar.hidden = !meetingSelectionMode;
   const toggle = document.querySelector('#meeting-selection-toggle');
-  toggle.innerHTML = `${interfaceIcon('checkbox')}${escapeHtml(t(meetingSelectionMode ? '退出选择' : '选择会议'))}`;
+  toggle.innerHTML = interfaceIcon('checkbox-checked');
   toggle.setAttribute('aria-pressed', String(meetingSelectionMode));
   toggle.title = toggle.ariaLabel = t(meetingSelectionMode ? '退出选择' : '选择会议');
   meetingList.classList.toggle('is-selecting', meetingSelectionMode);
@@ -1096,19 +1159,28 @@ function syncMeetingSelection(updateToolbar = true) {
     all.checked ? '取消全选' : '全选',
   );
   const deleted = activeLibraryNav === 'recently-deleted';
+  const moveButton = batchToolbar.querySelector('[data-batch-move]');
+  moveButton.hidden = deleted;
+  moveButton.innerHTML = interfaceIcon('folder') + escapeHtml(t('移至工作区'));
   const exportButton = batchToolbar.querySelector('[data-batch-export]');
   const restoreButton = batchToolbar.querySelector('[data-batch-restore]');
   exportButton.hidden = deleted;
   restoreButton.hidden = !deleted;
   restoreButton.innerHTML = `${interfaceIcon('restore')}${escapeHtml(t('恢复'))}`;
   exportButton.innerHTML = `${interfaceIcon('upload')}${escapeHtml(t('导出'))}`;
-  [restoreButton, exportButton, batchToolbar.querySelector('[data-batch-delete]')].forEach(
-    (button) => {
-      button.disabled = selectedMeetingKeys.size === 0;
-    },
-  );
-  batchToolbar.querySelector('[data-batch-delete]').innerHTML =
-    `${interfaceIcon('trash')}${escapeHtml(deleted ? BreviaI18n.trashCopy(locale).purge : t('删除'))}`;
+  [
+    moveButton,
+    restoreButton,
+    exportButton,
+    batchToolbar.querySelector('[data-batch-delete]'),
+  ].forEach((button) => {
+    button.disabled = selectedMeetingKeys.size === 0;
+  });
+  const erase = batchToolbar.querySelector('[data-batch-delete]');
+  erase.dataset.holdKey = JSON.stringify([...selectedMeetingKeys]);
+  erase.dataset.hold = meetingDeletionConsequence(selectedMeetings(), deleted);
+  delete erase.dataset.holdHint;
+  erase.innerHTML = `${interfaceIcon('trash')}${escapeHtml(deleted ? BreviaI18n.trashCopy(locale).purge : t('长按删除'))}`;
   batchToolbar.querySelector('[data-batch-clear]').innerHTML =
     `${interfaceIcon('close')}${escapeHtml(t('取消'))}`;
   batchToolbar.querySelectorAll('.batch-actions button').forEach((button) => {
@@ -1117,7 +1189,10 @@ function syncMeetingSelection(updateToolbar = true) {
 }
 const selectedMeetings = () =>
   uiData.meetings.filter((meeting, index) => selectedMeetingKeys.has(meeting.id || String(index)));
+let selectionAnchor;
 function clearMeetingSelection() {
+  selectionAnchor = undefined;
+  if (workspacePicker?.hasAttribute('data-moving')) closeWorkspacePicker();
   selectedMeetingKeys.clear();
   meetingSelectionMode = false;
   syncMeetingSelection();
@@ -1126,9 +1201,10 @@ function clearMeetingSelection() {
 function filterMeetings() {
   meetingList.querySelectorAll('.meeting-row').forEach((row) => {
     const meeting = uiData.meetings[Number(row.dataset.meetingIndex)];
-    row.hidden =
+    const hidden =
       activeLibraryNav !== 'recently-deleted' &&
       collapsedSidebarWorkspaces.has(meeting.workspaceId || '');
+    if (row.hidden !== hidden) row.hidden = hidden;
   });
   meetingList.querySelectorAll('[data-sidebar-workspace]').forEach((group) => {
     const workspaceId = group.dataset.sidebarWorkspace;
@@ -1137,7 +1213,10 @@ function filterMeetings() {
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.setAttribute('aria-pressed', String(workspaceId === activeWorkspaceId));
     toggle.classList.toggle('active', workspaceId === activeWorkspaceId);
-    group.querySelector('.sidebar-workspace-meetings').hidden = !expanded;
+    const content = group.querySelector('.sidebar-workspace-meetings');
+    const reveal = expanded && content.hidden;
+    content.hidden = !expanded;
+    if (reveal) BreviaMotion.enter(content, 'disclosure');
   });
   meetingList.querySelectorAll('header.library-group').forEach((heading) => {
     const count = [...meetingList.querySelectorAll('.meeting-row')].filter(
@@ -1147,10 +1226,14 @@ function filterMeetings() {
     heading.querySelector('span').textContent = count;
   });
   meetingList.querySelector('.library-empty')?.remove();
-  if (activeLibraryNav === 'recently-deleted' && !meetingList.querySelector('.meeting-row')) {
+  if (
+    activeLibraryNav === 'recently-deleted' &&
+    !meetingList.querySelector('.meeting-row') &&
+    meetingListState === 'ready'
+  ) {
     meetingList.insertAdjacentHTML(
       'beforeend',
-      `<section class="library-empty">${interfaceIcon('document')}<h2>${t(activeLibraryNav === 'recently-deleted' ? '没有已删除的会议' : '这里还没有会议')}</h2><p>${t(activeLibraryNav === 'recently-deleted' ? '删除的会议会显示在这里。' : '录制或导入后，在这里整理。')}</p>${activeLibraryNav === 'recently-deleted' ? '' : `<div><button class="primary-action" data-view="prepare" data-prepare-mode="record">${interfaceIcon('plus')}${t('开始会议')}</button><button class="secondary" data-view="prepare" data-prepare-mode="import">${interfaceIcon('upload')}${t('导入音频')}</button></div>`}</section>`,
+      `<section class="library-empty">${interfaceIcon('document')}<h2>${t('没有已删除的会议')}</h2><p>${t('删除的会议会显示在这里。')}</p></section>`,
     );
   }
 }
@@ -1191,7 +1274,7 @@ function renderSidebarMeetingTree() {
       const expanded = !collapsedSidebarWorkspaces.has(workspace.id);
       const current = workspace.id === activeWorkspaceId;
       const contentId = `sidebar-workspace-meetings-${groupIndex}`;
-      return `<section class="sidebar-workspace" data-sidebar-workspace="${escapeHtml(workspace.id)}"><header class="sidebar-workspace-header"><button type="button" class="workspace-item sidebar-workspace-toggle${current ? ' active' : ''}" data-sidebar-workspace-toggle data-workspace-id="${escapeHtml(workspace.id)}" aria-expanded="${expanded}" aria-pressed="${current}" aria-controls="${contentId}" title="${escapeHtml(workspace.name)}">${interfaceIcon('chevron-right')}${interfaceIcon('folder')}<span class="workspace-label">${escapeHtml(workspace.name)}</span></button>${workspace.id ? `<button type="button" class="sidebar-workspace-edit" data-edit-sidebar-workspace="${escapeHtml(workspace.id)}" aria-label="${escapeHtml(t('编辑工作区'))} ${escapeHtml(workspace.name)}" title="${escapeHtml(t('编辑工作区'))}">${interfaceIcon('more')}</button>` : ''}</header><div class="sidebar-workspace-meetings" id="${contentId}"${expanded ? '' : ' hidden'}>${items.length ? items.map(({ meeting, index }) => renderNavigationMeeting(localizeMeeting(meeting), index)).join('') : `<p class="sidebar-workspace-empty">${escapeHtml(t('还没有会议记录'))}</p>`}</div></section>`;
+      return `<section class="sidebar-workspace" data-sidebar-workspace="${escapeHtml(workspace.id)}"><header class="sidebar-workspace-header"><button type="button" class="workspace-item sidebar-workspace-toggle${current ? ' active' : ''}" data-sidebar-workspace-toggle data-workspace-id="${escapeHtml(workspace.id)}" aria-expanded="${expanded}" aria-pressed="${current}" aria-controls="${contentId}" title="${escapeHtml(workspace.name)}"><span class="workspace-folder">${interfaceIcon('folder')}${interfaceIcon('folder-open')}</span><span class="workspace-label">${escapeHtml(workspace.name)}</span></button><button type="button" class="sidebar-workspace-add" data-view="prepare" data-new-in-workspace="${escapeHtml(workspace.id)}" aria-label="${escapeHtml(t('新建会议'))} · ${escapeHtml(workspace.name)}" title="${escapeHtml(t('新建会议'))} · ${escapeHtml(workspace.name)}">${interfaceIcon('plus')}</button>${workspace.id ? `<button type="button" class="sidebar-workspace-edit" data-edit-sidebar-workspace="${escapeHtml(workspace.id)}" aria-label="${escapeHtml(t('编辑工作区'))} ${escapeHtml(workspace.name)}" title="${escapeHtml(t('编辑工作区'))}">${interfaceIcon('more')}</button>` : ''}</header><div class="sidebar-workspace-meetings" id="${contentId}"${expanded ? '' : ' hidden'}>${items.length ? items.map(({ meeting, index }) => renderNavigationMeeting(localizeMeeting(meeting), index)).join('') : `<p class="sidebar-workspace-empty">${escapeHtml(t('还没有会议记录'))}</p>`}</div></section>`;
     })
     .join('');
 }
@@ -1207,52 +1290,207 @@ function localizeMeeting(meeting) {
         : { tone: 'complete', label: '已整理' },
   };
 }
+// 首页复用详情播放器。切换工作区只改变展示范围，不触发音频加载。
+const homePlayer = document.querySelector('.home-player');
+// 手动展开仅属于本次播放，不改变最小化时自动显示的偏好。
+let playbackCapsuleId;
+const playbackCapsuleButtons = document.querySelectorAll('[data-playback-capsule]');
+const homePlay = homePlayer.querySelector('.home-play');
+const homeRange = homePlayer.querySelector('input');
+const homeResults = document.querySelector('.home-results');
+let homeWorkspace = null;
+let minutesOnly = false;
+document.querySelector('[data-home-minutes]').addEventListener('click', () => {
+  void showLibraryNav('all-meetings', { revealLibrary: false, minutes: true }).catch((error) =>
+    showToast(error.message, undefined, 'error'),
+  );
+});
+function playbackWave(count) {
+  return Array.from({ length: count }, (_, i) => {
+    const level = Math.abs(Math.sin(i * 0.74) * Math.cos(i * 0.16) + 0.38 * Math.sin(i * 0.41));
+    return `<i style="height:${Math.round(9 + level * 62)}%"></i>`;
+  }).join('');
+}
+homeRange.insertAdjacentHTML('beforebegin', playbackWave(76));
+
+// 原话和逐字稿共用一条音轨与片段截止计时器。展开原话只读取播放状态。
+const causeToggle = document.querySelector('.cause-toggle');
+causeToggle.addEventListener('click', () => {
+  const expand = causeToggle.getAttribute('aria-expanded') !== 'true';
+  causeToggle.setAttribute('aria-expanded', String(expand));
+  if (expand) BreviaMotion.enter(document.querySelector('#cause-rail'), 'disclosure');
+});
+function syncQuotePlayback() {
+  if (activeView !== 'detail') return;
+  for (const control of document.querySelectorAll('#detail-view details[open] .quote-playback')) {
+    const { start, end, clip } = control.dataset;
+    const playing = segmentPlayback?.segmentId === clip && !playerAudio.paused;
+    const button = control.querySelector('button');
+    if (button.getAttribute('aria-pressed') !== String(playing)) {
+      button.setAttribute('aria-pressed', String(playing));
+      button.setAttribute(
+        'aria-label',
+        t(playing ? '暂停播放' : '播放此段') + ' ' + formatMeetingTime(Number(start)),
+      );
+      button.innerHTML = interfaceIcon(playing ? 'pause' : 'play');
+    }
+    const elapsed = playerAudio.currentTime * 1000 - Number(start);
+    paintPlaybackWave(control.lastElementChild, Math.max(0, elapsed), Number(end) - Number(start));
+  }
+}
+for (const event of ['timeupdate', 'play', 'pause', 'seeked', 'emptied'])
+  playerAudio.addEventListener(event, syncQuotePlayback);
+function syncHomePlayer() {
+  if (homePlayer.hidden || activeView !== 'home') return;
+  const current =
+    homePlayer.dataset.meeting === currentMeetingDetail?.id && Boolean(playerAudio.src);
+  const playing = current && !playerAudio.paused && !playerAudio.ended;
+  const position = current && !playerAudio.ended ? playerAudio.currentTime : 0;
+  const total =
+    current && Number.isFinite(playerAudio.duration)
+      ? playerAudio.duration
+      : Number(homePlayer.dataset.duration);
+  const state = playing ? 'pause' : 'play';
+  if (homePlay.dataset.state !== state) {
+    homePlay.dataset.state = state;
+    homePlay.innerHTML = interfaceIcon(state);
+  }
+  const action = t(playing ? '暂停播放' : '播放录音');
+  homePlay.title = action;
+  homePlay.setAttribute('aria-label', action);
+  homePlayer.querySelector('small').textContent = t(
+    playing ? '正在播放' : position ? '继续回听' : '播放录音',
+  );
+  homePlayer.querySelector('time').textContent =
+    `${formatMeetingTime(position * 1000)} / ${formatMeetingTime(total * 1000)}`;
+  homeRange.disabled = !current || !total;
+  homeRange.max = total;
+  homeRange.value = position;
+  homeRange.setAttribute('aria-valuetext', formatMeetingTime(position * 1000));
+  paintPlaybackWave(homeRange.parentElement, position, total);
+}
+function paintPlaybackWave(container, position, total) {
+  const bars = container.querySelectorAll('i');
+  const played = total ? Math.floor((position / total) * bars.length) : 0;
+  if (container.dataset.played !== String(played)) {
+    container.dataset.played = played;
+    bars.forEach((bar, index) => bar.classList.toggle('played', index < played));
+  }
+}
+function renderLibraryHeading(meetings, deleted) {
+  const scoped = homeWorkspace !== null && !deleted;
+  const name = scoped ? getWorkspaceName(homeWorkspace) : t(minutesOnly ? '会议纪要' : '会议库');
+  document.querySelector('.home-heading h1').textContent = name;
+  const description = document.querySelector('.home-description');
+  description.textContent = scoped
+    ? workspaces.find((item) => item.id === homeWorkspace)?.description || ''
+    : '';
+  description.hidden = !description.textContent;
+  if (activeView === 'home') crumb.textContent = deleted ? t('最近删除') : name;
+  document
+    .querySelector('[data-home-library]')
+    .setAttribute('aria-pressed', String(!scoped && !deleted && !minutesOnly));
+  document
+    .querySelector('[data-home-minutes]')
+    .setAttribute('aria-pressed', String(!deleted && minutesOnly));
+  const playable = meetings.filter(
+    (item) => item.durationMs > 0 && item.statusCode !== 'recording',
+  );
+  const candidate =
+    playable.find((item) => item.id === currentMeetingDetail?.id && playerAudio.src) || playable[0];
+  const hidePlayer = deleted || scoped || minutesOnly || !candidate;
+  if (homePlayer.hidden !== hidePlayer) homePlayer.hidden = hidePlayer;
+  if (hidePlayer) return;
+  homePlayer.dataset.meeting = candidate.id;
+  homePlayer.dataset.duration = candidate.durationMs / 1000;
+  homePlayer.querySelector('strong').textContent = candidate.title;
+  homePlayer.querySelector('[data-player-space]').textContent = getWorkspaceName(
+    candidate.workspaceId,
+  );
+  syncHomePlayer();
+}
+homePlayer
+  .querySelector('.home-player-document')
+  .addEventListener('click', (event) =>
+    openMeetingRow(event.currentTarget, homePlayer.dataset.meeting),
+  );
+homePlay.addEventListener('click', async () => {
+  if (homePlay.disabled) return;
+  const id = homePlayer.dataset.meeting;
+  homePlay.disabled = true;
+  try {
+    if (currentMeetingDetail?.id === id && playerAudio.src) {
+      clearSegmentPlayback();
+      if (playerAudio.paused) await playerAudio.play();
+      else playerAudio.pause();
+    } else await openMeetingRow(homePlay, id, undefined, true);
+  } catch (error) {
+    showToast(error.message, undefined, 'error');
+  } finally {
+    homePlay.disabled = false;
+    syncHomePlayer();
+  }
+});
+homeRange.addEventListener('input', () => {
+  if (homeRange.disabled || currentMeetingDetail?.id !== homePlayer.dataset.meeting) return;
+  progress.value = homeRange.value;
+  progress.dispatchEvent(new Event('input'));
+  syncHomePlayer();
+});
+document
+  .querySelector('[data-home-library]')
+  .addEventListener('click', () => document.querySelector('#all-meetings').click());
+document
+  .querySelector('[data-home-device]')
+  .addEventListener('click', () => document.querySelector('#mobile-nav').click());
+
+function setHomeWorkspace(id) {
+  if (activeView !== 'home' || activeLibraryNav === 'recently-deleted') return;
+  meetingOpenRequest++;
+  if (id !== null) minutesOnly = false;
+  homeWorkspace = id;
+  renderHomeMeetings();
+  BreviaMotion.enter(document.querySelector('.start-workspace'), 'tab');
+}
 function renderHomeMeetings() {
   const panel = document.querySelector('[data-home-meetings]');
+  if (panel.hidden) panel.hidden = false;
   const deleted = activeLibraryNav === 'recently-deleted';
+  if (homeWorkspace && !workspaces.some((item) => item.id === homeWorkspace)) homeWorkspace = null;
+  const scoped = !deleted && homeWorkspace !== null;
   const meetings = uiData.meetings.filter(
-    (meeting) =>
-      meeting.id &&
-      (!meeting.isExample || meeting.exampleLocale === locale) &&
-      Boolean(meeting.deleted) === deleted,
+    (item) =>
+      item.id &&
+      (!item.isExample || item.exampleLocale === locale) &&
+      Boolean(item.deleted) === deleted &&
+      (deleted || !minutesOnly || item.hasSummary) &&
+      (!scoped || (item.workspaceId || '') === homeWorkspace),
   );
-  const display = deleted
-    ? meetings
-    : meetings
-        .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
-        .slice(0, 5);
+  if (!deleted)
+    meetings.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  const display = deleted || scoped || minutesOnly ? meetings : meetings.slice(0, 6);
+  renderLibraryHeading(meetings, deleted);
   panel.parentElement.classList.toggle('is-trash', deleted);
-  panel.hidden = !deleted && !display.length;
-  if (panel.hidden) {
-    panel.replaceChildren();
-    panel.homeMarkup = '';
-    return;
-  }
-  let previousDay;
-  const markup = `<h2>${escapeHtml(t(deleted ? '最近删除' : '最近会议'))}</h2>${
+  const heading = deleted ? '最近删除' : scoped || minutesOnly ? '所有会议' : '最近会议';
+  const markup = `<h2>${escapeHtml(t(heading))}</h2>${
     display
       .map((meeting) => {
         const key = escapeHtml(meeting.id);
         const title = escapeHtml(meeting.title);
-        const context = [getWorkspaceName(meeting.workspaceId)];
-        if (meeting.durationMs > 0)
-          context.push(`${Math.ceil(meeting.durationMs / 60000)} ${t('分钟')}`);
-        const date = meeting.createdAt && new Date(meeting.createdAt);
-        const meta =
-          date && Number.isFinite(date.valueOf())
-            ? date.toLocaleDateString(BreviaI18n.localeTag(locale), {
-                month: 'short',
-                day: 'numeric',
-              })
+        const date = escapeHtml(meetingDateLabel(meeting.createdAt));
+        const duration =
+          meeting.durationMs > 0
+            ? `${Math.ceil(meeting.durationMs / 60000)} ${escapeHtml(t('分钟'))}`
             : '';
-        const day = meta ? date.toDateString() : '';
-        const dayLabel = day === previousDay ? '' : meta;
-        previousDay = day;
-        const row = deleted ? 'div' : 'button';
-        const open = deleted ? '' : ` type="button" data-open-recent="${key}" title="${title}"`;
-        return `<${row} class="home-meeting"${open}><span class="home-meeting-mark" aria-hidden="true">${interfaceIcon(deleted ? 'trash' : 'document')}</span><span class="home-meeting-copy"><strong>${title}</strong><span>${escapeHtml(context.join(' · '))}</span></span><small>${escapeHtml(dayLabel)}</small>${deleted ? `<button class="home-restore" data-restore-recent="${key}">${escapeHtml(t('恢复'))}</button>` : interfaceIcon('chevron-right')}</${row}>`;
+        const copy = `<span class="home-meeting-mark" aria-hidden="true">${interfaceIcon(deleted ? 'trash' : meeting.statusCode === 'recording' ? 'waveform' : 'music')}</span><strong>${title}</strong><small>${duration}</small><time>${date}</time>`;
+        if (deleted)
+          return `<div class="home-meeting">${copy}<button class="home-restore" data-restore-recent="${key}">${escapeHtml(t('恢复'))}</button></div>`;
+        return `<div class="home-entry"><button type="button" class="home-meeting" data-open-recent="${key}" title="${title}">${copy}</button><div class="meeting-actions"><button type="button" class="icon-button" data-home-menu="${key}" aria-label="${escapeHtml(t('更多操作'))} · ${title}" aria-expanded="false">${interfaceIcon('more')}</button><div class="meeting-menu ui-menu" hidden></div></div></div>`;
       })
-      .join('') || `<p>${escapeHtml(t('还没有会议记录'))}</p>`
+      .join('') ||
+    (meetingListState === 'failed'
+      ? `<button class="secondary" type="button" data-retry-meetings>${escapeHtml(t('重试'))}</button>`
+      : `<p class="home-empty">${escapeHtml(t(meetingListState === 'loading' ? '加载中' : '还没有会议记录'))}</p>`)
   }`;
   if (panel.homeMarkup !== markup) {
     panel.innerHTML = markup;
@@ -1260,11 +1498,16 @@ function renderHomeMeetings() {
   }
 }
 document.querySelector('[data-home-meetings]').addEventListener('click', async (event) => {
+  if (event.target.closest('[data-retry-meetings]'))
+    return showLibraryNav(activeLibraryNav, { revealLibrary: false, minutes: minutesOnly }).catch(
+      (error) => showToast(error.message, undefined, 'error'),
+    );
+  if (event.target.closest('.meeting-actions')) return handleMeetingActions(event);
   const open = event.target.closest('[data-open-recent]');
   if (open) {
     if (meetingActive && open.dataset.openRecent === breviaClient?.state.meeting?.id)
       return startQuickRecording();
-    return openMeetingRow(open, open.dataset.openRecent);
+    return openMeetingRow(open, open.dataset.openRecent, 'summary');
   }
   const restore = event.target.closest('[data-restore-recent]');
   const meeting =
@@ -1307,6 +1550,7 @@ function renderMeetingList() {
   syncMeetingSelection();
   cacheMeetingList();
   syncCurrentMeetingNavigation();
+  syncLibraryActivity([...taskCards.children].filter((card) => !card.hidden));
 }
 
 const prepareForm = document.querySelector('#meeting-form');
@@ -1315,6 +1559,358 @@ const prepareView = document.getElementById('prepare-view');
 const importRecording = document.querySelector('#import-recording');
 const meetingTitle = document.querySelector('#meeting-title');
 let meetingTitleEdited = false;
+const agendaField = prepareForm.querySelector('.meeting-agenda');
+// 详情编辑器在首页、设置或实时页仍然存在，不能用当前页面判断是否可以替换它。
+function detailIsEditing({ settleTranscript = false } = {}) {
+  const { notesEditing, summaryEditing, transcriptEditing } = uiData.detail;
+  return (
+    notesEditing ||
+    summaryEditing ||
+    (!settleTranscript && (transcriptEditing || correctionPanelState?.saving))
+  );
+}
+function canLeaveDetail(options) {
+  if (!detailIsEditing(options)) return true;
+  showToast(t('请先保存或取消当前编辑'), undefined, 'error');
+  return false;
+}
+function clearMeetingDetail() {
+  currentMeetingDetail = null;
+  resetDetailEditing();
+  detailNotesBeforeEdit = '';
+  Object.assign(uiData.detail, {
+    notes: '',
+    summary: { empty: true, sections: [] },
+    transcript: [],
+    originalTranscript: [],
+    refinedTranscript: [],
+    acceptedClaims: [],
+  });
+  const heading = document.querySelector('#detail-view .detail-head h1');
+  heading.title = heading.textContent = '';
+  document.querySelector('#detail-meta').replaceChildren();
+  document.querySelector('#detail-view .summary-participants')?.remove();
+  finalTranscript.replaceChildren();
+  filterDetailTranscript();
+  if (playerAudio.src || playbackStarted || floatingCaptionMode === 'playback')
+    releaseMeetingPlayback();
+  else renderMiniPlayback();
+}
+function releaseMeetingPlayback() {
+  playerAudio.pause();
+  playerAudio.removeAttribute('src');
+  playerAudio.load();
+  playbackStarted = false;
+  closePlaybackFloatingCaption();
+  renderMiniPlayback();
+  scheduleDesktopRecording();
+}
+// 标签只保存当前窗口的草稿和阅读位置。历史会议重新打开时从本地数据库读取最新内容。
+let meetingOpenRequest = 0;
+const meetingTabs = (() => {
+  const bar = document.querySelector('.document-tabs');
+  const active = bar.querySelector('.document-tab');
+  const entries = [];
+  // 删除 IPC 返回前，既不能打开即将删除的会议，也不能在原详情开始一份新编辑。
+  let removing;
+  function isRemoving(mid) {
+    return removing === null || removing?.has(mid);
+  }
+  async function removeData(ids, operation, { protectEditor = false } = {}) {
+    if (removing !== undefined) throw new Error(t('error.tasks.running'));
+    const affectsDetail = currentMeetingDetail && (!ids || ids.has(currentMeetingDetail.id));
+    const editingId = affectsDetail && detailIsEditing() ? currentMeetingDetail.id : undefined;
+    if (editingId && !protectEditor) throw new Error(t('请先保存或取消当前编辑'));
+    removing = ids ?? null;
+    const previousInert = finalTranscript.inert;
+    if (affectsDetail && !editingId) finalTranscript.inert = true;
+    try {
+      return await operation(editingId);
+    } finally {
+      removing = undefined;
+      if (affectsDetail) finalTranscript.inert = previousInert;
+    }
+  }
+  let current,
+    draft,
+    serial = 0;
+  const scrollTargets = [
+    '.summary-body',
+    '.transcript-body',
+    '.detail-notes-panel',
+    '.detail-cause-scroll',
+  ];
+  function remember() {
+    if (!current) return;
+    if (activeView === 'prepare' && current === draft) {
+      Object.assign(current, {
+        mode: prepareView.dataset.mode,
+        title: meetingTitle.value,
+        edited: meetingTitleEdited,
+        context: agendaField.value,
+        file: importAudioSelection,
+        phone: selectedPhoneDeviceId,
+        values: Object.fromEntries(new FormData(prepareForm)),
+        capture: currentCaptureMode,
+        segmentation: prepareForm.dataset.segmentationModel,
+        vad: prepareForm.dataset.vadModel,
+      });
+    } else if (activeView === 'detail' && current.mid === currentMeetingDetail?.id) {
+      current.section = detailActiveTab;
+      current.time = playerAudio.currentTime;
+      current.scroll = scrollTargets.map(
+        (selector) => finalTranscript.querySelector(selector)?.scrollTop || 0,
+      );
+    }
+  }
+  function title(item) {
+    if (item.mid) return item.title;
+    const importing = item.mode === 'import';
+    if (importing && item.file) return item.file.name;
+    const name = importing ? t('导入录音') : item.title?.trim() || t('新建会议');
+    return item.ordinal > 1 && (importing || !item.edited) ? name + ' · ' + item.ordinal : name;
+  }
+  function render() {
+    const parts = [];
+    const close = t('关闭');
+    for (const item of entries) {
+      if (item === current) {
+        parts.push(active);
+        continue;
+      }
+      const name = title(item);
+      const tab = document.createElement('div');
+      tab.className = 'document-tab background-tab';
+      tab.dataset.tabKey = item.key;
+      tab.innerHTML = `<button type="button" data-open-document title="${escapeHtml(name)}">${interfaceIcon(item.mid ? 'document' : item.mode === 'import' ? 'upload' : 'edit')}<span>${escapeHtml(name)}</span></button><button type="button" data-close-document aria-label="${escapeHtml(close + ' · ' + name)}">${interfaceIcon('close')}</button>`;
+      parts.push(tab);
+    }
+    if (!current) parts.unshift(active);
+    crumb.title = crumb.textContent;
+    active.querySelector('button').dataset.closeDocument = '';
+    active.firstElementChild.innerHTML = interfaceIcon(
+      current?.mode === 'import' ? 'upload' : current?.mid ? 'document' : 'waveform',
+    );
+    bar.replaceChildren(...parts);
+    revealActive();
+  }
+  function revealActive() {
+    if (activeView === 'settings' || !entries.length) return;
+    if (bar.clientWidth && bar.scrollWidth > bar.clientWidth)
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  new ResizeObserver(revealActive).observe(bar);
+  function sync() {
+    current = undefined;
+    if (activeView === 'prepare') {
+      current = draft ??= { key: String(++serial) };
+      remember();
+      crumb.textContent = title(current);
+    } else if (activeView === 'detail' && currentMeetingDetail?.id) {
+      const { id, title: name } = currentMeetingDetail;
+      current = entries.find((item) => item.mid === id) || { key: String(++serial), mid: id };
+      current.title = name;
+      crumb.textContent = name;
+    }
+    if (current && !entries.includes(current)) entries.push(current);
+    render();
+  }
+  function remapTemplate(field, before, after) {
+    for (const item of entries) {
+      if (item.values?.[field] === before) item.values[field] = after;
+    }
+  }
+  function remove(item) {
+    if (item.mode === 'import' && item.file)
+      void window.brevia?.meeting.releaseAudio?.({ draftKey: item.key });
+    const pending = pendingModelTasks.get('meeting.start:new');
+    if (pending?.choices?.draftKey === item.key) pendingModelTasks.delete('meeting.start:new');
+    const index = entries.indexOf(item);
+    if (index >= 0) entries.splice(index, 1);
+    if (draft === item) draft = undefined;
+    if (current === item) current = undefined;
+  }
+  function submitted(key) {
+    const item = entries.find((entry) => entry.key === key);
+    if (!item) return;
+    remove(item);
+    render();
+  }
+  function releaseIfClosed(mid) {
+    if (
+      !mid ||
+      entries.some((entry) => entry.mid === mid) ||
+      breviaClient?.state.meeting?.id === mid ||
+      refinementBusyMeetingId === mid ||
+      pendingModelTasks.has(`meeting.refine:${mid}`)
+    )
+      return;
+    promptSettings.forgetMeetings(new Set([mid]));
+  }
+  async function prepare(mode, workspaceId, item) {
+    if (prepareForm.querySelector('.compose-submit.is-pending')) return;
+    if (!canLeaveDetail({ settleTranscript: true })) return;
+    if (
+      (activeView === 'detail' ||
+        correctionDraft ||
+        uiData.detail.transcriptEditing ||
+        correctionPanelState?.saving) &&
+      !(await settleCorrectionDraft())
+    )
+      return;
+    remember();
+    prepareView.querySelector('.prepare-prompt-picker')?.dispatchEvent(new Event('cancel'));
+    draft = item;
+    if (!draft) {
+      const ordinal =
+        entries.reduce(
+          (max, entry) =>
+            entry.mode === mode && !entry.file && !entry.edited
+              ? Math.max(max, entry.ordinal || 1)
+              : max,
+          0,
+        ) + 1;
+      draft = {
+        key: String(++serial),
+        mode,
+        ordinal,
+        title: BreviaI18n.defaultMeetingTitle(locale),
+      };
+    }
+    const values = item?.values || { 'meeting-workspace': workspaceId ?? activeWorkspaceId };
+    meetingTitle.value = draft.title;
+    meetingTitleEdited = !!draft.edited;
+    agendaField.value = draft.context || '';
+    importAudioSelection = draft.file || null;
+    if (draft.phone) selectedPhoneDeviceId = draft.phone;
+    if (mode === 'record') renderMicDeviceOptions(values['mic-device'] ?? savedMicDeviceId());
+    applyLanguageModelDefaults(values['meeting-language'] || defaultMeetingLanguage());
+    if (draft.segmentation) prepareForm.dataset.segmentationModel = draft.segmentation;
+    if (draft.vad) prepareForm.dataset.vadModel = draft.vad;
+    setPrepareMode(mode, workspaceId, values, draft.capture);
+    renderImportAudioSelection();
+    if (activeView === 'prepare') {
+      sync();
+      BreviaMotion.enter(prepareForm, 'tab');
+    } else await showView('prepare');
+    return current === draft && activeView === 'prepare';
+  }
+  function open(item, button) {
+    if (item.mid) return openMeetingRow(button, item.mid);
+    return prepare(item.mode, undefined, item);
+  }
+  function restore(mid, section, ready) {
+    const item = entries.find((entry) => entry.mid === mid);
+    switchDetailDocument(section || item?.section || 'summary');
+    if (section || !item?.scroll) return;
+    // 回听期间即使暂停在开头，也以播放器位置为准。
+    if (item.time > 0 && !playbackStarted)
+      void Promise.resolve(ready).then(() => {
+        if (current === item && playerAudio.src && playerAudio.paused && !playerAudio.currentTime)
+          playerAudio.currentTime = item.time;
+      });
+    requestAnimationFrame(() => {
+      if (current === item && activeView === 'detail')
+        scrollTargets.forEach((selector, i) => {
+          const target = finalTranscript.querySelector(selector);
+          if (target) target.scrollTop = item.scroll[i];
+        });
+    });
+  }
+  bar.addEventListener('click', async (event) => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const tab = button.closest('.document-tab');
+    const item =
+      tab === active ? current : entries.find((entry) => entry.key === tab.dataset.tabKey);
+    if (!item) {
+      if (activeView !== 'home') await showView('home');
+      return;
+    }
+    if (
+      prepareForm.querySelector('.compose-submit.is-pending') ||
+      resumingModelTasks.has('meeting.start:new')
+    )
+      return;
+    if (button.hasAttribute('data-open-document')) return open(item, button);
+    if (
+      item.mid &&
+      item.mid === currentMeetingDetail?.id &&
+      !canLeaveDetail({ settleTranscript: current === item })
+    )
+      return;
+    if (current === item) {
+      const index = entries.indexOf(item);
+      const next = entries[index + 1] || entries[index - 1];
+      if (next) await open(next, button);
+      else await showView('home');
+      if (current === item) return;
+    }
+    remove(item);
+    releaseIfClosed(item.mid);
+    render();
+  });
+  return {
+    remember,
+    sync,
+    prepare,
+    restore,
+    submitted,
+    remapTemplate,
+    releaseIfClosed,
+    removeData,
+    isRemoving,
+    moved(mid, workspaceId) {
+      if (desktopSavedMeeting?.id === mid) desktopSavedMeeting.workspace_id = workspaceId || null;
+    },
+    forgetMeetings(ids) {
+      const removed = (id) => id && (!ids || ids.has(id));
+      meetingOpenRequest++;
+      if (!ids) pendingMeetingList = undefined;
+      closeSearchPopup();
+      for (const entry of [...entries]) if (removed(entry.mid)) remove(entry);
+      for (const [key, task] of pendingModelTasks)
+        if (removed(task.payload.meeting_id)) pendingModelTasks.delete(key);
+      promptSettings.forgetMeetings(ids);
+      if (removed(summaryFeedback?.meetingId)) summaryFeedback = null;
+      if (removed(desktopSavedMeeting?.id)) {
+        desktopSavedMeeting = null;
+        scheduleDesktopRecording();
+      }
+      if (removed(breviaClient?.state.selectedMeetingId))
+        breviaClient.state.selectedMeetingId = null;
+      if (removed(currentMeetingDetail?.id)) {
+        clearMeetingDetail();
+        if (activeView === 'detail') void showView('home');
+      }
+      render();
+    },
+    get draftKey() {
+      return draft?.key;
+    },
+  };
+})();
+function updateRouteLabels() {
+  for (const [key, caption] of [
+    ['mic-device', '麦克风设备'],
+    ['phone-device', '手机设备'],
+    ['translation-target', '译文目标'],
+  ]) {
+    const control = prepareForm.querySelector(`[name="${key}"]`);
+    if (!control) continue;
+    const toggle = control.parentElement.querySelector('.flow-select-toggle');
+    toggle.title = t(caption) + ' · ' + toggle.firstChild.nodeValue;
+    toggle.setAttribute('aria-label', toggle.title);
+    toggle.classList.toggle('has-route', Boolean(control.value));
+  }
+}
+function updateDocumentTitle() {
+  if (activeView === 'prepare' && prepareView.dataset.mode === 'record')
+    crumb.title = crumb.textContent = meetingTitle.value.trim() || t('新建会议');
+  if (activeView === 'detail' && currentMeetingDetail)
+    crumb.textContent = currentMeetingDetail.title;
+}
+meetingTitle.addEventListener('input', updateDocumentTitle);
 /** 仅在用户提供自己的标题之前刷新起始标题。@returns {void} */
 function renderDefaultMeetingTitle() {
   if (!meetingTitleEdited) meetingTitle.value = BreviaI18n.defaultMeetingTitle(locale);
@@ -1326,15 +1922,113 @@ meetingTitle.addEventListener('input', () => {
 // auto 的声明默认模型（Parakeet）不覆盖 zh/ja/ko，所以这三个界面必须给出显式语言，
 // 否则默认会议会被路由到不支持该语言的模型。
 const defaultMeetingLanguage = () => ({ zh: 'zh', ja: 'ja', ko: 'ko' })[locale] || 'auto';
-/** 在保留其提交值的同时重建会议语言选择器。@returns {void} */
+/** 入口和模型库共用图标。识别引擎用不同的声音符号，同系列的不同尺寸保持一致。 */
+function renderModelSymbol(model, group) {
+  const icon =
+    group === 'refined'
+      ? {
+          qwen3: 'waveform',
+          whisper: 'voice-waves',
+          'nemo-transducer': 'voice-stream',
+          'nemotron-asr': 'voice-signal',
+          fireredasr2: 'voice-mic',
+        }[model.kind] || 'voice-curve'
+      : {
+          vad: 'voice-activity',
+          diarization: 'speakers',
+          'speaker-embedding': 'voiceprint',
+          summary: 'summary-text',
+          translation: 'translate',
+        }[group] || 'model';
+  return `<span class="model-symbol" data-symbol="${icon}" aria-hidden="true">${interfaceIcon(icon)}</span>`;
+}
 /** 渲染准备页的识别模型控件。 */
 function prepareModelControl(language, refinedModel, modelOptions) {
   if (!modelOptions.length) return '';
   const words = (asrCopy.prepare || {})[locale] || (asrCopy.prepare || {}).en || {};
   return `<label class="prepare-model-select">${escapeHtml(words.modelLabel || t('识别模型'))}${desktopSelect('refined-model', refinedModel, modelOptions)}</label>`;
 }
-function renderPrepareSelects(refinedModelOverride) {
-  const values = Object.fromEntries(new FormData(prepareForm));
+// 选择模型和下载模型是两个独立操作，下载不改变当前会议的首选项。
+function setupPrepareModels() {
+  const menu = prepareForm.querySelector('.prepare-model-select .flow-select-options');
+  if (!menu) return;
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', t('识别模型'));
+  menu.parentElement.querySelector('.flow-select-toggle').removeAttribute('aria-haspopup');
+  for (const choice of [...menu.children]) {
+    const id = choice.dataset.value;
+    const model = modelCatalog.find((item) => item.id === id);
+    if (!model) continue;
+    const row = document.createElement('div');
+    row.className = 'prepare-model-row';
+    choice.before(row);
+    choice.dataset.label = model.name;
+    choice.setAttribute('role', 'button');
+    choice.removeAttribute('aria-selected');
+    choice.querySelector('span').textContent = model.name;
+    const size = document.createElement('small');
+    size.textContent = formatBytes(model.size_bytes || 0);
+    choice.append(size);
+    choice.insertAdjacentHTML('afterbegin', renderModelSymbol(model, 'refined'));
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.dataset.prepareDownload = id;
+    row.append(choice, action);
+    updatePrepareDownload(action, model);
+  }
+}
+function updatePrepareDownload(button, model) {
+  const id = model.id;
+  const progress = modelDownloads.get(id);
+  const installed = modelPaths.has(id);
+  const busy = progress && !installed && !progress.error && !progress.cancelled && !progress.paused;
+  const label = t(
+    installed
+      ? '已安装'
+      : progress?.error
+        ? '重试'
+        : progress?.paused
+          ? '继续'
+          : busy
+            ? '暂停'
+            : '下载',
+  );
+  const percent =
+    busy && progress.total
+      ? Math.min(100, Math.round((progress.received * 100) / progress.total)) + '%'
+      : '';
+  const icon = installed ? 'check' : busy ? 'pause' : progress?.paused ? 'play' : 'download';
+  if (button.dataset.icon !== icon) {
+    button.innerHTML = interfaceIcon(icon) + '<span></span>';
+    button.dataset.icon = icon;
+  }
+  button.querySelector('span').textContent = percent || label;
+  button.disabled = installed || !!progress?.cancelling;
+  button.title =
+    label + ' · ' + model.name + (progress?.error ? ' · ' + userFacingError(progress.error) : '');
+  button.setAttribute('aria-label', button.title);
+}
+function refreshPrepareDownload(id) {
+  const button = prepareForm.querySelector('[data-prepare-download="' + CSS.escape(id) + '"]');
+  const model = button && modelCatalog.find((item) => item.id === id);
+  if (model) updatePrepareDownload(button, model);
+}
+async function togglePrepareDownload(button) {
+  const id = button.dataset.prepareDownload;
+  const progress = modelDownloads.get(id);
+  try {
+    if (progress && !progress.paused && !progress.error && !progress.cancelled)
+      await window.brevia.models.pause({ model_id: id });
+    else await downloadRequiredModel(id);
+  } catch (error) {
+    showToast(userFacingError(error.message), undefined, 'error');
+  }
+  refreshPrepareDownload(id);
+}
+function renderPrepareSelects(
+  refinedModelOverride,
+  values = Object.fromEntries(new FormData(prepareForm)),
+) {
   const workspaceOptions = [
     ['', t('公开工作区')],
     ...(typeof workspaces !== 'undefined' ? workspaces.map((ws) => [ws.id, ws.name]) : []),
@@ -1344,6 +2038,10 @@ function renderPrepareSelects(refinedModelOverride) {
     values['meeting-workspace'] === '__new_workspace__'
       ? activeWorkspaceId
       : (values['meeting-workspace'] ?? activeWorkspaceId);
+  // 已打开的准备页和后台标签都保留原归属，失效时必须明确重选，不能回落到公开工作区。
+  const missingWorkspace =
+    workspaceValue && !workspaceOptions.some(([id]) => id === workspaceValue);
+  if (missingWorkspace) workspaceOptions.unshift([workspaceValue, t('工作区已不存在，请重新选择')]);
   const language = values['meeting-language'] || defaultMeetingLanguage();
   // 手动选择已按语言保存；不能把上一种语言的自动默认值当作当前语言的偏好。
   const modelOptions = refinedModelOptions(language);
@@ -1352,27 +2050,27 @@ function renderPrepareSelects(refinedModelOverride) {
   const modelLabel = prepareModelControl(language, refinedModel, modelOptions);
   prepareForm.querySelector('.form-grid').innerHTML =
     `<label>${t('工作区')}${desktopSelect('meeting-workspace', workspaceValue, workspaceOptions)}</label><label>${t('会议语言')}${desktopSelect('meeting-language', language, BreviaI18n.languageOptions(locale, t, true))}</label><label>${t('译文目标')}${desktopSelect('translation-target', values['translation-target'] || '', BreviaI18n.languageOptions(locale, t))}</label><label>${t('预期说话人数')}${desktopSelect('meeting-speakers', values['meeting-speakers'] || '-1', [['-1', t('自动检测')], ...Array.from({ length: 10 }, (_, i) => [String(i + 1), String(i + 1)])])}</label>${modelLabel}`;
-  const templateLabel = `<label>${escapeHtml(t('整理模板'))}${desktopSelect(
-    'summary-template',
-    values['summary-template'] || 'general',
-    [
-      ['general', t('通用')],
-      ['weekly', t('周会')],
-      ['interview', t('访谈')],
-      ['review', t('评审')],
-    ],
-  )}</label>`;
+  if (missingWorkspace)
+    prepareForm.querySelector('[data-flow-select-choice="meeting-workspace"]').disabled = true;
+  // 下载模型完成时会刷新选项，保留浮窗的锚点以免清空模板草稿。
+  const openTemplate = prepareForm
+    .querySelector('[data-prepare-prompts][aria-expanded=true]')
+    ?.closest('label');
+  setupPrepareModels();
   const processing = prepareForm.querySelector('[data-prepare-processing]');
   processing.replaceChildren();
   const extraSettings = prepareForm.querySelector('[data-prepare-extra-settings]');
   extraSettings.replaceChildren();
+  const translationMount = prepareForm.querySelector('.compose-translation');
+  translationMount.replaceChildren();
   if (prepareView.dataset.mode === 'import') {
     prepareForm
       .querySelector('.form-grid')
       .insertAdjacentHTML(
         'beforeend',
-        `<label>${escapeHtml(t('会议日期（可留空）'))}<input type="date" name="meeting-date" value="${escapeHtml(values['meeting-date'] || '')}" title="${escapeHtml(t('仅在日期确定时填写，用于换算录音中的相对日期。'))}" /></label>`,
+        `<label class="review-date import-date" title="${escapeHtml(t('仅在日期确定时填写，用于换算录音中的相对日期。'))}">${interfaceIcon('calendar')}<span></span><input type="date" name="meeting-date" value="${escapeHtml(values['meeting-date'] || '')}" aria-label="${escapeHtml(t('会议日期（可留空）'))}" /></label>`,
       );
+    updateImportDate();
     prepareForm.querySelectorAll('.form-grid label').forEach((label) => {
       if (
         label.querySelector(
@@ -1389,13 +2087,15 @@ function renderPrepareSelects(refinedModelOverride) {
           '[name="refined-model"], [name="meeting-speakers"], [name="translation-target"]',
         )
       )
-        extraSettings.append(label);
+        (label.querySelector('[name="translation-target"]')
+          ? translationMount
+          : extraSettings
+        ).append(label);
     });
   }
-  (prepareView.dataset.mode === 'import' ? processing : extraSettings).insertAdjacentHTML(
-    'beforeend',
-    templateLabel,
-  );
+  const templateHost = prepareView.dataset.mode === 'import' ? processing : extraSettings;
+  if (openTemplate) templateHost.append(openTemplate);
+  else templateHost.insertAdjacentHTML('beforeend', promptSettings.prepareControl(values));
   prepareForm.querySelector('.prepare-processing').hidden = prepareView.dataset.mode !== 'import';
   renderCaptureMode();
   const importing = prepareView.dataset.mode === 'import';
@@ -1406,12 +2106,39 @@ function renderPrepareSelects(refinedModelOverride) {
       : '设置会议信息并选择录制来源，开始记录你的会议。',
   );
   prepareForm.querySelector('.primary-action').innerHTML = importing
-    ? `${escapeHtml(t('导入录音'))}${interfaceIcon('arrow-right')}`
+    ? `${interfaceIcon('upload')}${escapeHtml(t('导入录音'))}`
     : `${interfaceIcon('record')}${escapeHtml(t('开始录制'))}`;
-  importRecording.querySelector('.import-recording-label').textContent = t('导入本地音频');
+  importRecording.querySelector('.import-recording-label').textContent =
+    locale === 'zh' ? '导入音频' : t('导入本地音频');
   importRecording.title = t('导入本地音频');
-  if (activeView === 'prepare')
+  if (activeView === 'prepare') {
     crumb.textContent = importing ? t('导入录音') : catalog[locale].views.prepare;
+    updateDocumentTitle();
+  }
+  agendaField.placeholder = t('补充会议背景、目标或术语，帮助 AI 理解讨论内容…');
+  agendaField.setAttribute('aria-label', agendaField.placeholder);
+  agendaField.title = t('最多 2000 字。使用在线模型时，背景会随本场纪要或 AI 笔记请求发送。');
+
+  const icons = {
+    'meeting-workspace': 'folder',
+    'meeting-language': 'globe',
+    'translation-target': 'translate',
+    'refined-model': 'recognition-model',
+    'meeting-speakers': 'person',
+    'summary-template': 'prompt-template',
+  };
+  for (const [key, icon] of Object.entries(icons)) {
+    const field = prepareForm.querySelector('[name="' + key + '"]')?.closest('label');
+    if (!field || field === openTemplate) continue;
+    const button = field.querySelector('.flow-select-toggle');
+    if (key !== 'translation-target' && key !== 'summary-template')
+      button.title = field.firstChild.textContent.trim();
+    if (key === 'refined-model') {
+      button.title += ' · ' + button.firstChild.nodeValue;
+      button.firstChild.nodeValue = button.firstChild.nodeValue.split(' · ')[0];
+    }
+    field.insertAdjacentHTML('afterbegin', interfaceIcon(icon));
+  }
 }
 const CAPTURE_MODES = new Set(['mic', 'system', 'both', 'phone']);
 let currentCaptureMode = 'both';
@@ -1480,11 +2207,12 @@ function captureModeSelect(value) {
   const options = [
     ['mic', t('麦克风'), t('适合面对面交流、个人口述'), t('线下会议 · 口述')],
     ['system', t('系统音频'), t('适合网课、视频和电脑播放的音频'), t('网课 · 播客')],
-    ['both', t('麦克风 + 系统音频'), t('适合线上会议，同时收录双方声音'), t('线上会议')],
+    ['both', t('双轨'), t('适合线上会议，同时收录双方声音'), t('线上会议')],
     ['phone', t('手机麦克风'), t('适合线下会议，用手机近距离收音'), t('线下会议 · 访谈')],
   ];
   const selected = options.find(([mode]) => mode === value) || options[2];
-  return `<div class="flow-select capture-mode-select compose-source-switch"><button class="flow-select-toggle" data-flow-select-toggle type="button" aria-expanded="false" hidden>${escapeHtml(selected[1])}<span class="select-chevron">${interfaceIcon('chevron-down')}</span></button><input type="hidden" name="capture-mode" value="${escapeHtml(selected[0])}" /><div class="flow-select-options" role="radiogroup" aria-label="${escapeHtml(t('录制来源'))}">${options.map(([mode, label, scene, tag]) => `<button type="button" role="radio" aria-checked="${mode === selected[0]}" data-flow-select-choice="capture-mode" data-value="${mode}" data-label="${escapeHtml(label)}" title="${escapeHtml(scene)}"><span class="compose-source-label">${interfaceIcon(mode === 'phone' ? 'phone' : mode === 'mic' ? 'microphone' : mode === 'system' ? 'appearance' : 'waveform')}<span>${escapeHtml(label)}</span></span><small class="compose-source-scene">${escapeHtml(tag)}</small></button>`).join('')}</div></div>`;
+  const icons = { phone: 'phone', system: 'monitor', mic: 'microphone', both: 'waveform' };
+  return `<div class="flow-select ui-select capture-mode-select compose-source-switch">${interfaceIcon(icons[selected[0]])}<button class="flow-select-toggle ui-select-trigger" data-flow-select-toggle type="button" aria-expanded="false">${escapeHtml(selected[1])}<span class="select-chevron">${interfaceIcon('chevron-down')}</span></button><input type="hidden" name="capture-mode" value="${escapeHtml(selected[0])}" /><div class="flow-select-options ui-select-list bv-menu" hidden role="radiogroup" aria-label="${escapeHtml(t('录制来源'))}">${options.map(([mode, label, scene, tag]) => `<button type="button" class="bv-btn bv-btn-ghost" role="radio" aria-checked="${mode === selected[0]}" data-flow-select-choice="capture-mode" data-value="${mode}" data-label="${escapeHtml(label)}" title="${escapeHtml(scene)}"><span class="compose-source-label">${interfaceIcon(icons[mode])}<span>${escapeHtml(label)}</span></span><small class="compose-source-scene">${escapeHtml(tag)}</small></button>`).join('')}</div></div>`;
 }
 function renderPhoneDeviceOptions() {
   const mount = prepareForm.querySelector('#phone-device-mount');
@@ -1538,22 +2266,22 @@ function renderCaptureMode(value = currentCaptureMode) {
   renderPrepareAudioSources();
   // 仅在准备页内预览麦克风；启动或首页重绘不应采集声音。
   if (activeView !== 'prepare' || prepareView.dataset.mode === 'import') return;
-  if (inputs.mic) {
-    void refreshMicDevices();
-    void previewMicrophone();
-  } else void breviaClient?.stopPreview();
+  if (inputs.mic) void refreshPrepareAudioSources().then(previewMicrophone);
+  else void breviaClient?.stopPreview();
 }
-function selectCurrentWorkspaceForMeeting() {
+function selectCurrentWorkspaceForMeeting(workspaceId = activeWorkspaceId) {
   const workspace = prepareForm.querySelector('[name="meeting-workspace"]');
-  if (workspace) workspace.value = activeWorkspaceId;
+  if (workspace) workspace.value = workspaceId;
   renderPrepareSelects();
 }
-function setPrepareMode(mode) {
-  currentCaptureMode = 'both';
+function setPrepareMode(mode, workspaceId, values, capture = 'both') {
+  currentCaptureMode = capture;
+  if (activeView !== 'prepare') promptSettings.resetPrepared();
   prepareView.dataset.mode = mode;
   prepareForm.querySelector('.audio-import').hidden = mode !== 'import';
   if (mode === 'import') void breviaClient?.stopPreview();
-  selectCurrentWorkspaceForMeeting();
+  if (values) renderPrepareSelects(values['refined-model'], values);
+  else selectCurrentWorkspaceForMeeting(workspaceId);
   const error = prepareForm.querySelector('[data-prepare-error]');
   error.hidden = true;
   error.textContent = '';
@@ -1666,18 +2394,75 @@ if (breviaClient) {
       }
     }
     if (track !== 'mic') return;
-    document.querySelectorAll('#mic-level, [data-onboarding-mic-level]').forEach((meter) => {
-      if (meter.id === 'mic-level' && currentCaptureMode === 'phone') return;
+    if (activeView === 'prepare' && captureModeInputs().mic) sampleInput(level);
+    document.querySelectorAll('[data-onboarding-mic-level]').forEach((meter) => {
       meter.style.setProperty('--level', Math.max(0, Math.min(1, level)));
     });
   };
   // 恢复用户上次选择的麦克风设备(若有)。
   if (savedMicDeviceId()) breviaClient.setMicDevice(savedMicDeviceId());
 }
+// 输入事件的频率取决于采集设备。用逐帧跟随的包络传播波形，固定节点不参与重排。
+const inputWave = prepareForm.querySelector('#mic-level');
+const waveSamples = Array.from({ length: 13 }, () =>
+  inputWave.appendChild(document.createElement('i')),
+);
+const waveValues = new Float32Array(waveSamples.length);
+const reducedWave = matchMedia('(prefers-reduced-motion: reduce)');
+let waveFrame = 0,
+  waveTime = 0,
+  signalTime = 0,
+  inputPeak = 0;
+function drawInputWave(now) {
+  waveFrame = 0;
+  if (
+    document.hidden ||
+    activeView !== 'prepare' ||
+    prepareView.dataset.mode !== 'record' ||
+    inputWave.hidden
+  )
+    return sampleInput(0, true);
+  const dt = Math.min(64, Math.max(1, now - waveTime));
+  waveTime = now;
+  if (now - signalTime > 135) inputPeak = 0;
+  let moving = false;
+  for (let i = 0; i < waveSamples.length; i++) {
+    const target = i === waveSamples.length - 1 ? inputPeak : waveValues[i + 1];
+    const speed = i === waveSamples.length - 1 ? (target > waveValues[i] ? 27 : 70) : 34;
+    const value = waveValues[i] + (target - waveValues[i]) * (1 - Math.exp(-dt / speed));
+    waveValues[i] = value < 0.002 ? 0 : value;
+    if (waveValues[i]) moving = true;
+    waveSamples[i].style.setProperty('--sample', waveValues[i].toFixed(3));
+  }
+  if (moving || inputPeak) waveFrame = requestAnimationFrame(drawInputWave);
+}
+function sampleInput(level, reset = false) {
+  const sample = reset ? 0 : Math.max(0, Math.min(1, level || 0));
+  inputWave.style.setProperty('--level', sample);
+  if (reset || reducedWave.matches) {
+    cancelAnimationFrame(waveFrame);
+    waveFrame = inputPeak = 0;
+    waveValues.fill(0);
+    waveSamples.forEach((bar, i) =>
+      bar.style.setProperty('--sample', i < Math.sqrt(sample) * waveSamples.length ? 0.6 : 0),
+    );
+    return;
+  }
+  signalTime = performance.now();
+  inputPeak = Math.sqrt(sample);
+  if (!waveFrame && inputPeak) {
+    waveTime = signalTime - 16;
+    waveFrame = requestAnimationFrame(drawInputWave);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sampleInput(0, true);
+});
 function setSourceBadge(labelEl, hintEl, { ok, text, hint }) {
   if (labelEl) {
     if (labelEl.textContent !== text) labelEl.textContent = text;
     labelEl.dataset.tone = ok ? 'ok' : 'warn';
+    labelEl.closest('strong').title = text;
   }
   if (hintEl) {
     hintEl.textContent = hint || '';
@@ -1694,10 +2479,17 @@ function renderPrepareAudioSources() {
   const sourceLabel = document.querySelector('#mic-input-state > b');
   const sourceText = t(phone ? '手机麦克风' : '麦克风');
   if (sourceLabel.textContent !== sourceText) sourceLabel.textContent = sourceText;
-  document.querySelector('#system-input-state').hidden = phone;
+  document.querySelector('#mic-input-state').hidden = !inputs.mic && !phone;
+  document.querySelector('#system-input-state').hidden = !inputs.system;
+  prepareForm.dataset.source = currentCaptureMode;
   const meter = document.querySelector('#mic-level');
   meter.setAttribute('aria-label', `${t(phone ? '手机麦克风' : '麦克风')} ${t('音量')}`);
-  if (phone) meter.style.setProperty('--level', phonePreviewLevel ?? 0);
+  const ready = phone ? phonePreviewLevel != null : micReady && inputs.mic;
+  const source = phone ? selectedPhoneDeviceId : selectedMicDeviceId();
+  if (meter.dataset.source !== source || !ready) sampleInput(0, true);
+  meter.dataset.source = source;
+  meter.dataset.ready = String(ready);
+  if (phone && ready) sampleInput(phonePreviewLevel);
   setSourceBadge(document.querySelector('#mic-input-label'), null, {
     ok: phone ? phonePreviewLevel != null : micReady && inputs.mic,
     text: phone
@@ -1729,7 +2521,43 @@ function renderPrepareAudioSources() {
           : t('未就绪')
       : t('未启用'),
   });
+  const systemLabel = document.querySelector('#system-input-label');
+  const micLabel = document.querySelector('#mic-input-label');
+  const sourceButton = prepareForm.querySelector('.compose-source-switch .flow-select-toggle');
+  if (sourceButton)
+    sourceButton.title = [
+      (inputs.mic || phone) && sourceText + ' · ' + micLabel.textContent,
+      inputs.system && t('系统音频') + ' · ' + systemLabel.textContent,
+    ]
+      .filter(Boolean)
+      .join(' / ');
   if (!phone) renderMicDeviceOptions();
+  updateRouteLabels();
+  const permission = prepareForm.querySelector('.compose-permission');
+  permission.hidden =
+    prepareView.dataset.mode === 'import' ||
+    !inputs.mic ||
+    micReady ||
+    !window.brevia?.permissions ||
+    !status.microphone;
+  meter.hidden = !permission.hidden;
+  if (!permission.hidden) {
+    const denied = ['denied', 'restricted'].includes(status.microphone);
+    const button = permission.querySelector('button');
+    const pending = permissionRequests.has('microphone');
+    const label = t(denied ? '设置' : '授权');
+    const hint = t(pending ? '正在请求权限…' : denied ? '打开系统设置' : '申请权限');
+    button.disabled = pending;
+    button.setAttribute('aria-label', t('麦克风') + ' · ' + hint);
+    button.title = denied
+      ? hint + ' · ' + permissionSettingsPath('microphone')
+      : t('麦克风') + ' · ' + hint;
+    button.innerHTML = pending
+      ? '<i class="button-spinner" aria-hidden="true"></i>'
+      : interfaceIcon('mic-off') +
+        (label.length <= 5 ? '<span>' + escapeHtml(label) + '</span>' : '');
+    prepareForm.querySelector('#capture-mode-hint').hidden = true;
+  }
 }
 /** 拉取最新权限状态并刷新录音前页的录音源显示。@returns {Promise<void>} */
 async function refreshPrepareAudioSources() {
@@ -1741,16 +2569,34 @@ async function refreshPrepareAudioSources() {
   if (permissionStatus?.microphone === 'granted' && captureModeInputs().mic)
     await refreshMicDevices();
 }
+prepareForm.querySelector('.compose-permission button').addEventListener('click', async () => {
+  if (permissionRequests.has('microphone')) return;
+  permissionRequests.add('microphone');
+  renderPrepareAudioSources();
+  try {
+    if (['denied', 'restricted'].includes(permissionStatus?.microphone))
+      await window.brevia.permissions.openMicrophoneSettings();
+    else await requestPermissionAccess('microphone');
+  } catch (error) {
+    showToast(userFacingError(error.message), undefined, 'error');
+  } finally {
+    permissionRequests.delete('microphone');
+    await refreshPrepareAudioSources();
+    void previewMicrophone();
+  }
+});
 async function previewMicrophone() {
   if (
     !breviaClient ||
     activeView !== 'prepare' ||
     prepareView.dataset.mode === 'import' ||
+    ['not-determined', 'denied', 'restricted'].includes(permissionStatus?.microphone) ||
     !captureModeInputs().mic
   )
     return;
   try {
     const fellBack = await breviaClient.previewMic();
+    if (captureModeInputs().mic) prepareForm.querySelector('#capture-mode-hint').hidden = true;
     if (fellBack) {
       // 所选设备在预览时已断开(如拔出耳机),已回退到系统默认。
       // 重新枚举并同步下拉、持久化与后端采集,避免继续指向已失效的设备。
@@ -1758,7 +2604,13 @@ async function previewMicrophone() {
     }
   } catch (error) {
     const hint = prepareForm.querySelector('#capture-mode-hint');
-    if (hint) {
+    if (!captureModeInputs().mic) return;
+    await refreshPrepareAudioSources();
+    if (
+      hint &&
+      captureModeInputs().mic &&
+      prepareForm.querySelector('.compose-permission').hidden
+    ) {
       hint.textContent = userFacingError(error.message);
       hint.hidden = false;
     }
@@ -1787,6 +2639,7 @@ function selectedMicDeviceId() {
 }
 /** 缓存的麦克风设备列表,用于重建下拉选项。@type {Array<{deviceId:string,label:string}>} */
 let cachedMicDevices;
+let draftMicDevice;
 let micDeviceRequest = 0;
 /** 构建麦克风设备下拉的选项数组(首个为「系统默认」)。@returns {Array<[string,string]>} */
 function micDeviceOptions() {
@@ -1796,9 +2649,10 @@ function micDeviceOptions() {
   ];
 }
 /** 就地重建麦克风设备下拉:更新选项与选中标签,保留展开/收起状态;若已选设备断开则回退到系统默认。@returns {void} */
-function renderMicDeviceOptions() {
+function renderMicDeviceOptions(deviceId) {
   const mount = prepareForm.querySelector('#mic-device-mount');
   if (!mount) return;
+  if (deviceId !== undefined) draftMicDevice = deviceId;
   const saved = savedMicDeviceId();
   if (saved && cachedMicDevices && !cachedMicDevices.some((device) => device.deviceId === saved))
     saveMicDeviceId('');
@@ -1807,7 +2661,7 @@ function renderMicDeviceOptions() {
   if (!flow) {
     mount.innerHTML = desktopSelect('mic-device', savedMicDeviceId(), options);
   } else {
-    const previous = flow.querySelector('input').value || savedMicDeviceId();
+    const previous = draftMicDevice ?? (flow.querySelector('input').value || savedMicDeviceId());
     const current = options.some(([value]) => value === previous) ? previous : options[0][0];
     const template = document.createElement('template');
     template.innerHTML = desktopSelect('mic-device', current, options);
@@ -1818,7 +2672,8 @@ function renderMicDeviceOptions() {
     flow.querySelector('.flow-select-toggle').firstChild.nodeValue = label;
     flow.querySelector('input').value = current;
   }
-  breviaClient?.setMicDevice(savedMicDeviceId());
+  if (cachedMicDevices) draftMicDevice = selectedMicDeviceId();
+  breviaClient?.setMicDevice(draftMicDevice ?? savedMicDeviceId());
 }
 /** 重新枚举系统麦克风设备并重建下拉。@returns {Promise<void>} */
 async function refreshMicDevices() {
@@ -1827,10 +2682,12 @@ async function refreshMicDevices() {
   if (!devices || request !== micDeviceRequest) return;
   cachedMicDevices = devices;
   renderMicDeviceOptions();
+  updateRouteLabels();
 }
 /** 用户切换麦克风设备后:持久化选择,停止旧预览并立即用新设备重测。@returns {Promise<void>} */
 async function onMicDeviceChange() {
   const deviceId = selectedMicDeviceId();
+  draftMicDevice = deviceId;
   saveMicDeviceId(deviceId);
   breviaClient?.setMicDevice(deviceId);
   await breviaClient?.stopPreview();
@@ -2145,6 +3002,7 @@ async function generateMeetingSummary(
   meetingId,
   config = requestConfig(summaryConfig),
   language = summaryConfig.language || locale,
+  selection = {},
 ) {
   if (!meetingId) return;
   if (meetingActive) {
@@ -2152,20 +3010,26 @@ async function generateMeetingSummary(
     return;
   }
   if (summaryGeneratingMeetingId) {
-    showToast(t('已有会议纪要正在生成，请稍候。'));
+    showToast(t('已有会议纪要正在生成，请稍候。'), undefined, 'pending');
     return;
   }
   if (!config || (config.provider === 'built-in' && !modelPaths.has(config.model))) {
     if (config?.provider === 'built-in')
-      queueModelTask('summary.generate', { meeting_id: meetingId, language }, [config.model]);
+      queueModelTask('summary.generate', { meeting_id: meetingId, language, selection }, [
+        config.model,
+      ]);
     showSummaryConfigCard();
     return;
   }
+  const requestedConfig = summaryConfig;
   pendingModelTasks.delete(`summary.generate:${meetingId}`);
   summaryFeedback = null;
   showSummaryProgress(0, 100, 'summary.prepare', meetingId);
   try {
     const summary = await window.brevia.summary.generate({
+      ...(selection.summary_template ? { template: selection.summary_template } : {}),
+      ...(selection.summary_snapshot ? { summary_snapshot: selection.summary_snapshot } : {}),
+      ...(selection.skip_background ? { skip_background: true } : {}),
       meeting_id: meetingId,
       provider: config.provider,
       ...(config.endpoint ? { endpoint: config.endpoint } : {}),
@@ -2175,6 +3039,35 @@ async function generateMeetingSummary(
       language,
       consent: true,
     });
+    if (summary?.context_exceeded) {
+      hideSummaryProgress();
+      // 用户更换了服务后，旧请求的重试按钮不能再向原服务提交会议。
+      if (requestedConfig !== summaryConfig) return;
+      const title = t('会议背景或模板过长，请缩短模板或改用更大上下文的模型。');
+      summaryFeedback = {
+        meetingId,
+        title,
+        detail:
+          Number.isFinite(summary.required_tokens) && Number.isFinite(summary.context_size)
+            ? t('预计需要 {required} 个 token，模型上限为 {limit}。')
+                .replace('{required}', summary.required_tokens)
+                .replace('{limit}', summary.context_size)
+            : '',
+        retry:
+          summary.can_skip_background && !selection.skip_background
+            ? () =>
+                requestedConfig === summaryConfig &&
+                generateMeetingSummary(meetingId, config, language, {
+                  ...selection,
+                  skip_background: true,
+                })
+            : undefined,
+      };
+      syncSummaryFeedback();
+      if (activeView !== 'detail' || currentMeetingDetail?.id !== meetingId)
+        showToast(title, undefined, 'error');
+      return;
+    }
     if (summary?.configuration_required) {
       hideSummaryProgress();
       showSummaryConfigCard();
@@ -2226,9 +3119,14 @@ const chinaModelSourceToggle = () =>
     : '';
 const onboardingCopy = window.BreviaLocaleData.appCopy.onboardingCopy;
 const onboardingLanguageCopy = window.BreviaLocaleData.appCopy.onboardingLanguageCopy;
-function queueModelTask(task, payload, models) {
+function queueModelTask(task, payload, models, choices) {
   if (!task || (!payload?.meeting_id && !['meeting.start'].includes(task))) return;
-  pendingModelTasks.set(`${task}:${payload.meeting_id || 'new'}`, { task, payload, models });
+  pendingModelTasks.set(`${task}:${payload.meeting_id || 'new'}`, {
+    task,
+    payload,
+    models,
+    choices,
+  });
   if (task === 'summary.generate' && currentMeetingDetail?.id === payload.meeting_id) {
     uiData.detail.summary.waitingModels = true;
     renderMeetingDetail();
@@ -2256,6 +3154,7 @@ async function resumeReadyModelTasks() {
             format: summaryProviderPresets['built-in'].format,
           },
           pending.payload.language,
+          pending.payload.selection,
         );
       } else if (pending.task === 'meeting.refine') {
         await requestRefinement(pending.payload);
@@ -2267,8 +3166,13 @@ async function resumeReadyModelTasks() {
         const { inputs, ...payload } = pending.payload;
         const meeting = await breviaClient.start(payload, inputs);
         if (meeting?.model_required)
-          queueModelTask('meeting.start', pending.payload, meeting.model_required);
-        else activateMeeting(meeting, payload);
+          queueModelTask('meeting.start', pending.payload, meeting.model_required, pending.choices);
+        else {
+          if (pending.choices) promptSettings.applyPrepared(meeting.id, pending.choices);
+          activateMeeting(meeting, payload);
+          if (!meetingTabs.draftKey || pending.choices?.draftKey === meetingTabs.draftKey)
+            clearSubmittedContext(meeting, payload.meeting_context);
+        }
       }
     } catch (error) {
       if (
@@ -2315,6 +3219,7 @@ function scheduleModelLibraryRender(modelId) {
 
 /** 只有开始或结束传输才更换卡片操作。进度、暂停与继续保留原按钮和展开状态。 */
 function refreshModelCardProgress(modelId) {
+  refreshPrepareDownload(modelId);
   if (activeModal !== 'models') return;
   const row = settingsModal.querySelector(`[data-model-card="${CSS.escape(modelId)}"]`);
   if (!row) return;
@@ -2512,10 +3417,7 @@ function showOfflineTranscriptionReady() {
 }
 taskCards.addEventListener('click', (event) => {
   const backCard = event.target.closest('.is-task-card-back');
-  if (
-    backCard &&
-    !event.target.closest('.task-card-actions, .model-actions, .mini-playback-controls')
-  ) {
+  if (backCard && !event.target.closest('.task-card-actions, .model-actions')) {
     activateTaskCard(backCard);
     if (backCard.dataset.targetMeetingId)
       void openMeetingRow(
@@ -2633,7 +3535,15 @@ taskCards.addEventListener('keydown', (event) => {
   }
 });
 /** 选择音频只更新表单；导入按钮沿用原来的导入和精修流程。 */
+function updateImportDate() {
+  const input = prepareForm.querySelector('[name=meeting-date]');
+  if (input) input.previousElementSibling.textContent = input.value || t('会议日期（可留空）');
+}
+prepareForm.addEventListener('change', (event) => {
+  if (event.target.name === 'meeting-date') updateImportDate();
+});
 function renderImportAudioSelection() {
+  updateImportDate();
   const row = prepareForm.querySelector('.audio-import-selection');
   prepareForm
     .querySelector('.audio-dropzone')
@@ -2654,13 +3564,21 @@ async function selectImportAudio(file) {
   if (button.disabled) return;
   button.disabled = true;
   try {
-    const selection = await window.brevia.meeting.selectAudio(file);
+    const key = meetingTabs.draftKey;
+    const selection = await window.brevia.meeting.selectAudio(file, key);
+    if (key !== meetingTabs.draftKey || activeView !== 'prepare') {
+      if (selection) void window.brevia.meeting.releaseAudio?.({ draftKey: key });
+      return;
+    }
     if (selection) {
       const date = prepareForm.querySelector('[name="meeting-date"]');
       if (date && importAudioSelection && importAudioSelection.path !== selection.path)
         date.value = '';
       importAudioSelection = selection;
+      if (!meetingTitleEdited && selection.name)
+        meetingTitle.value = selection.name.replace(/\.[^.]+$/, '').slice(0, 120) || selection.name;
       renderImportAudioSelection();
+      if (activeView === 'prepare') meetingTabs.sync();
     }
   } catch (error) {
     const message = t(error.detail || error.message);
@@ -2676,9 +3594,6 @@ const audioDropzone = prepareForm.querySelector('.audio-dropzone');
 window.brevia?.on('native.drop', ({ path }) => {
   if (activeView === 'prepare' && prepareView.dataset.mode === 'import')
     void selectImportAudio(path);
-});
-audioDropzone.addEventListener('click', (event) => {
-  if (!event.target.closest('button')) void selectImportAudio();
 });
 audioDropzone.addEventListener('keydown', (event) => {
   if (event.target === audioDropzone && ['Enter', ' '].includes(event.key)) {
@@ -2699,21 +3614,40 @@ audioDropzone.addEventListener('drop', (event) => {
   if (event.dataTransfer.files.length) void selectImportAudio(event.dataTransfer.files[0]);
 });
 /** 下拉使用视口坐标，避开表单滚动区裁切并在空间不足时向上展开。 */
+// 按数据值提交。推荐等附加标签只在选项列表中展示。
+function chooseDesktopOption(choice) {
+  const select = choice.closest('.flow-select');
+  const button = select.querySelector('.flow-select-toggle');
+  select.querySelector('input').value = choice.dataset.value;
+  button.firstChild.nodeValue = choice.dataset.label || choice.textContent;
+  select.querySelector('.flow-select-options').hidden = true;
+  button.setAttribute('aria-expanded', 'false');
+  focusForKeyboard(button);
+}
 function fitFlowSelectOptions(options, toggle, minimumWidth = 160, maximumHeight = 256) {
   if (options.hidden) return;
   const value = toggle.closest('.flow-select')?.querySelector('input[type="hidden"]')?.value;
   options.querySelectorAll('[data-value]').forEach((choice) => {
     choice.toggleAttribute('aria-current', choice.dataset.value === value);
+    if (choice.closest('.prepare-model-row'))
+      choice.setAttribute('aria-pressed', String(choice.dataset.value === value));
     if (choice.getAttribute('role') === 'option')
       choice.setAttribute('aria-selected', String(choice.dataset.value === value));
   });
+  if (toggle.closest('.batch-export-chooser,.mobile-note-review')) {
+    BreviaMotion.enter(options, 'menu');
+    return;
+  }
   const anchor = toggle.getBoundingClientRect();
   const available = Math.max(anchor.top - 12, innerHeight - anchor.bottom - 12);
   options.classList.add('is-floating');
   options.style.width = `${Math.min(Math.max(anchor.width, minimumWidth), innerWidth - 24)}px`;
   options.style.maxHeight = `${Math.min(maximumHeight, Math.max(80, available))}px`;
   options.style.left = `${Math.max(12, Math.min(anchor.left, innerWidth - options.offsetWidth - 12))}px`;
-  options.style.top = `${anchor.bottom + options.offsetHeight + 12 <= innerHeight ? anchor.bottom + 4 : Math.max(12, anchor.top - options.offsetHeight - 4)}px`;
+  const below = anchor.bottom + options.offsetHeight + 32 <= innerHeight;
+  options.style.top = `${below ? anchor.bottom + 4 : Math.max(12, anchor.top - options.offsetHeight - 4)}px`;
+  options.style.transformOrigin = below ? 'top left' : 'bottom left';
+  BreviaMotion.enter(options, 'menu');
 }
 document.addEventListener('click', (event) => {
   for (const list of document.querySelectorAll('.flow-select-options.is-floating:not([hidden])')) {
@@ -2743,6 +3677,13 @@ document.addEventListener(
   true,
 );
 prepareForm.addEventListener('click', (event) => {
+  const download = event.target.closest('[data-prepare-download]');
+  if (download) return void togglePrepareDownload(download);
+  const prompts = event.target.closest('[data-prepare-prompts]');
+  if (prompts) {
+    event.preventDefault();
+    return promptSettings.preparePicker(prompts);
+  }
   if (event.target.closest('[data-select-import-audio]')) {
     void selectImportAudio();
     return;
@@ -2750,8 +3691,11 @@ prepareForm.addEventListener('click', (event) => {
   if (event.target.closest('[data-clear-import-audio]')) {
     const date = prepareForm.querySelector('[name="meeting-date"]');
     if (date) date.value = '';
+    void window.brevia?.meeting.releaseAudio?.({ draftKey: meetingTabs.draftKey });
     importAudioSelection = null;
+    renderDefaultMeetingTitle();
     renderImportAudioSelection();
+    meetingTabs.sync();
     return;
   }
   const toggle = event.target.closest('[data-flow-select-toggle]');
@@ -2767,7 +3711,18 @@ prepareForm.addEventListener('click', (event) => {
       trigger.setAttribute('aria-expanded', 'false');
     });
     options.hidden = !opening;
-    fitFlowSelectOptions(options, toggle);
+    const wide = toggle.closest('.compose-source-switch');
+    fitFlowSelectOptions(
+      options,
+      toggle,
+      toggle.closest('.prepare-model-select')
+        ? 354
+        : wide
+          ? 300
+          : toggle.closest('.compose-device-routes')
+            ? 256
+            : 200,
+    );
     toggle.setAttribute('aria-expanded', String(opening));
     return;
   }
@@ -2790,11 +3745,8 @@ prepareForm.addEventListener('click', (event) => {
     );
     return;
   }
-  select.querySelector('input').value = choice.dataset.value;
-  select.querySelector('.flow-select-toggle').firstChild.nodeValue =
-    choice.dataset.label || choice.textContent;
-  select.querySelector('.flow-select-options').hidden = true;
-  select.querySelector('.flow-select-toggle').setAttribute('aria-expanded', 'false');
+  chooseDesktopOption(choice);
+  updateRouteLabels();
   if (choice.dataset.flowSelectChoice === 'meeting-language') {
     applyLanguageModelDefaults(choice.dataset.value);
     renderPrepareSelects();
@@ -2803,8 +3755,16 @@ prepareForm.addEventListener('click', (event) => {
     // 只有用户主动改选才写入偏好；系统按语言做的回退不写（否则回退值会静默覆盖偏好，
     // 与 OpenWhispr #1288「浏览 picker 改掉了选择」同源）。见设计文档 §5.1。
     rememberPreferredModel(choice.dataset.value);
+    const modelButton = select.querySelector('.flow-select-toggle');
+    {
+      modelButton.title = t('识别模型') + ' · ' + modelButton.firstChild.nodeValue;
+      modelButton.firstChild.nodeValue = modelButton.firstChild.nodeValue.split(' · ')[0];
+    }
   }
-  if (choice.dataset.flowSelectChoice === 'capture-mode') renderCaptureMode(choice.dataset.value);
+  if (choice.dataset.flowSelectChoice === 'capture-mode') {
+    renderCaptureMode(choice.dataset.value);
+    focusForKeyboard(prepareForm.querySelector('.compose-source-switch button'));
+  }
   if (choice.dataset.flowSelectChoice === 'phone-device') {
     selectedPhoneDeviceId = choice.dataset.value;
     renderCaptureMode();
@@ -2852,19 +3812,25 @@ function builtinModelEmptyState() {
   );
 }
 /** 渲染纪要模型配置表单：单选供应商 + 按供应商条件显示的字段。@returns {string} */
-function renderModelConfigFields(config, selectedModel, { required = true } = {}) {
+function renderModelConfigFields(
+  config,
+  selectedModel,
+  { required = true, serviceChoice = false } = {},
+) {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const provider = config.provider;
   const preset = summaryProviderPresets[provider];
   const entry = providerEntry(config, provider);
   const isBuiltin = provider === 'built-in';
+  const draftKey = modelConfigSecrets.get(config)?.[provider] || '';
 
-  const providerOptions = summaryProviders
-    .filter((id) => !settingsModal.classList.contains('settings-page') || id !== 'built-in')
-    .map((id) => [id, id === 'built-in' ? t('本地模型') : summaryProviderLabel(id)]);
   const page = settingsModal.classList.contains('settings-page');
+  const separateService = page || serviceChoice;
+  const providerOptions = summaryProviders
+    .filter((id) => !separateService || id !== 'built-in')
+    .map((id) => [id, id === 'built-in' ? t('本地模型') : summaryProviderLabel(id)]);
   const providerField =
-    page && isBuiltin
+    separateService && isBuiltin
       ? '<input type="hidden" name="provider" value="built-in" />'
       : renderPreferenceRow(
           copy.provider,
@@ -2893,13 +3859,23 @@ function renderModelConfigFields(config, selectedModel, { required = true } = {}
       : '';
     // maxlength 对齐主进程的 zod 上限（model 128、keyLength 512），否则超长值要到
     // 主进程才被拒，用户只会看到一句无从下手的「操作失败」。
-    const keyField = `<label class="preference-row preference-field"><span class="preference-copy">${copy.key}</span><span class="preference-control secret-field"><input name="apiKey" type="password" autocomplete="new-password" maxlength="512" value="${escapeHtml(modelConfigSecrets.get(config)?.[provider] || '')}" placeholder="${entry.keyReference ? '•'.repeat(entry.keyLength || 8) : ''}"${entry.keyReference || !required ? '' : ' required'} /><button class="icon-button" type="button" data-toggle-secret aria-label="${escapeHtml(t('显示或隐藏 API Key'))}" aria-pressed="false">${interfaceIcon('eye')}</button></span></label>`;
-    const modelField = `<label class="preference-row preference-field"><span class="preference-copy">${copy.model}</span><span class="preference-control"><input name="model" value="${escapeHtml(entry.model ?? preset.model)}" maxlength="128" placeholder="${escapeHtml(preset.model)}"${requiredAttr} /></span></label>`;
-    fields = `${endpointField}${keyField}${modelField}`;
+    const keyField = `<label class="preference-row preference-field"><span class="preference-copy">${copy.key}</span><span class="preference-control secret-field"><input name="apiKey" type="password" autocomplete="new-password" maxlength="512" value="${escapeHtml(draftKey)}" placeholder="${entry.keyReference ? '•'.repeat(entry.keyLength || 8) : ''}"${entry.keyReference || !required ? '' : ' required'} /><button class="icon-button" type="button" data-toggle-secret aria-label="${escapeHtml(t('显示或隐藏 API Key'))}" aria-pressed="false">${interfaceIcon('eye')}</button></span></label>`;
+    const modelField = `<div class="preference-row preference-field"><label for="service-model-id" class="preference-copy">${copy.model}</label>
+    <div class="preference-control service-models"><div class="model-entry"><input id="service-model-id" name="model" value="${escapeHtml(entry.model ?? preset.model)}" maxlength="128" placeholder="${escapeHtml(preset.model)}"${requiredAttr} />
+    <button type="button" class="secondary" data-list-models aria-haspopup="dialog" aria-expanded="false"><span>${t('获取模型')}</span>${interfaceIcon('chevron-down')}</button></div>
+    <div data-model-browser popover="auto" role="dialog" aria-label="${escapeHtml(t('搜索模型'))}" hidden></div></div></div>`;
+    const profileField = page
+      ? `<label class="preference-row preference-field"><span class="preference-copy">${t('配置名称')}</span><span class="preference-control"><input name="profileName" value="${escapeHtml(entry.profileName ?? currentProfile(config)?.name ?? '')}" maxlength="64" placeholder="${escapeHtml(summaryProviderLabel(provider))}"></span></label>`
+      : '';
+    fields = `${profileField}${endpointField}${keyField}${modelField}`;
   }
 
   return {
-    markup: `<section class="preferences-model-connection"><div class="preferences-form-fields config-fields">${providerField}${fields}</div>${builtinModelList}<p class="preferences-privacy-note onboarding-privacy-hint">${interfaceIcon('info')}${escapeHtml(t(isBuiltin ? '本地模型在此设备上运行。' : '在线 AI 会将相关文字发送至所选服务商。'))}</p></section>`,
+    markup: `<section class="preferences-model-connection"><div class="preferences-form-fields config-fields">${providerField}${fields}</div>${builtinModelList}${isBuiltin ? `<p class="preferences-privacy-note onboarding-privacy-hint">${interfaceIcon('info')}${escapeHtml(t('本地模型在此设备上运行。'))}</p>` : ''}</section>`,
+    testButton: isBuiltin
+      ? ''
+      : `<button class="secondary" type="button" data-test-model-connection>${t('测试连接')}</button>`,
+    hasDraftKey: Boolean(draftKey),
     saveDisabled: required && isBuiltin && !modelPaths.has(currentModelId),
   };
 }
@@ -2907,6 +3883,7 @@ function renderModelConfigForm(config, formClass, selectedModel) {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const fields = renderModelConfigFields(config, selectedModel);
   const state =
+    !fields.hasDraftKey &&
     JSON.stringify(config) === JSON.stringify(summaryConfig) &&
     (!selectedModel || selectedModel === providerEntry(summaryConfig).model)
       ? 'saved'
@@ -2923,7 +3900,7 @@ function renderModelConfigForm(config, formClass, selectedModel) {
     '',
     desktopSelect('summary-language', config.language || '', languages),
   );
-  return `<form class="${formClass} preferences-form">${fields.markup}${language}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${config.provider !== 'built-in' ? `<button class="secondary" type="button" data-test-model-connection>${t('测试连接')}</button>` : ''}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
+  return `<form class="${formClass} preferences-form">${fields.markup}${language}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
 }
 function renderSummaryModelForm() {
   return renderModelConfigForm(
@@ -2989,16 +3966,362 @@ function operateAiSettingsExample(button) {
     .querySelector(request ? '[data-ai-example-action="accept"]' : '[data-example-saved]')
     .focus({ preventScroll: true });
 }
-function renderAiSettingsTabs(active) {
+function renderAiSettingsTabs(active, config) {
   return settingsModal.classList.contains('settings-page')
-    ? `<nav class="preferences-tabs settings-tabs" aria-label="${escapeHtml(t('AI 功能'))}"><button type="button" data-ai-settings-tab="summary-model" aria-selected="${active === 'summary-model'}">${t('会议纪要')}</button><button type="button" data-ai-settings-tab="ai-assist" aria-selected="${active === 'ai-assist'}">${t('AI 笔记')}</button></nav>${renderAiSettingsExample(active)}`
+    ? `<div class="service-toolbar"><nav class="preferences-tabs settings-tabs" aria-label="${escapeHtml(t('AI 功能'))}"><button type="button" data-ai-settings-tab="summary-model" aria-selected="${active === 'summary-model'}">${t('会议纪要')}</button><button type="button" data-ai-settings-tab="ai-assist" aria-selected="${active === 'ai-assist'}">${t('AI 笔记')}</button></nav>${profilePicker(config)}</div>${renderAiSettingsExample(active)}`
     : '';
+}
+function currentProfile(config) {
+  const entry = providerEntry(config);
+  return config.profiles?.find(
+    (p) =>
+      p.provider === config.provider &&
+      p.entry.keyReference === entry.keyReference &&
+      p.entry.endpoint === entry.endpoint &&
+      p.entry.model === entry.model,
+  );
+}
+function rememberProfile(config, form) {
+  if (!form.elements.profileName || config.provider === 'built-in') return;
+  const entry = providerEntry(config);
+  const name = form.elements.profileName.value.trim() || summaryProviderLabel(config.provider);
+  const profile = { name, provider: config.provider, entry: { ...entry } };
+  const others = (config.profiles || []).filter(
+    (p) => !(p.name === name && p.provider === profile.provider && p.entry.model === entry.model),
+  );
+  config.profiles = [profile, ...others];
+}
+function profilePicker(config) {
+  if (!config?.profiles?.length) return '';
+  const current = currentProfile(config);
+  const choices = config.profiles.map((p, i) => {
+    const service = summaryProviderLabel(p.provider);
+    return [
+      String(i),
+      [p.name, service === p.name ? '' : service, p.entry.model].filter(Boolean).join(' · '),
+    ];
+  });
+  if (!current)
+    choices.unshift([
+      '',
+      summaryProviderLabel(config.provider) +
+        ' · ' +
+        (providerEntry(config).model || t('选择模型')),
+    ]);
+  return renderPreferenceRow(
+    '常用配置',
+    '',
+    desktopSelect(
+      'service-profile',
+      current ? String(config.profiles.indexOf(current)) : '',
+      choices,
+    ),
+  );
+}
+function syncActiveAiService() {
+  renderAiAssistToggle();
+  const meetingId = breviaClient?.state.meeting?.id;
+  if (meetingActive && meetingId) {
+    if (aiAssistEnabled()) void startAiNoteForMeeting(meetingId);
+    else stopAiNoteForMeeting(meetingId);
+  }
+}
+// 自动纪要开关和模型表单分属两个区域，但写的是同一份配置。
+function setModelSaving(kind, pending) {
+  if (pending) pendingModelSaves.add(kind);
+  else pendingModelSaves.delete(kind);
+  if (activeModal !== kind) return;
+  const panel = settingsModal.querySelector('.preferences-ai-panel');
+  if (panel) panel.inert = pending;
+  if (kind !== 'summary-model') return;
+  const toggle = settingsModal.querySelector('[data-summary-enabled]');
+  if (toggle) {
+    toggle.disabled = pending;
+    toggle.checked = summaryConfig.enabled;
+  }
+}
+// 持久化完成时用户可能已经切页。切页只影响渲染，不能让旧草稿和新凭据配对。
+function commitServiceProfile(notes, next) {
+  if (notes) {
+    aiAssistConfig = next;
+    selectedAiAssistBuiltinModel = '';
+    if (aiAssistConfigDraft) aiAssistConfigDraft = structuredClone(next);
+  } else {
+    summaryConfig = next;
+    selectedBuiltinModel = '';
+    if (summaryConfigDraft) summaryConfigDraft = structuredClone(next);
+  }
+}
+async function setSummaryEnabled(toggle) {
+  if (pendingModelSaves.has('summary-model')) {
+    toggle.checked = summaryConfig.enabled;
+    return;
+  }
+  const previous = summaryConfig.enabled;
+  summaryConfig.enabled = toggle.checked;
+  summaryConfigRevision += 1;
+  setModelSaving('summary-model', true);
+  try {
+    await persistSummaryConfig();
+  } catch (error) {
+    summaryConfig.enabled = previous;
+    showToast(error.message, undefined, 'error');
+  } finally {
+    setModelSaving('summary-model', false);
+  }
+}
+async function switchServiceProfile(index) {
+  const notes = activeModal === 'ai-assist';
+  const config = notes ? aiAssistConfig : summaryConfig;
+  const profile = config.profiles?.[index];
+  if (!profile || pendingModelSaves.has(activeModal)) return;
+  setModelSaving(activeModal, true);
+  const next = {
+    ...config,
+    provider: profile.provider,
+    // 连接参数相同也要记住所选名称，与保存配置时的最近使用顺序一致。
+    profiles: [profile, ...config.profiles.filter((item) => item !== profile)],
+    providers: { ...config.providers, [profile.provider]: profile.entry },
+  };
+  const kind = activeModal;
+  const revision = notes ? ++aiAssistConfigRevision : ++summaryConfigRevision;
+  try {
+    if (notes) await persistAiAssistConfig(undefined, next);
+    else await persistSummaryConfig(undefined, next);
+    if (revision !== (notes ? aiAssistConfigRevision : summaryConfigRevision)) return;
+    commitServiceProfile(notes, next);
+    if (notes) syncActiveAiService();
+    else {
+      summaryFeedback = null;
+      syncSummaryFeedback();
+    }
+    if (activeModal !== kind) return;
+    renderModal(kind);
+    showToast(profile.name + ' · ' + profile.entry.model);
+  } catch (error) {
+    if (activeModal === kind) renderModal(kind);
+    showToast(error.detail || error.message, undefined, 'error');
+  } finally {
+    setModelSaving(kind, false);
+  }
+}
+// 已保存的密钥只在用户点按时显示，独立的只读框不参与保存、试连或草稿同步。
+let concealServiceKey;
+window.addEventListener('blur', () => concealServiceKey?.());
+async function toggleServiceKey(button) {
+  const close = button.getAttribute('aria-pressed') === 'true';
+  concealServiceKey?.();
+  if (close) return;
+  const form = button.form;
+  const input = form.elements.apiKey;
+  const notes = form.matches('.ai-assist-config-form');
+  const draft = notes ? aiAssistConfigDraft : summaryConfigDraft;
+  const entry = providerEntry(draft);
+  if (!input.value && !entry.keyReference) {
+    input.focus();
+    showToast(t('请填写 API Key。'));
+    return;
+  }
+  let display;
+  const hide = () => {
+    clearTimeout(timeout);
+    if (display) {
+      display.value = '';
+      display.remove();
+    }
+    input.type = 'password';
+    input.hidden = false;
+    button.setAttribute('aria-pressed', 'false');
+    concealServiceKey = undefined;
+  };
+  const timeout = setTimeout(hide, 15000);
+  concealServiceKey = hide;
+  button.setAttribute('aria-pressed', 'true');
+  if (input.value) {
+    input.type = 'text';
+    return;
+  }
+  try {
+    const key = await window.brevia.summary.revealKey({
+      section: notes ? 'ai-assist' : 'summary',
+      provider: draft.provider,
+      endpoint: entry.endpoint,
+      key_reference: entry.keyReference,
+    });
+    if (concealServiceKey !== hide || !button.isConnected || input.value) return;
+    display = document.createElement('input');
+    display.readOnly = true;
+    display.autocomplete = 'off';
+    display.setAttribute('aria-label', (summaryModelCopy[locale] || summaryModelCopy.en).key);
+    display.value = key;
+    // 部分 WebView 不向只读框派发粘贴事件，先把快捷键交给真正的密码框。
+    display.addEventListener('keydown', (event) => {
+      if (
+        ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'v') ||
+        (event.shiftKey && event.key === 'Insert')
+      ) {
+        hide();
+        input.focus();
+      }
+    });
+    display.addEventListener('paste', (event) => {
+      event.preventDefault();
+      const value = event.clipboardData?.getData('text/plain').trim();
+      if (!value || value.length > input.maxLength) return;
+      hide();
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.hidden = true;
+    input.after(display);
+  } catch {
+    if (concealServiceKey !== hide) return;
+    hide();
+    showToast(t('请检查 API 地址、密钥和服务商访问策略。'), undefined, 'error');
+  }
+}
+function hideServiceModels(form) {
+  const panel = form.querySelector('[data-model-browser]');
+  if (!panel) return;
+  if (panel.matches(':popover-open')) panel.hidePopover();
+  panel.hidden = true;
+}
+function showServiceModels(form, trigger, ids) {
+  const panel = form.querySelector('[data-model-browser]');
+  panel.innerHTML = `<input type="search" placeholder="${t('搜索模型')}" aria-label="${t('搜索模型')}"><div></div>`;
+  const search = panel.querySelector('input');
+  const list = panel.querySelector('div');
+  const filter = () => {
+    list.innerHTML =
+      ids
+        .filter((id) => id.toLowerCase().includes(search.value.trim().toLowerCase()))
+        .map(
+          (id) =>
+            `<button type="button" aria-pressed="${id === form.elements.model.value}">${escapeHtml(id)}</button>`,
+        )
+        .join('') || `<small>${t('未找到模型')}</small>`;
+  };
+  search.oninput = filter;
+  panel.onkeydown = (e) => {
+    if (e.target === search && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      list.querySelector('button')?.click();
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      hideServiceModels(form);
+      trigger.focus();
+    }
+  };
+  list.onclick = (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    form.elements.model.value = btn.textContent;
+    form.elements.model.dispatchEvent(new Event('input', { bubbles: true }));
+    hideServiceModels(form);
+    form.elements.model.focus();
+  };
+  filter();
+  panel.hidden = false;
+  const entry = trigger.closest('.model-entry');
+  const position = () => positionFloating(panel, entry, ['bottom-end', 'top-end']);
+  const scroller = trigger.closest('.ai-assist-fields, .modal-body');
+  const dismiss = () => hideServiceModels(form);
+  const cleanup = () => {
+    resize.disconnect();
+    scroller.removeEventListener('scroll', dismiss);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.popoverTargetElement = null;
+  };
+  const resize = new ResizeObserver(() => {
+    if (panel.matches(':popover-open')) position();
+    else cleanup();
+  });
+  panel.onbeforetoggle = (event) => {
+    if (event.newState === 'closed') cleanup();
+  };
+  panel.showPopover({ source: trigger });
+  trigger.popoverTargetElement = panel;
+  trigger.setAttribute('aria-expanded', 'true');
+  position();
+  resize.observe(panel);
+  resize.observe(document.documentElement);
+  scroller.addEventListener('scroll', dismiss);
+  search.focus({ preventScroll: true });
+}
+// 列表与测试读取所属表单的草稿。试连只发送固定测试短句，不写入密钥或配置。
+async function checkModelService(trigger) {
+  if (trigger.getAttribute('aria-busy') === 'true') return;
+  const form = trigger.form;
+  const listing = trigger.hasAttribute('data-list-models');
+  if (listing && trigger.getAttribute('aria-expanded') === 'true') return hideServiceModels(form);
+  const notes = form.matches('.ai-assist-config-form');
+  const draft = structuredClone(notes ? aiAssistConfigDraft : summaryConfigDraft);
+  const values = Object.fromEntries(new FormData(form));
+  // 模型列表允许模型栏为空。保留请求发起时的原值，避免结果覆盖之后的手填内容。
+  const input = listing && !values.model.trim() ? { ...values, model: 'list' } : values;
+  if (!saveModelConfig(form, draft, notes ? 'ai-assist' : 'summary', input)) return;
+  const config = requestConfig(draft);
+  if (!config) return;
+  const revision = modalRequestRevision;
+  const current = () =>
+    trigger.isConnected &&
+    revision === modalRequestRevision &&
+    form.dataset.savePending !== 'true' &&
+    values.apiKey === form.elements.apiKey.value &&
+    values.endpoint === form.elements.endpoint?.value &&
+    values.model === form.elements.model.value;
+  const request = {
+    provider: config.provider,
+    endpoint: config.endpoint,
+    format: config.format,
+    model: config.model,
+    key_reference: values.apiKey ? undefined : config.keyReference,
+    apiKey: values.apiKey || undefined,
+  };
+  trigger.setAttribute('aria-busy', 'true');
+  trigger.setAttribute('aria-disabled', 'true');
+  if (listing) {
+    trigger.querySelector('span').textContent = t('正在获取…');
+    hideServiceModels(form);
+  }
+  try {
+    if (listing) {
+      const ids = await window.brevia.summary.models(request);
+      if (!ids.length) throw new Error();
+      if (current()) showServiceModels(form, trigger, ids);
+    } else {
+      const result = await window.brevia.summary.test(request);
+      if (current())
+        showToast(
+          `${t('连接成功')} · ${(result.elapsed_ms / 1000).toFixed(1)}s`,
+          undefined,
+          'success',
+        );
+    }
+  } catch (error) {
+    if (!current()) return;
+    const message = isSummaryAuthenticationError(error)
+      ? '请检查 API 地址、密钥和服务商访问策略。'
+      : listing
+        ? '无法获取列表，请手动填写模型 ID'
+        : '连接失败，请重试';
+    showToast(t(message), undefined, 'error');
+    if (listing) form.elements.model.focus();
+  } finally {
+    trigger.removeAttribute('aria-busy');
+    trigger.removeAttribute('aria-disabled');
+    if (listing) trigger.querySelector('span').textContent = t('刷新模型');
+  }
 }
 function renderAiServiceChoice(config) {
   return `<fieldset class="preferences-choice-row"><legend>${t('服务方式')}</legend><div class="preference-copy" aria-hidden="true">${t('服务方式')}</div><div class="preferences-choice-options"><label><input type="radio" name="ai-service-way" value="built-in"${config.provider === 'built-in' ? ' checked' : ''} />${t('本地模型')}</label><label><input type="radio" name="ai-service-way" value="online"${config.provider !== 'built-in' ? ' checked' : ''} />${t('在线服务')}</label></div></fieldset>`;
 }
 /** 同页刷新保留阅读位置与展开状态；换页才复位，不能把刷新当作重新打开。 */
 function replaceModalBody(kind, markup) {
+  concealServiceKey?.();
   settingsModal.querySelector('.modal-title > .summary-enabled-control')?.remove();
   const body = settingsModal.querySelector('.modal-body');
   if (body.dataset.contentKind === 'speaker-profiles') stopSpeakerSamplePlayback();
@@ -3008,6 +4331,7 @@ function replaceModalBody(kind, markup) {
   const panelScrollTop = panel.scrollTop;
   const modalScrollTop = settingsModal.scrollTop;
   const scrollers = [
+    '.ai-assist-fields',
     '.model-library-list',
     '.speaker-directory',
     '.speaker-profile-detail',
@@ -3035,11 +4359,12 @@ function replaceModalBody(kind, markup) {
     ? `<div class="preferences-page-content">${markup}</div>`
     : markup;
   body.dataset.contentKind = kind;
+  if (pendingModelSaves.has(kind)) setModelSaving(kind, true);
   if (!same) {
     body.scrollTop = 0;
     panel.scrollTop = 0;
     settingsModal.scrollTop = 0;
-    if (settingsModal.classList.contains('settings-page')) BreviaMotion.enter(body, 'sibling');
+    if (settingsModal.classList.contains('settings-page')) BreviaMotion.enter(body, 'page');
     return;
   }
   const expanded = new Map(details);
@@ -3073,7 +4398,7 @@ function renderSummaryModelModal() {
     copy.featureIntro || summaryModelCopy.en.featureIntro;
   replaceModalBody(
     'summary-model',
-    `${renderAiSettingsTabs('summary-model')}${page ? '<div class="preferences-ai-panel">' : ''}${onboardingBuiltinProvider || onboardingOnlineProvider ? '' : `<label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(copy.featureIntro || summaryModelCopy.en.featureIntro)}"><b>${t('会后自动生成纪要')}</b></span><span class="preference-control"><input type="checkbox" data-summary-enabled${summaryConfig.enabled ? ' checked' : ''} /></span></label>`}${page ? renderAiServiceChoice(summaryConfigDraft) : ''}${renderSummaryModelForm()}${page ? '</div>' : ''}`,
+    `${renderAiSettingsTabs('summary-model', summaryConfig)}${page ? '<div class="preferences-ai-panel">' : ''}${onboardingBuiltinProvider || onboardingOnlineProvider ? '' : `<label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(copy.featureIntro || summaryModelCopy.en.featureIntro)}"><b>${t('会后自动生成纪要')}</b></span><span class="preference-control"><span class="preference-toggle"><input role="switch" type="checkbox" data-summary-enabled${pendingModelSaves.has('summary-model') ? ' disabled' : ''}${summaryConfig.enabled ? ' checked' : ''} /><span></span></span></span></label>`}${page ? renderAiServiceChoice(summaryConfigDraft) : ''}${renderSummaryModelForm()}${page ? '</div>' : ''}`,
   );
 }
 
@@ -3100,16 +4425,31 @@ function renderAiAssistModal() {
       : '';
   const fields = renderModelConfigFields(config, selectedAiAssistBuiltinModel, {
     required: config.enabled,
+    serviceChoice: true,
   });
+  const state =
+    !fields.hasDraftKey &&
+    JSON.stringify(config) === JSON.stringify(aiAssistConfig) &&
+    (!selectedAiAssistBuiltinModel ||
+      selectedAiAssistBuiltinModel === providerEntry(aiAssistConfig).model)
+      ? 'saved'
+      : 'dirty';
+  const controls = `${renderAiServiceChoice(config)}${fields.markup}<fieldset class="preferences-choice-row"><legend>${t('主动性')}</legend><div class="preference-copy" aria-hidden="true">${t('主动性')}</div><div class="preferences-choice-options">${levels}</div></fieldset>${warning}`;
   replaceModalBody(
     'ai-assist',
-    `${renderAiSettingsTabs('ai-assist')}${page ? '<div class="preferences-ai-panel">' : ''}<form id="ai-assist-config-form" class="ai-assist-config-form preferences-form"><label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(t('让 AI 在会议中帮你发现重点、提取待办并整理笔记。'))}"><b>${t('AI 笔记')}</b></span><span class="preference-control"><input aria-label="${escapeHtml(t('AI 笔记'))}" type="checkbox" name="enabled" form="ai-assist-config-form" data-ai-settings-enabled${config.enabled ? ' checked' : ''} /></span></label>${renderAiServiceChoice(config)}${fields.markup}<fieldset class="preferences-choice-row"><legend>${t('主动性')}</legend><div class="preference-copy" aria-hidden="true">${t('主动性')}</div><div class="preferences-choice-options">${levels}</div></fieldset>${warning}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(JSON.stringify(config) === JSON.stringify(aiAssistConfig) && (!selectedAiAssistBuiltinModel || selectedAiAssistBuiltinModel === providerEntry(aiAssistConfig).model) ? 'saved' : 'dirty')}<button class="secondary" data-cancel-model-config type="button">${t('取消')}</button><button class="modal-action" type="submit"${fields.saveDisabled && config.enabled ? ' disabled' : ''}>${t('保存配置')}</button></footer></form>${page ? '</div>' : ''}`,
+    `${renderAiSettingsTabs('ai-assist', aiAssistConfig)}${page ? '<div class="preferences-ai-panel">' : ''}<form id="ai-assist-config-form" class="ai-assist-config-form preferences-form"><label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(t('让 AI 在会议中帮你发现重点、提取待办并整理笔记。'))}"><b>${t('AI 笔记')}</b></span><span class="preference-control"><span class="preference-toggle"><input role="switch" aria-label="${escapeHtml(t('AI 笔记'))}" type="checkbox" name="enabled" form="ai-assist-config-form" data-ai-settings-enabled${config.enabled ? ' checked' : ''} /><span></span></span></span></label>${page ? controls : `<div class="ai-assist-fields">${controls}</div>`}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" data-cancel-model-config type="button">${t('取消')}</button><button class="modal-action" type="submit"${fields.saveDisabled && config.enabled ? ' disabled' : ''}>${t('保存配置')}</button></footer></form>${page ? '</div>' : ''}`,
   );
   if (!page) {
     const toggle = settingsModal.querySelector('.modal-body .summary-enabled-control');
     toggle.querySelector('span').remove();
     toggle.classList.remove('preference-row');
     settingsModal.querySelector('.modal-title').append(toggle);
+    if (meetingActive)
+      promptSettings.mountPicker(
+        settingsModal.querySelector('.modal-body'),
+        'ai_note',
+        breviaClient?.state.meeting?.id,
+      );
   }
 }
 
@@ -3160,7 +4500,7 @@ function renderSpeakerProfileModal() {
     .join('');
   replaceModalBody(
     'speaker-profiles',
-    `<div class="preferences-speakers speaker-manager"><aside class="preferences-people speaker-directory"><header class="preferences-people-toolbar"><label class="search">${interfaceIcon('search')}<input type="search" data-speaker-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(speakerProfileSearch)}" /></label><details class="speaker-create"><summary aria-label="${escapeHtml(copy.add)}" title="${escapeHtml(copy.add)}">${interfaceIcon('plus')}<span>${escapeHtml(copy.add)}</span></summary><form class="speaker-profile-form"><label>${copy.name}<input name="name" maxlength="32" required /></label><button class="modal-action" type="submit">${copy.add}</button></form></details></header><div class="speaker-profile-list">${list || `<p class="page-empty">${t('暂无内容')}</p>`}</div></aside><section class="preferences-person speaker-profile-detail">${profile ? `<header class="speaker-detail-header"><div>${name}<small>${profile.sample_count}${limits ? `/${limits.max_samples}` : ''} ${copy.samples} · ${formatMeetingTime(profile.duration_ms || 0)}${limits ? ` / ${formatMeetingTime(limits.max_total_seconds * 1000)}` : ''}</small></div><div class="speaker-detail-actions"><button class="secondary" data-verify-speaker-profile="${escapeHtml(profile.id)}" type="button">${voiceCopy.verify}</button><button class="secondary" data-rename-speaker-profile="${escapeHtml(profile.id)}" type="button">${t('更改名称')}</button></div></header><section class="preferences-section speaker-add"><form class="preference-row preferences-sample-add speaker-sample-form" data-speaker-profile="${escapeHtml(profile.id)}"><div class="preference-copy"><h3>${copy.addSample}</h3><p>${t('请选择一段清晰的已有录音。')}</p></div><div class="preference-control"><button class="modal-action" type="submit">${t('选择录音并添加')}</button></div></form></section><section class="preferences-section"><header class="preferences-section-heading"><h3>${t('声纹样本')}</h3></header><div class="speaker-sample-list">${samples.length ? samples.map((sample) => `<article><button class="sample-play" data-play-speaker-sample="${escapeHtml(sample.id)}" type="button" aria-label="${t('播放录音')}">${interfaceIcon('play')}</button><input type="range" data-speaker-sample-seek="${escapeHtml(sample.id)}" min="0" max="${(sample.duration_ms || 0) / 1000}" step=".1" value="0" aria-label="${t('播放进度')}" /><time>${formatMeetingTime(sample.duration_ms || 0)}</time><button class="model-delete" data-delete-speaker-sample="${escapeHtml(sample.id)}" data-profile-id="${escapeHtml(profile.id)}" type="button">${copy.remove}</button></article>`).join('') : `<p class="page-empty">${copy.empty}</p>`}</div></section><button class="model-delete" data-delete-speaker-profile="${escapeHtml(profile.id)}" type="button">${copy.remove}</button>` : `<div class="page-empty">${interfaceIcon('person')}<h2>${t('声纹管理')}</h2><p>${copy.intro}</p></div>`}</section></div>`,
+    `<div class="preferences-speakers speaker-manager"><aside class="preferences-people speaker-directory"><header class="preferences-people-toolbar"><label class="search">${interfaceIcon('search')}<input type="search" data-speaker-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(speakerProfileSearch)}" /></label><details class="speaker-create"><summary aria-label="${escapeHtml(copy.add)}" title="${escapeHtml(copy.add)}">${interfaceIcon('plus')}<span>${escapeHtml(copy.add)}</span></summary><form class="speaker-profile-form"><label>${copy.name}<input name="name" maxlength="32" required /></label><button class="modal-action" type="submit">${copy.add}</button></form></details></header><div class="speaker-profile-list">${list || `<p class="page-empty">${t('暂无内容')}</p>`}</div></aside><section class="preferences-person speaker-profile-detail">${profile ? `<header class="speaker-detail-header"><div>${name}<small>${profile.sample_count}${limits ? `/${limits.max_samples}` : ''} ${copy.samples} · ${formatMeetingTime(profile.duration_ms || 0)}${limits ? ` / ${formatMeetingTime(limits.max_total_seconds * 1000)}` : ''}</small></div><div class="speaker-detail-actions"><button class="secondary" data-verify-speaker-profile="${escapeHtml(profile.id)}" type="button">${voiceCopy.verify}</button><button class="secondary" data-rename-speaker-profile="${escapeHtml(profile.id)}" type="button">${t('更改名称')}</button></div></header><section class="preferences-section speaker-add"><form class="preference-row preferences-sample-add speaker-sample-form" data-speaker-profile="${escapeHtml(profile.id)}"><div class="preference-copy"><h3>${copy.addSample}</h3><p>${t('请选择一段清晰的已有录音。')}</p></div><div class="preference-control"><button class="modal-action" type="submit">${t('选择录音并添加')}</button></div></form></section><section class="preferences-section"><header class="preferences-section-heading"><h3>${t('声纹样本')}</h3></header><div class="speaker-sample-list">${samples.length ? samples.map((sample) => `<article><button class="sample-play" data-play-speaker-sample="${escapeHtml(sample.id)}" type="button" aria-label="${t('播放录音')}">${interfaceIcon('play')}</button><input type="range" data-speaker-sample-seek="${escapeHtml(sample.id)}" min="0" max="${(sample.duration_ms || 0) / 1000}" step=".1" value="0" aria-label="${t('播放进度')}" /><time>${formatMeetingTime(sample.duration_ms || 0)}</time><button class="model-delete" data-hold data-delete-speaker-sample="${escapeHtml(sample.id)}" data-profile-id="${escapeHtml(profile.id)}" type="button">${copy.remove}</button></article>`).join('') : `<p class="page-empty">${copy.empty}</p>`}</div></section><button class="model-delete" data-hold data-delete-speaker-profile="${escapeHtml(profile.id)}" type="button">${copy.remove}</button>` : `<div class="page-empty">${interfaceIcon('person')}<h2>${t('声纹管理')}</h2><p>${copy.intro}</p></div>`}</section></div>`,
   );
 }
 speakerSampleAudio.addEventListener('timeupdate', () => {
@@ -3546,7 +4886,7 @@ function agentSetupGuide() {
 function renderAgentSettings() {
   return renderAgentSettingsPage(agentSettings, agentSettingsBusy, agentSettingsError);
 }
-async function enableAgentAccess() {
+async function enableAgentAccess(toggleGlossary = false) {
   if (agentSettingsBusy) return;
   agentSettingsBusy = true;
   agentSettingsError = '';
@@ -3556,7 +4896,9 @@ async function enableAgentAccess() {
   try {
     agentSettings = await window.brevia.agent.settings.save({
       enabled: true,
-      permissions: { read: true, infer: true, record: true },
+      permissions: toggleGlossary
+        ? { ...agentSettings.permissions, glossary: !agentSettings.permissions.glossary }
+        : { ...agentSettings?.permissions, read: true, infer: true, record: true },
     });
   } catch (error) {
     // 保存响应失败时回读真实权限，避免显示过期的授权状态。
@@ -3661,7 +5003,7 @@ function renderModal(kind) {
     renderSettingsFolderRows();
     replaceModalBody(
       kind,
-      `<section class="preferences-section storage-overview"><header class="preferences-section-heading storage-usage-heading"><h3>${t('存储使用情况')}</h3></header><div class="preferences-storage-meter" data-storage-system-disk>${renderSystemDiskUsage()}</div><div class="storage-app-usage"><span></span><span></span></div></section><section class="preferences-section preferences-storage-management"><header class="preferences-section-heading storage-data-heading"><h3>${t('数据管理')}</h3><button class="secondary" data-cleanup-storage type="button">${cleanup.button}</button></header><div class="storage-list">${copy.items.map(([name], index) => `<div class="preference-row preferences-danger-row"><div class="preference-copy"><h3>${escapeHtml(t(index ? '清空模型' : '清空会议数据'))}</h3><p>${escapeHtml(t(index ? '清空已下载的模型文件。' : '删除此设备上的会议录音、转写文本与笔记。'))}</p></div><div class="preference-control"><button class="secondary modal-danger" data-clear-storage="${['meetings', 'models'][index]}" type="button">${t(index ? '清空模型' : '清空会议数据')}</button></div></div>`).join('')}</div></section><section class="preferences-section"><header class="preferences-section-heading"><h3>${t('隐私说明')}</h3></header><div class="preferences-privacy"><p>${interfaceIcon('storage')}${t('本地模型在此设备上运行。')}</p><p>${interfaceIcon('globe')}${t('在线 AI 会将相关文字发送至所选服务商。')}</p></div></section>`,
+      `<section class="preferences-section storage-overview"><header class="preferences-section-heading storage-usage-heading"><h3>${t('存储使用情况')}</h3></header><div class="preferences-storage-meter" data-storage-system-disk>${renderSystemDiskUsage()}</div><div class="storage-app-usage"><span></span><span></span></div></section><section class="preferences-section preferences-storage-management"><header class="preferences-section-heading storage-data-heading"><h3>${t('数据管理')}</h3><button class="secondary" data-cleanup-storage type="button">${cleanup.button}</button></header><div class="storage-list">${copy.items.map(([name], index) => `<div class="preference-row preferences-danger-row"><div class="preference-copy"><h3>${escapeHtml(t(index ? '清空模型' : '清空会议数据'))}</h3><p>${escapeHtml(t(index ? '清空已下载的模型文件。' : '删除此设备上的会议录音、转写文本与笔记。'))}</p></div><div class="preference-control"><button class="secondary modal-danger" data-hold="${escapeHtml(t('此操作不可恢复。'))}" data-clear-storage="${['meetings', 'models'][index]}" type="button">${t(index ? '清空模型' : '清空会议数据')}</button></div></div>`).join('')}</div></section><section class="preferences-section"><header class="preferences-section-heading"><h3>${t('隐私说明')}</h3></header><div class="preferences-privacy"><p>${interfaceIcon('storage')}${t('本地模型在此设备上运行。')}</p></div></section>`,
     );
     settingsModal.querySelector('.storage-overview').after(settingsFolders);
     settingsFolders.hidden = false;
@@ -3740,14 +5082,6 @@ function renderModelLibrary() {
   const labels = modelLabels[locale] || modelLabels.en;
   const languages = new Intl.DisplayNames([BreviaI18n.localeTag(locale)], { type: 'language' });
   const catalog = visibleModels();
-  const stageIcons = {
-    refined: 'captions',
-    vad: 'waveform',
-    diarization: 'person',
-    'speaker-embedding': 'microphone',
-    summary: 'notes',
-    translation: 'translate',
-  };
 
   settingsModal.querySelector('.modal-title h2').textContent =
     (modalCopy[locale] || modalCopy.en).models?.title || t('模型库');
@@ -3793,13 +5127,13 @@ function renderModelLibrary() {
               : roleWords[model.asr_role] || (key === 'translation' ? roleWords.multilingual : '');
           const description = modelWords[model.id]?.tagline || modelLibraryDescription(model, '');
           const meta = `<span class="model-library-details"><span title="${escapeHtml(modelSizeSummary(model))}">${formatBytes(model.size_bytes || 0)}</span>${language ? `<span title="${escapeHtml(languageNames.join(', ') || language)}">${escapeHtml(language)}</span>` : ''}</span>`;
-          const identity = `<span class="preferences-model-symbol">${interfaceIcon(stageIcons[key])}</span><span class="model-library-content"><b class="model-library-headline">${escapeHtml(model.name)}</b>${meta}</span>`;
+          const identity = `${renderModelSymbol(model, key)}<span class="model-library-content"><b class="model-library-headline">${escapeHtml(model.name)}</b>${meta}</span>`;
           const intro = description
             ? `<details class="model-intro" data-modal-detail="model-${id}"><summary class="preferences-model-main" data-model-description="${id}">${identity}${interfaceIcon('chevron-down')}</summary><p class="model-library-description">${escapeHtml(description)}</p></details>`
             : `<div class="preferences-model-main">${identity}</div>`;
           const action = (attribute, icon, label) => {
             const name = escapeHtml(label + ' · ' + model.name);
-            return `<button type="button" ${attribute}="${id}" aria-label="${name}" title="${name}">${interfaceIcon(icon)}</button>`;
+            return `<button type="button" ${attribute === 'data-delete-model' ? 'data-hold' : ''} ${attribute}="${id}" aria-label="${name}" title="${name}">${interfaceIcon(icon)}</button>`;
           };
           let controls;
           if (readOnly) {
@@ -4099,14 +5433,10 @@ async function openModal(kind) {
     modelsReturnTo = null;
     modelsReturnToPending = null;
   }
-  if (kind === 'glossary') {
-    await glossaryUI.refresh();
-    if (revision !== modalRequestRevision) return;
-  }
   if (kind === 'agent-settings' || kind === 'prompts') {
     try {
       if (kind === 'prompts') {
-        await promptSettings.load();
+        await promptSettings.loadTemplates();
         if (revision !== modalRequestRevision) return;
       } else {
         const value = await window.brevia.agent.settings.get();
@@ -4166,10 +5496,20 @@ async function openModal(kind) {
   activeModal = kind;
   renderModal(kind);
   showSettingsModal();
+  if (activeView === 'settings') syncSettingsNavigation();
   settingsModal.querySelector('.modal-body').scrollTop = 0;
   settingsModal.querySelector('.modal-panel').scrollTop = 0;
   settingsModal.scrollTop = 0;
   if (kind === 'advanced-settings') startPermissionPoll();
+  // 先展示已加载的术语。refresh 只更新仍在浏览的列表，保留编辑中的内容。
+  if (kind === 'glossary') {
+    try {
+      await glossaryUI.refresh();
+    } catch (error) {
+      if (revision === modalRequestRevision)
+        showToast(error.detail || error.message, undefined, 'error');
+    }
+  }
 }
 /** 在高级设置模态框打开时轮询系统权限状态，并仅在更改时重新渲染该部分。@returns {void} */
 function startPermissionPoll() {
@@ -4259,6 +5599,11 @@ function closeModal() {
       modalReturnFocus.focus({ preventScroll: true });
     return;
   }
+  settingsModal
+    .querySelector('.note-prompt-picker:popover-open')
+    ?.dispatchEvent(new Event('cancel'));
+  settingsModal.querySelector('[data-model-browser]:popover-open')?.hidePopover();
+  concealServiceKey?.();
   if (activeModal === 'prompts') promptSettings.resetActions();
   if (activeModal === 'whats-new' || activeModal === 'upgrade-log') markWhatsNewSeen();
   const returnTo = activeModal === 'whats-new' ? updateLogReturn : undefined;
@@ -4273,6 +5618,7 @@ function closeModal() {
   modelsReturnTo = null;
   modelsReturnToPending = null;
   activeModal = undefined;
+  if (activeView === 'settings') syncSettingsNavigation();
   settingsModal.style.zIndex = '';
   settingsModal.classList.remove('modal-enter');
   settingsModal.classList.add('modal-leave');
@@ -4520,9 +5866,14 @@ function renderSystemDiskUsage() {
   const free = `${t('可用空间')} ${formatBytes(disk.free)}`;
   return `<div class="storage-disk-heading"><span>${t('系统磁盘')}</span><strong>${t('已使用')} ${percent}%</strong></div><div class="storage-usage-bar" role="progressbar" aria-label="${escapeHtml(t('系统磁盘'))}" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${escapeHtml(`${used} · ${free}`)}"><i style="width:${percent}%"></i></div><div class="storage-disk-detail"><span>${escapeHtml(used)}</span><span>${escapeHtml(free)}</span></div>`;
 }
+let folderRefreshRevision = 0;
 async function refreshSettingsFolderRows() {
+  const storage = window.brevia?.storage;
+  if (!storage?.locations) return;
+  const revision = ++folderRefreshRevision;
   try {
-    const locations = await window.brevia.storage.locations();
+    const locations = await storage.locations();
+    if (revision !== folderRefreshRevision) return;
     systemDiskUsage = locations.disk ?? null;
     const overview = document.querySelector('[data-storage-system-disk]');
     if (overview) overview.innerHTML = renderSystemDiskUsage();
@@ -4535,10 +5886,9 @@ async function refreshSettingsFolderRows() {
       button.disabled = !locations[`${key}Managed`];
     }
   } catch (error) {
-    showToast(error.message, undefined, 'error');
+    if (revision === folderRefreshRevision) showToast(error.message, undefined, 'error');
   }
 }
-renderSettingsFolderRows();
 
 function updateOnboardingLanguageCopy(nextLocale) {
   if (!onboardingPage || onboardingPreviewLocale === nextLocale) return;
@@ -4666,6 +6016,7 @@ function dismissOnboardingPage(next) {
 // 识别模型文案（8 语种）由 asr-copy.js 提供；这里只做取值与回退。
 const asrText = (group, fallback = 'en') =>
   (asrCopy[group] || {})[locale] || (asrCopy[group] || {})[fallback] || {};
+const onboardingVoiceprintId = 'eres2net-base-3dspeaker-zh';
 /** 首启使用当前平台的识别模型清单，随应用安装的模型另行展示。 */
 function onboardingAsrModels() {
   return refinedModels().filter((model) => !model.bundled);
@@ -4698,28 +6049,28 @@ async function openOnboardingSetup() {
   const recommendedWords = asrCopy.recommended || {};
   const recommendedId = onboardingRecommendedModelId();
   const models = onboardingAsrModels();
+  const voiceprint = modelCatalog.find((model) => model.id === onboardingVoiceprintId);
+  if (voiceprint && !voiceprint.bundled) models.unshift(voiceprint);
 
   const cards = models
     .map((model) => {
       const installed = modelPaths.has(model.id);
       const words = modelWords[model.id] || {};
+      const required = model.id === onboardingVoiceprintId;
       const isRecommended = model.id === recommendedId;
-      const badges = [
-        isRecommended
+      const tagline = required ? t('声纹识别') : words.onboarding || words.tagline || '';
+      const badge = required
+        ? `<span class="asr-badge">${escapeHtml(t('必需'))}</span>`
+        : isRecommended
           ? `<span class="asr-badge is-recommended">${escapeHtml(recommendedWords[locale] || '')}</span>`
-          : '',
-      ].join('');
-      // 默认只勾选按界面语言推导的推荐模型。
-      // 勾选只决定「这一轮下载哪几个」（updateOnboardingSetup 会把已安装的过滤掉），
-      // 所以没有必要替用户把所有已安装的模型也预选上——那只是让用户多点几次取消。
-      // 任何模型都不禁用：即使用户已经装过，他也必须能取消勾选。
+          : '';
       return (
         `<label class="onboarding-model-card${isRecommended ? ' is-recommended' : ''}">` +
         `<input type="checkbox" name="onboarding-model" value="${escapeHtml(model.id)}"` +
-        `${isRecommended ? ' checked' : ''} />` +
+        `${required ? ' checked disabled' : isRecommended ? ' checked' : ''} />` +
         `<span class="asr-card-body">` +
-        `<span class="asr-card-head"><b>${escapeHtml(model.name)}</b>${badges}</span>` +
-        `<small class="asr-tagline" title="${escapeHtml(words.onboarding || words.tagline || '')}">${escapeHtml(words.onboarding || words.tagline || '')}</small>` +
+        `<span class="asr-card-head"><b>${escapeHtml(model.name)}</b>${badge}</span>` +
+        `<small class="asr-tagline" title="${escapeHtml(tagline)}">${escapeHtml(tagline)}</small>` +
         `<i class="asr-size">${installed ? (modelLabels[locale] || modelLabels.en).installed : formatBytes(model.size_bytes || 0)}</i>` +
         `</span></label>`
       );
@@ -4728,7 +6079,7 @@ async function openOnboardingSetup() {
 
   const bundled = modelCatalog.filter((model) => model.bundled);
   const bundledSize = bundled.reduce((total, model) => total + (model.size_bytes || 0), 0);
-  const bundledDetail = window.brevia?.nativeAudio
+  const bundledDetail = bundled.length
     ? bundled.map((model) => model.name).join(' · ')
     : copy.bundledDetail;
   const bundledRow =
@@ -4796,7 +6147,11 @@ async function openOnboardingSetup() {
         });
         if (result.data) applyInitializationResult(result.data);
         if (download) {
-          window.BreviaOnboarding.beginDownloads(onboardingModelIds);
+          // 更换存储位置后按目标模型库重算。离线字幕就绪提示只跟踪转写模型。
+          onboardingModelIds = selectedOnboardingDownloads();
+          window.BreviaOnboarding.beginDownloads(
+            onboardingModelIds.filter((id) => id !== onboardingVoiceprintId),
+          );
           downloadRequiredModels(onboardingModelIds);
         }
       });
@@ -4809,18 +6164,21 @@ async function openOnboardingSetup() {
   });
 }
 
+function selectedOnboardingDownloads() {
+  return [...onboardingPage.querySelectorAll('[name="onboarding-model"]:checked')]
+    .map((input) => input.value)
+    .filter((id) => !modelPaths.has(id));
+}
+
 function updateOnboardingSetup() {
-  const inputs = [...onboardingPage.querySelectorAll('[name="onboarding-model"]')];
-  const checked = inputs.filter((input) => input.checked).map((input) => input.value);
-  onboardingModelIds = checked.filter((modelId) => !modelPaths.has(modelId));
+  onboardingModelIds = selectedOnboardingDownloads();
   const size = onboardingModelIds.reduce((total, modelId) => total + modelSize(modelId), 0);
   const estimate = onboardingPage.querySelector('[data-onboarding-estimate]');
   if (estimate) estimate.textContent = formatBytes(size);
-  // 守卫问的是「能不能出字幕」，不是「勾了几个」。已装在本地、但用户没勾的模型照样能出字幕，
-  // 所以取消勾选全部已安装模型之后仍然放行——否则全装过的用户会被一句「无法生成字幕」
-  // 堵在这里，而那句话在这个状态下是假的。
-  const anyInstalled = inputs.some((input) => modelPaths.has(input.value));
-  const missing = checked.length === 0 && !anyInstalled;
+  // 已装的转写模型即使未勾选也能生成字幕。声纹模型不能单独满足这一条件。
+  const missing = !refinedModels().some(
+    (model) => modelPaths.has(model.id) || onboardingModelIds.includes(model.id),
+  );
   onboardingModelReady = !missing;
   const download = onboardingPage.querySelector('[data-download-onboarding-models]');
   const guard = onboardingPage.querySelector('[data-onboarding-guard]');
@@ -4917,7 +6275,7 @@ function openOnboardingAi(settingsMode = false) {
         .join('')}</dl></div>
       <div class="onboarding-ai-frame onboarding-glossary-frame">${glossaryUI.demo()}</div>
     </section>
-    ${settingsMode ? `<p class="onboarding-privacy-hint">${interfaceIcon('info')}${escapeHtml(t('在线 AI 会将相关文字发送至所选服务商。'))}</p>` : ''}</div>
+    </div>
     <footer class="onboarding-ai-footer"><div class="onboarding-actions">${settingsMode ? '' : `<button class="secondary onboarding-previous" data-onboarding-back-language type="button">${escapeHtml(t('上一步'))}</button>`}<button class="secondary" data-onboarding-ai-skip type="button">${escapeHtml(settingsMode ? t('取消') : copy.skip)}</button><button class="modal-action" data-onboarding-ai-finish type="button">${escapeHtml(settingsMode ? t('保存配置') : t('下一步'))}${settingsMode ? '' : interfaceIcon('arrow-right')}</button></div></footer>
   </section>`;
   if (settingsMode) {
@@ -5349,11 +6707,6 @@ document.addEventListener('click', async (event) => {
   }
   if (preference?.dataset.flowSelectChoice === 'interface-theme') {
     applyTheme(preference.dataset.value);
-    const control = preference.closest('.flow-select');
-    control.querySelector('input').value = preference.dataset.value;
-    control.querySelector('.flow-select-toggle').firstChild.nodeValue = preference.dataset.label;
-    control.querySelector('.flow-select-options').hidden = true;
-    control.querySelector('.flow-select-toggle').setAttribute('aria-expanded', 'false');
     return;
   }
   const folder = event.target.closest('[data-change-folder]');
@@ -5374,10 +6727,12 @@ document.addEventListener('click', async (event) => {
         });
         if (result.data) {
           applyInitializationResult(result.data);
-          if (currentMeetingDetail?.id)
-            applyBackendDetail(
-              await window.brevia.meeting.get({ meeting_id: currentMeetingDetail.id }),
-            );
+          if (currentMeetingDetail?.id) {
+            const meeting = await window.brevia.meeting.get({
+              meeting_id: currentMeetingDetail.id,
+            });
+            if (currentMeetingDetail?.id === meeting.id) applyBackendDetail(meeting);
+          }
         }
         await refreshSettingsFolderRows();
         if (result.changed)
@@ -5424,7 +6779,7 @@ async function reconfigureLive(changes) {
       );
       downloadRequiredModels(result.model_required);
       activateTaskCard(document.querySelector('#model-download-queue'));
-      showToast(t('正在下载模型，完成后会自动切换'));
+      showToast(t('正在下载模型，完成后会自动切换'), undefined, 'pending');
       return false;
     }
     return true;
@@ -5445,6 +6800,7 @@ settingsModal.addEventListener('toggle', (event) => {
 settingsModal.addEventListener('click', async (event) => {
   const promptButton = event.target.closest('.prompt-settings button');
   if (promptButton) return promptSettings.click(promptButton);
+  if (event.target.closest('[data-agent-glossary]')) return enableAgentAccess(true);
   const agentEnable = event.target.closest('[data-agent-enable]');
   if (agentEnable) {
     await enableAgentAccess();
@@ -5494,31 +6850,10 @@ settingsModal.addEventListener('click', async (event) => {
     updateLogReturn = origin;
     return;
   }
-  const connectionTest = event.target.closest('[data-test-model-connection]');
-  if (connectionTest) {
-    const form = connectionTest.closest('form');
-    const draft = structuredClone(summaryConfigDraft || summaryConfig);
-    const values = Object.fromEntries(new FormData(form));
-    if (!saveModelConfig(form, draft, 'summary', values)) return;
-    const config = requestConfig(draft);
-    if (!config) return;
-    connectionTest.disabled = true;
-    try {
-      const result = await window.brevia.summary.test({
-        provider: config.provider,
-        endpoint: config.endpoint,
-        model: config.model,
-        format: config.format,
-        key_reference: config.keyReference,
-        apiKey: values.apiKey || undefined,
-      });
-      showToast(`${t('连接成功')} · ${(result.elapsed_ms / 1000).toFixed(1)}s`);
-    } catch (error) {
-      showToast(error.message);
-    } finally {
-      connectionTest.disabled = false;
-    }
-    return;
+  const serviceCheck = event.target.closest('[data-list-models], [data-test-model-connection]');
+  if (serviceCheck) {
+    event.preventDefault();
+    return checkModelService(serviceCheck);
   }
   if (event.target.closest('[data-cancel-model-config]')) {
     closeModal();
@@ -5540,10 +6875,8 @@ settingsModal.addEventListener('click', async (event) => {
   }
   const secret = event.target.closest('[data-toggle-secret]');
   if (secret) {
-    const input = secret.parentElement.querySelector('input');
-    input.type = input.type === 'password' ? 'text' : 'password';
-    secret.setAttribute('aria-pressed', String(input.type === 'text'));
-    return;
+    event.preventDefault();
+    return toggleServiceKey(secret);
   }
   const modelTab = event.target.closest('[data-model-library-tab]');
   if (modelTab) {
@@ -5657,7 +6990,7 @@ settingsModal.addEventListener('click', async (event) => {
   }
   const batchExportFormat = event.target.closest('[data-batch-export-format]');
   if (batchExportFormat) {
-    const content = settingsModal.querySelector('[data-batch-export-content]').value;
+    const content = settingsModal.querySelector('[name="batch-export-content"]').value;
     closeModal();
     void exportSelectedMeetings(batchExportFormat.dataset.batchExportFormat, content);
     return;
@@ -5674,39 +7007,36 @@ settingsModal.addEventListener('click', async (event) => {
   const clearStorage = event.target.closest('[data-clear-storage]');
   if (clearStorage) {
     const partition = clearStorage.dataset.clearStorage;
-    openConfirmation(
-      t(partition === 'models' ? '清空模型' : '清空会议数据'),
-      t('此操作不可恢复。'),
-      async () => {
+    if (clearStorage.disabled) return;
+    clearStorage.disabled = true;
+    try {
+      const clear = () => {
+        if (partition === 'meetings') releaseMeetingPlayback();
+        return window.brevia?.storage.clear({ partition });
+      };
+      storageUsage =
+        partition === 'meetings' ? await meetingTabs.removeData(undefined, clear) : await clear();
+      if (partition === 'meetings') {
+        scheduleLibraryMetrics();
+        meetingTabs.forgetMeetings();
+        clearMeetingSelection();
+        uiData.meetings = [];
+        renderMeetingList();
         try {
-          if (partition === 'meetings') {
-            playerAudio.pause();
-            playerAudio.removeAttribute('src');
-            playerAudio.load();
-            playbackStarted = false;
-            renderMiniPlayback();
-          }
-          storageUsage = await window.brevia?.storage.clear({ partition });
-          if (partition === 'meetings') {
-            scheduleLibraryMetrics();
-            currentMeetingDetail = null;
-            if (breviaClient) breviaClient.state.selectedMeetingId = null;
-            try {
-              localStorage.removeItem(meetingCacheKey);
-            } catch {
-              /* 浏览器存储不可用时，仍以后端列表为准。 */
-            }
-            await refreshBackendMeetings();
-          }
-          updateStorageUsage();
-          void refreshSettingsFolderRows();
-          showToast(t('已清空'), undefined, 'success');
-        } catch (error) {
-          showToast(error.message, undefined, 'error');
+          localStorage.removeItem(meetingCacheKey);
+        } catch {
+          /* 浏览器存储不可用时，仍以后端列表为准。 */
         }
-      },
-      clearStorage,
-    );
+        await refreshBackendMeetings();
+      }
+      updateStorageUsage();
+      void refreshSettingsFolderRows();
+      showToast(t('已清空'), undefined, 'deleted');
+    } catch (error) {
+      showToast(error.message, undefined, 'error');
+    } finally {
+      clearStorage.disabled = false;
+    }
     return;
   }
   if (event.target.closest('[data-cleanup-storage]')) {
@@ -5947,17 +7277,28 @@ settingsModal.addEventListener('click', async (event) => {
   }
   const selectChoice = event.target.closest('[data-flow-select-choice]');
   if (selectChoice) {
-    const select = selectChoice.closest('.flow-select');
     const choiceName = selectChoice.dataset.flowSelectChoice;
     const value = selectChoice.dataset.value;
-    select.querySelector('input').value = value;
-    // 用 data-label 回填，不用 textContent：选项里还带推荐角标的文字，
-    // 直接取 textContent 会把「推荐」一起搬进收起态。
-    select.querySelector('.flow-select-toggle').firstChild.nodeValue =
-      selectChoice.dataset.label || selectChoice.textContent;
-    select.querySelector('.flow-select-options').hidden = true;
-    select.querySelector('.flow-select-toggle').setAttribute('aria-expanded', 'false');
-
+    if (choiceName === 'service-profile') {
+      if (value === '' || pendingModelSaves.has(activeModal)) return;
+      const menu = selectChoice.closest('.flow-select');
+      menu.querySelector('.flow-select-options').hidden = true;
+      menu.querySelector('button').setAttribute('aria-expanded', 'false');
+      await switchServiceProfile(Number(value));
+      return;
+    }
+    chooseDesktopOption(selectChoice);
+    if (choiceName === 'glossaryTarget') {
+      selectChoice
+        .closest('.flow-select')
+        .querySelector('input')
+        .dispatchEvent(new Event('change'));
+      return;
+    }
+    if (choiceName === 'batch-export-content') {
+      settingsModal.querySelector('.export-options').innerHTML = batchFormatButtons(value);
+      return;
+    }
     // 切换供应商只改当前选择；每个供应商已填的字段留在 providers 里，切回来仍在。
     if (choiceName === 'provider' && summaryProviders.includes(value)) {
       const aiForm = selectChoice.closest('.ai-assist-config-form');
@@ -6086,6 +7427,7 @@ settingsModal.addEventListener('click', async (event) => {
         profileId,
         await window.brevia.speakerProfile.samples({ profile_id: profileId }),
       );
+      showToast(t('已删除'), undefined, 'deleted');
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
@@ -6100,6 +7442,7 @@ settingsModal.addEventListener('click', async (event) => {
       await window.brevia?.speakerProfile.delete({ profile_id: profileId });
       speakerSamples.delete(profileId);
       speakerProfiles = await window.brevia.speakerProfile.list();
+      showToast(t('已删除'), undefined, 'deleted');
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
@@ -6155,6 +7498,7 @@ settingsModal.addEventListener('click', async (event) => {
       if (window.brevia) await window.brevia.models.delete({ model_id: modelId });
       modelPathLookups.delete(modelId);
       modelPaths.delete(modelId);
+      showToast(t('已删除'), undefined, 'deleted');
     } catch (error) {
       showToast(error.message, undefined, 'error');
     }
@@ -6203,6 +7547,13 @@ settingsModal.addEventListener('input', (event) => {
   if (!form) return;
   const config = form.matches('.ai-assist-config-form') ? aiAssistConfigDraft : summaryConfigDraft;
   const name = event.target.name;
+  if (name === 'endpoint') concealServiceKey?.();
+  if (name === 'endpoint' || name === 'apiKey') hideServiceModels(form);
+  if (name === 'profileName')
+    config.providers[config.provider] = {
+      ...providerEntry(config),
+      profileName: event.target.value,
+    };
   if (name === 'apiKey') {
     const keys = modelConfigSecrets.get(config) || {};
     keys[config.provider] = event.target.value;
@@ -6224,44 +7575,32 @@ settingsModal.addEventListener('input', (event) => {
   }
 });
 settingsModal.addEventListener('change', async (event) => {
-  if (event.target.matches('[data-batch-export-content]')) {
-    settingsModal.querySelector('.export-options').innerHTML = batchFormatButtons(
-      event.target.value,
-    );
-    return;
-  }
   if (event.target.matches('[data-ai-settings-enabled]')) {
-    aiAssistConfigDraft.enabled = event.target.checked;
-    renderAiAssistModal();
+    const { checked, form } = event.target;
+    aiAssistConfigDraft.enabled = checked;
+    const local = aiAssistConfigDraft.provider === 'built-in';
+    form.querySelector('[type="submit"]').disabled =
+      checked && local && !modelPaths.has(form.elements.model.value);
+    if (!local) {
+      const { apiKey, endpoint, model } = form.elements;
+      if (endpoint) endpoint.required = checked;
+      apiKey.required = checked && !providerEntry(aiAssistConfigDraft).keyReference;
+      model.required = checked;
+    }
     return;
   }
   if (event.target.matches('[name="ai-service-way"]')) {
     const config = activeModal === 'ai-assist' ? aiAssistConfigDraft : summaryConfigDraft;
-    config.provider =
-      event.target.value === 'built-in'
-        ? 'built-in'
-        : config.provider === 'built-in'
-          ? 'openai'
-          : config.provider;
+    if (event.target.value === 'built-in') {
+      lastOnlineProvider.set(config, config.provider);
+      config.provider = 'built-in';
+    } else if (config.provider === 'built-in') {
+      config.provider = lastOnlineProvider.get(config) || 'openai';
+    }
     renderModal(activeModal);
     return;
   }
-  if (event.target.matches('[data-summary-enabled]')) {
-    const previous = summaryConfig.enabled;
-    event.target.disabled = true;
-    summaryConfig.enabled = event.target.checked;
-    summaryConfigRevision += 1;
-    try {
-      await persistSummaryConfig();
-    } catch (error) {
-      summaryConfig.enabled = previous;
-      event.target.checked = previous;
-      showToast(error.message, undefined, 'error');
-    } finally {
-      event.target.disabled = false;
-    }
-    return;
-  }
+  if (event.target.matches('[data-summary-enabled]')) return setSummaryEnabled(event.target);
   if (event.target.matches('[data-china-model-source]')) {
     localStorage.setItem('brevia-china-model-source', event.target.checked);
     return;
@@ -6322,13 +7661,16 @@ function saveModelConfig(form, config, keyPrefix, values = Object.fromEntries(ne
   if (preset.needsKey) {
     // 请求地址变化后必须重新输入密钥，且不能覆盖其他功能仍引用的旧密钥。
     const sameEndpoint = !preset.needsEndpoint || savedEntry.endpoint === entry.endpoint;
-    const previous = sameEndpoint ? savedEntry : {};
+    const draftEntry = providerEntry(config, provider);
+    const previous =
+      sameEndpoint && draftEntry.keyReference === savedEntry.keyReference ? savedEntry : {};
     if (values.apiKey) {
       entry.keyReference = `${keyPrefix}-${crypto.randomUUID()}`;
       entry.keyLength = values.apiKey.length;
-    } else if (previous.keyReference && previous.keyLength) {
+    } else if (previous.keyReference) {
       entry.keyReference = previous.keyReference;
-      entry.keyLength = previous.keyLength;
+      // 旧配置可能没有用于占位显示的长度。
+      if (previous.keyLength) entry.keyLength = previous.keyLength;
     } else {
       showToast(t('请填写 API Key。'));
       return false;
@@ -6340,13 +7682,19 @@ function saveModelConfig(form, config, keyPrefix, values = Object.fromEntries(ne
 }
 for (const type of ['input', 'change']) {
   settingsModal.addEventListener(type, (event) => {
-    const status = event.target.closest('form')?.querySelector('.save-state');
+    if (event.target.closest('[data-model-browser]')) return;
+    const form = event.target.form || event.target.closest('form');
+    const status = form?.querySelector('.save-state');
     if (status) status.outerHTML = renderSaveState('dirty');
   });
 }
 /** 设置页保存后保留表单；会议和首次引导中的配置弹层保存后关闭。 */
 function completeSettingsSave(form) {
-  if (!form.isConnected) return;
+  if (!form.isConnected) {
+    const kind = form.matches('.ai-assist-config-form') ? 'ai-assist' : 'summary-model';
+    if (activeModal === kind) renderModal(kind);
+    return;
+  }
   if (!settingsModal.classList.contains('settings-page')) {
     closeModal();
     return;
@@ -6356,6 +7704,10 @@ function completeSettingsSave(form) {
     field.placeholder = '•'.repeat(field.value.length);
     field.value = '';
     field.required = false;
+  }
+  if (form.elements.profileName) {
+    renderModal(activeModal);
+    return;
   }
   const status = form.querySelector('.save-state');
   if (status) status.outerHTML = renderSaveState('saved');
@@ -6420,7 +7772,8 @@ settingsModal.addEventListener('submit', async (event) => {
     const form = event.target;
     const section = form.matches('.ai-assist-config-form') ? 'ai-assist' : 'summary-model';
     if (pendingModelSaves.has(section)) return;
-    pendingModelSaves.add(section);
+    concealServiceKey?.();
+    setModelSaving(section, true);
     form.dataset.savePending = 'true';
     const formValues = Object.fromEntries(
       Array.from(new FormData(form), ([key, value]) => [key, String(value)]),
@@ -6434,39 +7787,30 @@ settingsModal.addEventListener('submit', async (event) => {
     if (status) status.outerHTML = renderSaveState('saving');
     try {
       if (event.target.matches('.ai-assist-config-form')) {
-        event.preventDefault();
         const values = formValues;
+        const draft = structuredClone(aiAssistConfigDraft);
         const enabled = values.enabled === 'on';
         const configured = Boolean(
           values.model?.trim() &&
-            (aiAssistConfigDraft.provider === 'built-in'
+            (draft.provider === 'built-in'
               ? modelPaths.has(values.model)
-              : values.apiKey || providerEntry(aiAssistConfigDraft).keyReference),
+              : values.apiKey || providerEntry(draft).keyReference),
         );
-        if (
-          (enabled || configured) &&
-          !saveModelConfig(event.target, aiAssistConfigDraft, 'ai-assist', formValues)
-        )
-          return;
+        if ((enabled || configured) && !saveModelConfig(form, draft, 'ai-assist', values)) return;
         const next = { ...aiAssistConfig, enabled };
         if (configured) {
-          next.provider = aiAssistConfigDraft.provider;
-          next.providers = aiAssistConfigDraft.providers;
+          next.provider = draft.provider;
+          next.providers = draft.providers;
+          rememberProfile(next, form);
         }
         if (['quiet', 'assist', 'auto'].includes(values.proactivity))
           next.proactivity = values.proactivity;
         const revision = ++aiAssistConfigRevision;
-        await persistAiAssistConfig(
-          configured && next.provider !== 'built-in' ? values.apiKey : undefined,
-          next,
-        );
+        const apiKey = configured && next.provider !== 'built-in' ? values.apiKey : undefined;
+        await persistAiAssistConfig(apiKey, next);
         if (revision !== aiAssistConfigRevision) return;
-        aiAssistConfig = next;
+        commitServiceProfile(true, next);
         aiAssistTemporarilyDisabled = false;
-        if (form.isConnected) {
-          selectedAiAssistBuiltinModel = '';
-          aiAssistConfigDraft = structuredClone(next);
-        }
         completeSettingsSave(form);
         if (onboardingPage?.querySelector('[name="onboarding-ai-enabled"]')) {
           onboardingPage.querySelector('[name="onboarding-ai-enabled"]').checked =
@@ -6482,36 +7826,30 @@ settingsModal.addEventListener('submit', async (event) => {
           });
           renderOnboardingAiDemo();
         }
-        renderAiAssistToggle();
-        const meetingId = breviaClient?.state.meeting?.id;
-        if (meetingActive && meetingId) {
-          if (aiAssistEnabled()) void startAiNoteForMeeting(meetingId);
-          else stopAiNoteForMeeting(meetingId);
-        }
-        showToast(t('AI 笔记已保存'), undefined, 'success');
+        syncActiveAiService();
+        showToast(apiKey ? t('API Key 已保存') : t('AI 笔记已保存'), undefined, 'success');
         return;
       }
       if (event.target.matches('.summary-model-form')) {
-        event.preventDefault();
-        if (!saveModelConfig(event.target, summaryConfigDraft, 'summary', formValues)) return;
+        const draft = structuredClone(summaryConfigDraft);
+        if (!saveModelConfig(form, draft, 'summary', formValues)) return;
         const next = {
           ...summaryConfig,
-          provider: summaryConfigDraft.provider,
-          language: summaryConfigDraft.language,
-          providers: summaryConfigDraft.providers,
+          provider: draft.provider,
+          language: draft.language,
+          providers: draft.providers,
         };
+        rememberProfile(next, form);
         const revision = ++summaryConfigRevision;
         const assistRevision = aiAssistConfigRevision;
         const shareOnboarding = onboardingPage?.getAttribute('data-ai-settings') === 'false';
-        await persistSummaryConfig(
-          next.provider !== 'built-in' ? formValues.apiKey : undefined,
-          next,
-        );
+        const apiKey = next.provider !== 'built-in' ? formValues.apiKey : undefined;
+        await persistSummaryConfig(apiKey, next);
         if (revision !== summaryConfigRevision) return;
-        summaryConfig = next;
-        if (form.isConnected) {
-          selectedBuiltinModel = '';
-          summaryConfigDraft = structuredClone(next);
+        commitServiceProfile(false, next);
+        if (summaryFeedback?.retry) {
+          summaryFeedback = null;
+          syncSummaryFeedback();
         }
         if (
           shareOnboarding &&
@@ -6525,10 +7863,7 @@ settingsModal.addEventListener('submit', async (event) => {
           };
           const update = ++aiAssistConfigRevision;
           await persistAiAssistConfig(undefined, assist);
-          if (update === aiAssistConfigRevision) {
-            aiAssistConfig = assist;
-            selectedAiAssistBuiltinModel = '';
-          }
+          if (update === aiAssistConfigRevision) commitServiceProfile(true, assist);
         }
         dismissTaskCard(document.querySelector('#summary-config-required'));
         const ready = requestConfig(summaryConfig);
@@ -6537,7 +7872,7 @@ settingsModal.addEventListener('submit', async (event) => {
           syncSummaryFeedback();
         }
         completeSettingsSave(form);
-        showToast(t('纪要模型已保存'), undefined, 'success');
+        showToast(apiKey ? t('API Key 已保存') : t('纪要模型已保存'), undefined, 'success');
         return;
       }
     } catch (error) {
@@ -6545,7 +7880,7 @@ settingsModal.addEventListener('submit', async (event) => {
       if (status) status.outerHTML = renderSaveState('failed');
       showToast(error.message, undefined, 'error');
     } finally {
-      pendingModelSaves.delete(section);
+      setModelSaving(section, false);
       form.dataset.savePending = 'false';
       controls.forEach((button, index) => {
         button.disabled = previousDisabled[index];
@@ -6613,7 +7948,7 @@ function renderSlogan() {
       : activeWorkspaceDescription() || t('所有对话，清晰归档。');
 }
 
-/** 应用并持久化选定的颜色主题。@param {'light'|'dark'} nextTheme 要应用的主题。@returns {void} */
+/** 应用并持久化选定的颜色主题。@param {'light'|'dark'|'system'} nextTheme 要应用的主题。@returns {void} */
 function applyTheme(nextTheme) {
   theme = ['light', 'dark', 'system'].includes(nextTheme) ? nextTheme : 'system';
   localStorage.setItem('brevia-theme', theme);
@@ -6625,6 +7960,9 @@ function applyTheme(nextTheme) {
       : theme;
   document.documentElement.dataset.theme = effective;
   document.documentElement.style.colorScheme = effective;
+  document
+    .querySelector('meta[name="color-scheme"]')
+    ?.setAttribute('content', theme === 'system' ? 'light dark' : effective);
   void window.brevia?.floatingCaption?.update?.({ theme: effective });
   themeToggle.innerHTML = interfaceIcon(effective === 'dark' ? 'moon' : 'sun');
   themeToggle.title = (themeLabels[locale] || themeLabels.en)[
@@ -6634,9 +7972,11 @@ function applyTheme(nextTheme) {
   const selector = document.querySelector('[name="interface-theme"]');
   if (selector) {
     selector.value = theme;
-    selector.parentElement.querySelector('.flow-select-toggle').firstChild.nodeValue = t(
-      { system: '跟随系统', light: '浅色', dark: '深色' }[theme],
-    );
+    selector.parentElement
+      .querySelectorAll('[data-value]')
+      .forEach((choice) =>
+        choice.setAttribute('aria-pressed', String(choice.dataset.value === theme)),
+      );
   }
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -6652,7 +7992,7 @@ function collectTranslations() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
-    if (node.parentElement?.closest('.brand-name, [translate="no"]')) continue;
+    if (node.parentElement?.closest('[translate="no"]')) continue;
     const key = node.nodeValue.trim().replace(/\s+/g, ' ');
     if (catalog.zh.labels[key] || catalog.en.labels[key])
       translatedNodes.push({
@@ -6755,6 +8095,7 @@ function applyLanguage(nextLocale, animate = false) {
     renderPrepareAudioSources();
     renderPauseButton();
     updatePlayerDisplayControls();
+    if (!miniPlayback.hidden) renderMiniPlayback();
     document.querySelector('#end-meeting').innerHTML =
       `${interfaceIcon('stop')}<span>${escapeHtml(t('结束会议'))}</span>`;
     renderSettingsView();
@@ -6834,7 +8175,6 @@ function applyLanguage(nextLocale, animate = false) {
     }
   }, 380);
 }
-/** 显示简短的、自动清除的反馈消息。@param {string} content Toast 文本。@returns {void} */
 /** 为缺失或被拒绝的纪要提供商凭据显示共享任务卡片。*/
 let summaryConfigDismissTimer;
 function showSummaryConfigCard(error) {
@@ -6907,6 +8247,17 @@ function syncSummaryFeedback() {
   }
   root.setAttribute('role', 'status');
   root.innerHTML = `${interfaceIcon('info')}<div><strong>${escapeHtml(feedback.title)}</strong><p>${escapeHtml(feedback.detail || '')}</p></div>${feedback.configure ? `<button class="secondary" data-settings-modal="summary-model" type="button">${t('配置纪要模型')}</button>` : ''}<button class="summary-feedback-close" type="button" aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button>`;
+  if (feedback.retry) {
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'secondary';
+    retry.textContent = t('本次跳过会议背景并重试');
+    retry.onclick = () => {
+      if (summaryFeedback === feedback && currentMeetingDetail?.id === feedback.meetingId)
+        void feedback.retry();
+    };
+    root.querySelector('.summary-feedback-close').before(retry);
+  }
   root.querySelector('.summary-feedback-close').onclick = () => {
     summaryFeedback = null;
     syncSummaryFeedback();
@@ -6949,22 +8300,54 @@ function userFacingError(content) {
   if (/\b(?:worker request |operation )timed out\b/i.test(text)) return t('操作超时，请稍后重试');
   // 在线纪要/AI 笔记的网络失败也带 timeout/SSL/CERTIFICATE 字样，但它们不是模型下载
   // 失败，套上下载文案会把用户引到错误的方向。
+  if (/LLM request failed \((401|403)\)/i.test(text))
+    return t('请检查 API 地址、密钥和服务商访问策略。');
   if (/LLM request failed/i.test(text)) return content;
   for (const { pattern, key } of MODEL_DOWNLOAD_FAILURES) {
     if (pattern.test(text)) return t(key);
   }
   return t(text);
 }
-/** 显示临时消息，并在提供时显示一个显式的安全下一步操作。*/
+/** 胶囊倒计时与圆弧共用一个时钟，切换消息时旧回调不能关掉新提示。 */
+let liveCaptionNotice;
+let toastClock;
+let toastHovered = false;
+function syncToastClock(event) {
+  // WebKit 和 Chromium 在进入回调里可能尚未更新 :hover。
+  if (event?.type === 'pointerenter') toastHovered = true;
+  if (event?.type === 'pointerleave' || event?.type === 'pointercancel') toastHovered = false;
+  if (!toastClock || toastClock.playState === 'finished') return;
+  if (document.hidden || toastHovered || toast.matches(':focus-within')) toastClock.pause();
+  else toastClock.play();
+}
+for (const event of ['pointerenter', 'pointerleave', 'pointercancel', 'focusin', 'focusout']) {
+  toast.addEventListener(event, syncToastClock);
+}
+document.addEventListener('visibilitychange', syncToastClock);
+function dismissToast() {
+  toastClock?.cancel();
+  toastClock = undefined;
+  toastHovered = false;
+  if (presentCaptionNotice()) return;
+  toast.classList.remove('visible');
+  if (toast.matches(':popover-open')) toast.hidePopover();
+}
 const showToast = (content, action, tone = 'info') => {
+  toastClock?.cancel();
   const message = document.createElement('span');
   message.textContent = userFacingError(content);
   const mark = document.createElement('i');
   mark.className = 'toast-status-mark';
   mark.setAttribute('aria-hidden', 'true');
-  mark.innerHTML = interfaceIcon(
-    tone === 'success' ? 'check' : tone === 'error' ? 'warning' : 'info',
-  );
+  const symbol = {
+    error: '<path d="M12 6.8v6.1M12 16.8v.1"/>',
+    info: '<path d="M12 7v.1M12 11v6"/>',
+  }[tone];
+  mark.innerHTML = `<svg class="toast-clock" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10.5" opacity=".22"/>
+    <circle class="toast-remaining" cx="12" cy="12" r="10.5" transform="rotate(-90 12 12)" pathLength="100" stroke-dasharray="100 100"/>
+    ${symbol || ''}
+    </svg>${tone === 'success' ? interfaceIcon('check') : tone === 'deleted' ? interfaceIcon('trash') : ''}`;
   toast.dataset.tone = tone;
   toast.setAttribute('role', tone === 'error' ? 'alert' : 'status');
   toast.replaceChildren(mark, message);
@@ -6972,16 +8355,31 @@ const showToast = (content, action, tone = 'info') => {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = action.label;
-    button.addEventListener('click', () => {
-      action.run();
-      toast.classList.remove('visible');
-    });
+    button.addEventListener(
+      'click',
+      () => {
+        dismissToast();
+        action.run();
+      },
+      { once: true },
+    );
     toast.append(button);
   }
   toast.classList.toggle('has-action', Boolean(action));
   toast.classList.add('visible');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('visible'), 4000);
+  if (!toast.matches(':popover-open')) toast.showPopover();
+  const duration = action ? 8000 : ({ success: 2600, deleted: 2600, error: 6000 }[tone] ?? 4000);
+  const clock = mark
+    .querySelector('.toast-remaining')
+    .animate(tone === 'pending' ? [] : { strokeDashoffset: [0, 100] }, {
+      duration: Math.max(duration, Math.min(12000, message.textContent.length * 85)),
+      fill: 'forwards',
+    });
+  toastClock = clock;
+  clock.onfinish = () => {
+    if (toastClock === clock) dismissToast();
+  };
+  syncToastClock();
 };
 window.addEventListener('unhandledrejection', (event) => {
   event.preventDefault();
@@ -6997,7 +8395,18 @@ window.addEventListener('error', (event) => {
 });
 /** 标记活动的会议库源并更新窗口面包屑。@param {'all-meetings'|'recently-deleted'} id 导航项 ID。@returns {void} */
 function selectLibraryNav(id) {
-  if (id !== activeLibraryNav) clearMeetingSelection();
+  if (id !== activeLibraryNav) {
+    clearMeetingSelection();
+    closeSearchPopup();
+    meetingSearch.value = '';
+    meetingSearchClear.hidden = true;
+    // 正常列表和回收站由后端分开返回，切换时不能让旧行接受新集合的操作。
+    if (window.brevia) {
+      meetingListState = 'loading';
+      uiData.meetings = [];
+      meetingList.replaceChildren();
+    }
+  }
   activeLibraryNav = id;
   document
     .querySelectorAll('.nav-item')
@@ -7009,17 +8418,26 @@ function selectLibraryNav(id) {
   homeEyebrow.className = 'eyebrow';
   document.querySelector('#trash-back').hidden = !deleted;
   document.querySelector('.navigation-sidebar').classList.toggle('showing-trash', deleted);
-  meetingSearch.placeholder = deleted ? t('搜索已删除的会议') : t('搜索会议、字幕或说话人…');
+  meetingSearch.placeholder = deleted ? t('搜索已删除的会议') : t('搜索会议…');
   renderSlogan();
   updateHomeViewTitle();
+  if (activeView === 'home') renderHomeMeetings();
 }
 /** 业务清理串行，视觉不阻塞导航；尚未开始的旧意图由最新导航替代。 */
-async function transitionPage(current, next, swap = () => {}) {
+async function transitionPage(current, next, swap) {
   const revision = ++pageTransitionRevision;
   const previous = pageTransition;
   const transition = (async () => {
     if (previous) await previous.catch(() => {});
     if (revision !== pageTransitionRevision) return false;
+    if (
+      typeof settleCorrectionDraft === 'function' &&
+      (correctionDraft ||
+        (next.id !== 'detail-view' && uiData.detail.transcriptEditing) ||
+        correctionPanelState?.saving) &&
+      (!(await settleCorrectionDraft()) || revision !== pageTransitionRevision)
+    )
+      return false;
     if (typeof closeCorrectionPanel === 'function') closeCorrectionPanel();
     closeSearchPopup();
     closeMeetingPopovers();
@@ -7051,6 +8469,7 @@ async function transitionPage(current, next, swap = () => {}) {
       if (onboardingPage?.dataset.aiSettings === 'true') dismissOnboardingPage();
     }
     current = document.querySelector('.view.active') || current;
+    meetingTabs.remember();
     const previousView = activeView;
     const child = ['prepare', 'detail', 'live'];
     const forward = child.includes(next.id.slice(0, -5)) && !child.includes(previousView);
@@ -7063,19 +8482,31 @@ async function transitionPage(current, next, swap = () => {}) {
     activeView = next.id.slice(0, -'-view'.length);
     syncPhonePreview();
     try {
-      if (previousView === 'prepare' && activeView !== 'prepare') await breviaClient?.stopPreview();
-      document
-        .querySelector('.app-shell')
-        .classList.toggle('is-live-meeting', activeView === 'live' && meetingActive);
-      document
-        .querySelector('.app-shell')
-        .classList.toggle('is-settings-view', activeView === 'settings');
+      // 后续试听和录音会等待同一次设备释放，页面切换无需等待。
+      if (previousView === 'prepare' && activeView !== 'prepare')
+        void breviaClient
+          ?.stopPreview()
+          .catch((error) => showToast(error.message, undefined, 'error'));
+      const shell = document.querySelector('.app-shell');
+      const live = activeView === 'live' && meetingActive;
+      if (live && previousView !== 'live' && !shell.classList.contains('is-library-hidden'))
+        setLibraryVisible(false, true);
+      else if (
+        previousView === 'live' &&
+        !live &&
+        shell.classList.contains('is-library-auto-collapsed')
+      )
+        setLibraryVisible(true);
+      shell.classList.toggle('is-live-meeting', live);
+      shell.classList.toggle('is-settings-view', activeView === 'settings');
+      if (previousView === 'settings' || activeView === 'settings') syncSettingsNavigation();
       crumb.textContent =
         activeView === 'prepare' && prepareView.dataset.mode === 'import'
           ? t('导入录音')
           : catalog[locale].views[activeView];
-      if (activeView === 'home') selectLibraryNav(activeLibraryNav);
-      else
+      if (activeView === 'home') {
+        if (!swap) selectLibraryNav(activeLibraryNav);
+      } else
         document
           .querySelectorAll('.nav-item')
           .forEach((item) => item.classList.toggle('active', item.dataset.view === activeView));
@@ -7083,17 +8514,20 @@ async function transitionPage(current, next, swap = () => {}) {
         if (previousView !== 'detail') switchDetailDocument('summary');
         resetDetailHeaderCollapse();
       }
-      await swap();
+      if (swap) await swap();
+      if (revision === pageTransitionRevision) meetingTabs.sync();
       syncCurrentMeetingNavigation();
     } finally {
-      BreviaMotion.cancel(current);
-      current.classList.remove('active', 'leaving');
-      next.classList.remove('active', 'leaving');
-      next.classList.add('active');
-      if (revision === pageTransitionRevision) {
+      if (current !== next) {
+        BreviaMotion.cancel(current);
+        current.classList.remove('active', 'leaving');
+        next.classList.remove('leaving');
+        next.classList.add('active');
+      }
+      if (current !== next && revision === pageTransitionRevision) {
         if (activeView === 'settings' && previousView !== 'settings')
           BreviaMotion.enter(next.querySelector('.settings-general-main'), 'settings');
-        else BreviaMotion.enter(next, forward ? 'forward' : back ? 'back' : 'sibling');
+        else BreviaMotion.enter(next, forward ? 'forward' : back ? 'back' : 'page');
         const focus = back ? viewReturnFocus.get(next.id) : null;
         if (focus?.isConnected) focus.focus({ preventScroll: true });
       }
@@ -7103,30 +8537,32 @@ async function transitionPage(current, next, swap = () => {}) {
   })();
   pageTransition = transition;
   try {
-    return await transition;
+    return (await transition) && revision === pageTransitionRevision;
   } finally {
     if (pageTransition === transition) pageTransition = null;
   }
 }
-/** 在顶级应用视图之间切换。@param {'home'|'prepare'|'live'|'detail'|'settings'} name 目标视图。*/
-const showView = async (name) => {
-  if (name === activeView && !pageTransition) return;
-  if (
-    typeof settleCorrectionDraft === 'function' &&
-    (correctionDraft || uiData.detail.transcriptEditing || correctionPanelState?.saving) &&
-    !(await settleCorrectionDraft())
-  )
+/** 切换顶级视图。直达设置子页时，只有最后一次导航可以打开目标页。 */
+const showView = async (name, settingsPage) => {
+  if (name === activeView && !pageTransition) {
+    if (settingsPage) await openModal(settingsPage);
     return;
+  }
   const current = document.querySelector(`#${activeView}-view`);
   const next = document.querySelector(`#${name}-view`);
   const navigated = await transitionPage(current, next);
   if (!navigated) return;
   if (name !== 'live' && meetingActive && !miniMeeting.hidden)
     taskCards.scrollTop = taskCards.scrollHeight;
+
+  if (name !== 'detail')
+    finalTranscript
+      .querySelector('.summary-template-workspace')
+      ?.dispatchEvent(new Event('cancel'));
   if (name === 'prepare') {
     renderCaptureMode();
-    if (prepareView.dataset.mode !== 'import') void refreshPrepareAudioSources();
   }
+  if (settingsPage && activeView === 'settings') await openModal(settingsPage);
 };
 
 /* ===== Sticky Auto-hide Header（会议详情页）=====
@@ -7140,17 +8576,17 @@ let detailHeaderScrollTimer = null;
 function evaluateDetailHeaderCollapse() {
   const detailView = document.querySelector('#detail-view');
   if (!detailView) return;
-  let maxScroll = 0;
-  detailView
-    .querySelectorAll('.transcript-body, .detail-notes-panel, .notes-editor, .notes-input')
-    .forEach((panel) => {
-      if (panel.scrollTop > maxScroll) maxScroll = panel.scrollTop;
-    });
-  // 只在“严格位于顶部”时展开；一旦滚离顶部即收起（纯二进制状态，不会交替）。
-  const next = maxScroll > 0;
+  const panel = detailView.querySelector('[data-detail-panel]:not([hidden])');
+  const next = Boolean(
+    panel &&
+      (panel.scrollTop > 0 ||
+        [
+          ...panel.querySelectorAll('.transcript-body, .summary-body, .notes-editor, .notes-input'),
+        ].some((region) => region.scrollTop > 0)),
+  );
   if (next === detailHeaderCollapsed) return;
   detailHeaderCollapsed = next;
-  detailView.classList.toggle('is-header-collapsed', next);
+  detailView.toggleAttribute('data-header-collapsed', next);
 }
 /** 滚动中的节流入口：重置防抖计时器，滚动停顿后只评估一次。@returns {void} */
 function updateDetailHeaderCollapse() {
@@ -7161,27 +8597,39 @@ function updateDetailHeaderCollapse() {
 function resetDetailHeaderCollapse() {
   clearTimeout(detailHeaderScrollTimer);
   detailHeaderCollapsed = false;
-  document.querySelector('#detail-view')?.classList.remove('is-header-collapsed');
+  document.querySelector('#detail-view')?.removeAttribute('data-header-collapsed');
 }
 // scroll 事件不冒泡，但会经过捕获阶段；挂到视图根上即可覆盖动态重建的内部面板。
 document
   .querySelector('#detail-view')
   ?.addEventListener('scroll', updateDetailHeaderCollapse, true);
-/** 使用与顶级视图相同的页面淡出/淡入时序切换会议库源。*/
-async function showLibraryNav(id, revealLibrary = true) {
-  if (revealLibrary) setLibraryVisible(true);
+/** 同一帧提交会议库和筛选条件。仅调用方等待列表更新，不占用下一次切换。 */
+async function showLibraryNav(id, { revealLibrary = true, minutes = false } = {}) {
   const includeDeleted = id === 'recently-deleted';
-  if (activeView === 'home' && id === activeLibraryNav && !pageTransition) return;
-  if (activeView === 'live' && meetingActive) minimizeMeeting();
+  if (activeView === 'home' && id === activeLibraryNav && !pageTransition) {
+    meetingOpenRequest++;
+    if (revealLibrary) setLibraryVisible(true);
+    const retry = meetingListState === 'failed';
+    if (retry) meetingListState = 'loading';
+    if (retry || (!includeDeleted && (homeWorkspace !== null || minutesOnly !== minutes))) {
+      homeWorkspace = null;
+      minutesOnly = minutes;
+      renderHomeMeetings();
+    }
+    if (retry) await refreshBackendMeetings(includeDeleted);
+    return;
+  }
   const current = document.querySelector(`#${activeView}-view`);
   const home = document.querySelector('#home-view');
-  await transitionPage(current, home, async () => {
+  let refresh;
+  await transitionPage(current, home, () => {
+    if (revealLibrary) setLibraryVisible(true);
+    homeWorkspace = null;
+    minutesOnly = minutes;
     selectLibraryNav(id);
-    if (window.brevia)
-      await refreshBackendMeetings(includeDeleted).catch((error) =>
-        showToast(error.message, undefined, 'error'),
-      );
+    if (window.brevia) refresh = refreshBackendMeetings(includeDeleted, { skipUnchanged: true });
   });
+  await refresh;
 }
 collectTranslations();
 applyLanguage(locale);
@@ -7210,8 +8658,7 @@ async function loadInstalledAppVersion() {
 /** 记录已安装版本并触发“本次更新”弹窗判定。@param {string} version 已安装的应用版本。@returns {void} */
 function applyInstalledVersion(version) {
   installedAppVersion = version;
-  appVersion.textContent = `v${version}`;
-  document.querySelector('[data-status-version]').textContent = appVersion.textContent;
+  document.querySelector('[data-status-version]').textContent = `v${version}`;
   renderUpdateButton();
   maybeShowWhatsNew();
 }
@@ -7315,6 +8762,14 @@ function startAutomaticUpdateChecks() {
   scheduleUpdateCheck(Math.max(1000, remaining));
 }
 window.addEventListener('focus', () => {
+  if (
+    activeView === 'prepare' &&
+    prepareView.dataset.mode === 'record' &&
+    captureModeInputs().mic &&
+    !permissionRequests.has('microphone')
+  ) {
+    void refreshPrepareAudioSources().then(previewMicrophone);
+  }
   if (nextUpdateCheckAt && Date.now() >= nextUpdateCheckAt) void checkForUpdates({ silent: true });
 });
 async function runUpdateAction() {
@@ -7398,18 +8853,24 @@ function minimizeMeeting() {
 document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-view]');
   if (!target || ['all-meetings', 'recently-deleted'].includes(target.id)) return;
-  if (target.dataset.view === 'home') {
-    if (activeLibraryNav !== 'all-meetings') {
-      // 设置返回与品牌入口仍需更换回收站数据，但保留用户原有的侧栏开合。
-      void showLibraryNav('all-meetings', false).catch((error) =>
-        showToast(error.message, undefined, 'error'),
-      );
-      return;
-    }
-    selectLibraryNav('all-meetings');
+  if (target.dataset.view === 'home' && activeLibraryNav !== 'all-meetings') {
+    // 从回收站返回需要更换列表，同时保留用户原有的侧栏开合。
+    void showLibraryNav('all-meetings', { revealLibrary: false }).catch((error) =>
+      showToast(error.message, undefined, 'error'),
+    );
+    return;
   }
-  if (target.dataset.view === 'prepare') setPrepareMode(target.dataset.prepareMode || 'record');
-  if (activeView === 'live' && meetingActive && target.dataset.view !== 'live') minimizeMeeting();
+  if (target.dataset.view === 'prepare')
+    return void meetingTabs.prepare(
+      target.dataset.prepareMode || 'record',
+      target.dataset.newInWorkspace,
+    );
+  if (
+    target.dataset.view === 'settings' &&
+    activeView === 'settings' &&
+    settingsModal.classList.contains('settings-page')
+  )
+    closeModal();
   showView(target.dataset.view);
   if (target.dataset.view === 'settings') void refreshSettingsFolderRows();
 });
@@ -7455,7 +8916,7 @@ function renderLiveModelControl() {
   const current = liveConfig.refined_model_id || models[0].id;
   menu.hidden = false;
   const optionLabels = new Map(refinedModelOptions(language));
-  toggle.innerHTML = interfaceIcon('model');
+  toggle.innerHTML = interfaceIcon('recognition-model');
   toggle.dataset.tooltip = `${t('识别模型')}: ${optionLabels.get(current) || models[0].name}`;
   toggle.setAttribute('aria-label', toggle.dataset.tooltip);
   toggle.setAttribute('aria-expanded', String(!options.hidden));
@@ -7547,7 +9008,7 @@ function activateMeeting(meeting, payload) {
     `${interfaceIcon('stop')}<span>${escapeHtml(t('结束会议'))}</span>`;
   document.querySelector('#transcript-scroll').classList.remove('is-finishing');
   const { title, language } = meeting || payload;
-  // 上一场遗留的「无实时字幕」卡片不能带到这一场；本场的卡片要保留（它的归属 id 与本次相同）。
+  // 保留本场已经收到的字幕警告。
   dismissLiveCaptionUnavailable(meeting?.id || payload?.id || breviaClient?.state.meeting?.id);
   liveConfig = {
     language: language || 'auto',
@@ -7555,7 +9016,7 @@ function activateMeeting(meeting, payload) {
     refined_model_id: meeting?.refined_model_id || payload.refined_model_id || null,
   };
   document.querySelector('#live-name').textContent = title;
-  document.querySelector('#transcript-scroll').innerHTML = '';
+  document.querySelector('#transcript-scroll').replaceChildren();
   const backToLatestButton = document.querySelector('#back-to-latest');
   if (backToLatestButton) backToLatestButton.hidden = true;
   if (liveNotesEditor) {
@@ -7579,6 +9040,7 @@ function activateMeeting(meeting, payload) {
   const pauseButton = document.querySelector('#pause');
   pauseButton.dataset.paused = 'false';
   renderPauseButton();
+  presentCaptionNotice();
   syncBackendMeeting({
     ...meeting,
     created_at: meeting.created_at || new Date().toISOString(),
@@ -7606,34 +9068,51 @@ function activateMeeting(meeting, payload) {
       .catch((error) => showToast(error.detail || error.message, undefined, 'error'));
   }
 }
-async function startConfiguredRecording(payload, captureMode) {
+function clearSubmittedContext(meeting, background) {
+  if (meeting?.id && background && agendaField.value.trim() === background) agendaField.value = '';
+}
+async function startConfiguredRecording(payload, captureMode, agenda = '', choices) {
   const inputs = captureModeInputs(captureMode);
   if (captureMode === 'phone' && !selectedPhoneDevice()?.captureReady)
     throw new Error(t('手机端未就绪，请打开或更新 Brevia'));
+  if (agenda.trim()) payload = { ...payload, meeting_context: agenda.trim() };
   const meeting = breviaClient
     ? await breviaClient.start(payload, inputs, selectedMicDeviceId())
     : { id: null };
   if (meeting?.model_required) {
-    queueModelTask('meeting.start', { ...payload, inputs }, meeting.model_required);
+    queueModelTask('meeting.start', { ...payload, inputs }, meeting.model_required, choices);
     downloadRequiredModels(meeting.model_required);
     activateTaskCard(document.querySelector('#model-download-queue'));
-    showToast(t('正在下载会议所需模型，完成后会自动开始录制'));
+    showToast(t('正在下载会议所需模型，完成后会自动开始录制'), undefined, 'pending');
     return null;
   }
+  if (choices) promptSettings.applyPrepared(meeting.id, choices);
   activateMeeting(meeting, payload);
+  clearSubmittedContext(meeting, payload.meeting_context);
   return meeting;
 }
 async function submitMeeting(event) {
   event.preventDefault();
   const submit = event.submitter || event.currentTarget.querySelector('[type=submit]');
   if (submit.disabled || meetingActive) return;
+  if (!canLeaveDetail()) return;
+  const form = new FormData(event.currentTarget);
+  const workspaceId = form.get('meeting-workspace');
+  if (workspaceId && !workspaces.some((workspace) => workspace.id === workspaceId)) {
+    showToast(t('工作区已不存在，请重新选择'), undefined, 'error');
+    prepareForm.querySelector('[name="meeting-workspace"]').previousElementSibling.focus();
+    return;
+  }
+  if (prepareView.dataset.mode === 'import' && !importAudioSelection) {
+    await selectImportAudio();
+    return;
+  }
   const submitLabel = submit.innerHTML;
   submit.disabled = true;
   submit.classList.add('is-pending');
   syncPhonePreview();
   submit.setAttribute('aria-busy', 'true');
   submit.innerHTML = `<i class="button-spinner" aria-hidden="true"></i>${t('准备中')}`;
-  const form = new FormData(event.currentTarget);
   const title = document.querySelector('#meeting-title').value.trim();
   const language = form.get('meeting-language') || defaultMeetingLanguage();
   const defaults = preferredModelsForLanguage(language);
@@ -7649,30 +9128,33 @@ async function submitMeeting(event) {
     refined_model_id: refinedModelId,
     speaker_segmentation_model_id: segmentationModelId,
     vad_model_id: prepareForm.dataset.vadModel || 'silero-vad',
-    workspace_id: form.get('meeting-workspace') || null,
-    summary_template: form.get('summary-template') || 'general',
+    workspace_id: workspaceId || null,
   };
   try {
+    const choices = promptSettings.preparedChoices(form, prepareView.dataset.mode === 'import');
+    choices.draftKey = meetingTabs.draftKey;
+    Object.assign(payload, promptSettings.summaryChoice(form.get('summary-template') || 'general'));
     if (prepareView.dataset.mode === 'import') {
       const meeting =
         window.brevia &&
         (await window.brevia.meeting.import({
           ...payload,
           ...(form.get('meeting-date') ? { meeting_date: form.get('meeting-date') } : {}),
-          path: importAudioSelection?.path || 'selected-by-desktop',
+          draftKey: choices.draftKey,
+          path: importAudioSelection.path,
         }));
       if (!meeting) return;
-      breviaClient.state.selectedMeetingId = meeting.id;
+      promptSettings.applyPrepared(meeting.id, choices);
       prepareForm.querySelector('[name="meeting-date"]').value = '';
       importAudioSelection = null;
       renderImportAudioSelection();
-      applyBackendDetail(meeting);
+      if (activeView === 'prepare') await showCompletedMeeting(meeting);
+      startRefinement(undefined, undefined, meeting);
+      meetingTabs.releaseIfClosed(meeting.id);
       await refreshBackendMeetings();
-      showView('detail');
-      startRefinement();
       return;
     }
-    await startConfiguredRecording(payload, captureMode);
+    await startConfiguredRecording(payload, captureMode, agendaField.value, choices);
   } catch (error) {
     const inlineError = document.querySelector('[data-prepare-error]');
     inlineError.textContent = error.detail || error.message;
@@ -7729,50 +9211,50 @@ function liveInputLabel() {
         : '系统音频';
   return t(label);
 }
-/** 实时识别链路没能建立时，给出一条**常驻**提示卡（而不是一闪而过的 toast）。
- *
- * 触发条件不是「模型没下载」——那条路会被 meeting.start 的 require_models 拦在前面，
- * 先下载再进会议。这里覆盖的是「文件在、但加载不了」：模型文件损坏/被截断、ONNX 图与
- * 当前 sherpa-onnx 不兼容、onnxruntime 动态库加载失败等。此时会话照常录制，但
- * `_accept_audio` 的守卫 `if self.vad and self.asr` 恒为假，整场不会产生一个字幕段。
- *
- * 音频在守卫之前就落盘了（原地录音完好、会后精修可补逐字稿），所以提示的重点是：
- * 「这一场不会有实时字幕，但录音在、事后能出稿」——让用户当场就知道，而不是散会才发现。
- * @param {string} meetingId 受影响的会议 id。@param {string} detail 后端原始错误（只放进 title 作诊断用）。@returns {void} */
+/** 与短消息共用同一个胶囊。短消息结束后恢复本场警告和展开状态。 */
+function presentCaptionNotice() {
+  if (
+    !liveCaptionNotice ||
+    toastClock ||
+    !meetingActive ||
+    liveCaptionNotice.dataset.meetingId !== breviaClient?.state.meeting?.id
+  )
+    return false;
+  toast.dataset.tone = 'warning';
+  toast.setAttribute('role', 'status');
+  toast.replaceChildren(liveCaptionNotice);
+  toast.classList.add('has-action', 'visible');
+  if (!toast.matches(':popover-open')) toast.showPopover();
+  return true;
+}
 function showLiveCaptionUnavailable(meetingId, detail) {
-  // 迟到的警告可能属于上一场会议：只对当前实时会议生效。
   const active = breviaClient?.state.meeting?.id;
   if (meetingId && active && meetingId !== active) return;
-  let card = document.querySelector('#live-transcription-unavailable');
-  if (!card) {
-    card = document.createElement('aside');
-    card.id = 'live-transcription-unavailable';
-    card.className = 'processing-card live-transcription-unavailable';
-    card.setAttribute('role', 'status');
-    card.setAttribute('aria-live', 'polite');
-    taskCards.append(card);
-  }
-  // 卡片归属哪一场会议：它是在 meeting.start 返回**之前**就发出来的（见下面 dismiss 的注释），
-  // 必须记住归属才能区分「本场的卡片」与「上一场遗留的卡片」。
-  card.dataset.meetingId = meetingId || '';
-  // 面向用户的文案本地化、且不出现内部模型 id；原始错误只作为悬停诊断信息保留。
+  const card = document.createElement('div');
+  card.id = 'live-transcription-unavailable';
+  card.dataset.meetingId = meetingId || active || '';
   card.title = detail || '';
-  card.innerHTML =
-    `<header class="task-card-heading"><span class="task-kind-icon">${interfaceIcon('warning')}</span><p>${escapeHtml(t('本次会议无法生成实时字幕'))}</p>${taskCardControls()}</header>` +
-    `<p class="live-transcription-unavailable-body">${escapeHtml(t('识别模型未能加载，录音仍在正常保存。会议结束后可在详情页生成完整逐字稿。'))}</p>`;
-  enterTaskCard(card);
+  card.innerHTML = `
+    <span class="toast-status-mark" aria-hidden="true">${interfaceIcon('warning')}</span>
+    <details>
+      <summary>${escapeHtml(t('实时字幕不可用，录音仍在保存'))}${interfaceIcon('chevron-down')}</summary>
+      <p class="live-transcription-unavailable-body">${escapeHtml(t('会议结束后，可在会议详情页生成完整逐字稿。'))}</p>
+    </details>
+    <button type="button" aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button>`;
+  card.querySelector('button').addEventListener('click', () => dismissLiveCaptionUnavailable());
+  liveCaptionNotice = card;
+  presentCaptionNotice();
 }
-/** 撤下**属于别的会议**的「无实时字幕」提示卡。
- *
- * 不能无条件撤下：这条警告在 `_prepare_active` 里发出，即在 `meeting.start` 返回之前，
- * 而 `activateMeeting` 在返回之后才跑。无条件撤下会把刚建好的提示立刻抹掉，用户又回到
- * 「以为在记、其实只在录」的状态。
- * @param {string} [meetingId] 当前要激活的会议 id；缺省时按无条件撤下处理。@returns {void} */
+// 警告可能先于 meeting.start 的响应到达，激活同一场会议时保留提示。
 function dismissLiveCaptionUnavailable(meetingId) {
-  const card = document.querySelector('#live-transcription-unavailable');
-  if (!card) return;
-  if (meetingId && card.dataset.meetingId === meetingId) return;
-  dismissTaskCard(card);
+  const card = liveCaptionNotice;
+  if (!card || (meetingId && card.dataset.meetingId === meetingId)) return;
+  liveCaptionNotice = undefined;
+  if (toast.contains(card)) {
+    dismissToast();
+    card.remove();
+  }
+  scheduleDesktopRecording();
 }
 /** 使录制控件标签与活动语言环境和状态保持同步。@returns {void} */
 function renderPauseButton() {
@@ -7789,6 +9271,7 @@ function startTimer() {
     const value = new Date(seconds * 1000).toISOString().slice(11, 19);
     document.querySelector('#timer').textContent = value;
     miniTimer.textContent = value;
+    syncLibraryActivity([...taskCards.children].filter((card) => !card.hidden));
   }, 1000);
 }
 async function pauseCurrentRecording(event) {
@@ -7825,6 +9308,20 @@ document.querySelector('#mark-important').addEventListener('click', () => {
   liveNotesEditor.addHighlight(Math.floor(seconds * 1000), segment?.text || t('重点'));
   showToast(t('已加入笔记'), undefined, 'success');
 });
+// 导入和停录已落盘。切换详情是独立步骤，用户可能在等待期间开始编辑其他会议。
+async function showCompletedMeeting(meeting) {
+  if (meetingTabs.isRemoving(meeting.id)) return;
+  if (currentMeetingDetail?.id !== meeting.id && !canLeaveDetail()) {
+    breviaClient.state.selectedMeetingId = currentMeetingDetail?.id;
+    if (activeView === 'live') await showView('detail');
+    return;
+  }
+  meetingTabs.remember();
+  breviaClient.state.selectedMeetingId = meeting.id;
+  applyBackendDetail(meeting);
+  if (activeView === 'detail') meetingTabs.sync();
+  else await showView('detail');
+}
 // Worker 结束事件与停录响应可能先后到达，共享同一次收尾。
 let recordingFinishPending = Promise.resolve();
 function finishCurrentRecording(meeting) {
@@ -7834,6 +9331,7 @@ function finishCurrentRecording(meeting) {
   )
     return recordingFinishPending;
   meetingActive = false;
+  dismissLiveCaptionUnavailable();
   recordingFinishPending = (async () => {
     clearInterval(timer);
     if (floatingCaptionMode === 'live' && window.brevia?.floatingCaption) {
@@ -7852,13 +9350,12 @@ function finishCurrentRecording(meeting) {
       breviaClient.capture = null;
       breviaClient.state.meeting = null;
       breviaClient.state.inputs = null;
-      if (meeting) {
-        breviaClient.state.selectedMeetingId = meeting.id;
-        applyBackendDetail(meeting);
-      }
     }
     miniMeeting.hidden = true;
-    showView('detail');
+    if (meeting) {
+      await showCompletedMeeting(meeting);
+      meetingTabs.releaseIfClosed(meeting.id);
+    } else await showView('detail');
     const config = summaryRequestConfig();
     if (meeting && config && (config.provider !== 'built-in' || modelPaths.has(config.model)))
       void generateMeetingSummary(meeting.id, config);
@@ -7886,7 +9383,7 @@ async function stopCurrentRecording(event) {
       document.querySelector('#transcript-scroll').classList.add('is-finishing');
       await window.brevia.mobile.stop({ meeting_id: meetingId });
       button.dataset.awaitingPhone = meetingId;
-      showToast(t('已请求手机结束录音，等待保存与同步'));
+      showToast(t('已请求手机结束录音，等待保存与同步'), undefined, 'pending');
       return true;
     }
     clearInterval(timer);
@@ -8077,7 +9574,7 @@ async function startAiNoteForMeeting(meetingId) {
       ...connection,
       proactivity: aiAssistConfig.proactivity,
       language: locale,
-      prompt: aiNotePromptCopy[locale] || aiNotePromptCopy.en,
+      scenario: promptSettings.scenario('ai_note', meetingId),
     });
   } catch {
     /* Best Effort：AI 辅助启动失败不影响录音与字幕主链路 */
@@ -8123,32 +9620,37 @@ const seenAiSuggestions = new Set();
 function resetAiNoteSuggestions() {
   clearTimeout(aiNoteTypingTimer);
   aiNoteUserTyping = false;
-  pendingAutoSuggestions.length = 0;
-  seenAiSuggestions.clear();
-  aiSuggestionQueue = [];
   setLiveAcceptedClaims([]);
   document.querySelector('[data-live-note-dialog][open]')?.close();
   aiSuggestionDraftKey = null;
-  latestAiSuggestion = null;
+  clearPendingAiSuggestions();
+}
+function clearPendingAiSuggestions() {
+  pendingAutoSuggestions.length = 0;
+  seenAiSuggestions.clear();
+  aiSuggestionQueue.length = 0;
   hideAiSuggestion();
 }
 const pendingNoteSources = new Map();
 function noteLineKey(text) {
-  return text
+  const key = text
     .trim()
     .replace(/^(?:#{1,6}|[-*+]|\d+\.)\s+/, '')
     .normalize('NFKC')
     .replace(/\s+/g, ' ')
     .replace(/[。.!！]+$/, '')
     .trim();
+  return key || text.trim();
 }
 function notesContainSuggestion(text) {
-  const key = noteLineKey(text);
+  const keys = text.split('\n').map(noteLineKey).filter(Boolean);
+  const lines = currentNotesMarkdown().split('\n').map(noteLineKey).filter(Boolean);
   return (
-    !key ||
-    currentNotesMarkdown()
-      .split('\n')
-      .some((line) => noteLineKey(line) === key)
+    !keys.length ||
+    lines.some(
+      (line, index) =>
+        line === keys[0] && keys.every((key, offset) => lines[index + offset] === key),
+    )
   );
 }
 function appendAiSuggestion(suggestion) {
@@ -8158,7 +9660,8 @@ function appendAiSuggestion(suggestion) {
       pendingNoteSources.set(suggestion.meeting_id, new Set());
     pendingNoteSources.get(suggestion.meeting_id).add(suggestion.id);
   }
-  liveNotesEditor.appendMarkdown(`${suggestion.type === 'topic' ? '##' : '-'} ${suggestion.text}`);
+  const existing = currentNotesMarkdown().trimEnd();
+  replaceLiveNotes(existing ? existing + '\n\n' + suggestion.text : suggestion.text);
   scheduleNotesSave(
     liveNotesSaveTimer,
     currentNotesMarkdown,
@@ -8185,8 +9688,8 @@ if (window.brevia?.on)
     }
     // 一次分析可能产出多条建议：入队逐条展示，避免后面的覆盖前面的。
     aiSuggestionQueue.push(payload);
-    if (aiSuggestionQueue.length > 5) aiSuggestionQueue.shift();
     if (!latestAiSuggestion) showNextAiSuggestion();
+    else updateSuggestionCount();
   });
 if (window.brevia?.on)
   window.brevia.on('ai-note.evidence', (payload) => {
@@ -8233,6 +9736,13 @@ function aiSuggestionTypeKey(type) {
     }[type] || '可能是一个结论'
   );
 }
+function updateSuggestionCount() {
+  const counter = aiSuggestionRoot()?.querySelector('[data-suggestion-count]');
+  if (!counter) return;
+  const count = aiSuggestionQueue.length + 1;
+  counter.textContent = count === 1 ? t('1 条建议') : t('待处理 {count}').replace('{count}', count);
+  counter.hidden = count === 1 && !aiNoteUserTyping;
+}
 /** 渲染建议：打字中收为徽标，其余类型共用建议卡。@returns {void} */
 function renderAiSuggestion() {
   const root = aiSuggestionRoot();
@@ -8240,7 +9750,7 @@ function renderAiSuggestion() {
   clearTimeout(aiSuggestionAutoFadeTimer);
   if (!latestAiSuggestion || !meetingActive) {
     root.hidden = true;
-    root.innerHTML = '';
+    root.replaceChildren();
     return;
   }
   const suggestion = latestAiSuggestion;
@@ -8249,13 +9759,15 @@ function renderAiSuggestion() {
     ? `<button class="ai-suggestion-evidence text-button" type="button" data-live-suggestion-sources aria-haspopup="dialog">${escapeHtml(t('依据 {count} 段字幕').replace('{count}', count))}</button>`
     : `<small class="ai-suggestion-evidence">${escapeHtml(t('缺少原文依据'))}</small>`;
   if (aiNoteUserTyping) {
-    root.innerHTML = `<button type="button" class="ai-suggestion-badge" data-ai-suggestion-badge>${interfaceIcon('ai')} ${t('1 条建议')}</button>`;
+    root.innerHTML = `<button type="button" class="ai-suggestion-badge" data-ai-suggestion-badge>${interfaceIcon('ai')} <span data-suggestion-count></span></button>`;
+    updateSuggestionCount();
     root.hidden = false;
     return;
   }
   const label = t(aiSuggestionTypeKey(suggestion.type));
   const actionLabel = suggestion.type === 'supplement' ? t('补充') : t('加入笔记');
-  root.innerHTML = `<div class="ai-suggestion-card"><div class="ai-suggestion-head"><span class="ai-suggestion-star">${interfaceIcon('ai')}</span> <span class="ai-suggestion-type">${escapeHtml(label)}</span>${evidenceLabel}</div><p class="ai-suggestion-text">${escapeHtml(suggestion.text)}</p><div class="ai-suggestion-actions"><button type="button" class="ai-suggestion-accept" data-ai-accept>${interfaceIcon('plus')} ${escapeHtml(actionLabel)}</button><button type="button" class="ai-suggestion-ignore" data-ai-ignore>${t('忽略')}</button></div></div>`;
+  root.innerHTML = `<div class="ai-suggestion-card"><div class="ai-suggestion-head"><span class="ai-suggestion-star">${interfaceIcon('ai')}</span> <span class="ai-suggestion-type">${escapeHtml(label)}</span><small data-suggestion-count></small>${evidenceLabel}</div><p class="ai-suggestion-text">${escapeHtml(suggestion.text)}</p><div class="ai-suggestion-actions"><button type="button" class="ai-suggestion-accept" data-ai-accept>${interfaceIcon('plus')} ${escapeHtml(actionLabel)}</button><button type="button" class="ai-suggestion-ignore" data-ai-ignore>${t('忽略')}</button></div></div>`;
+  updateSuggestionCount();
   root.hidden = false;
   scheduleAiSuggestionAutoFade();
 }
@@ -8263,11 +9775,15 @@ function scheduleAiSuggestionAutoFade() {
   clearTimeout(aiSuggestionAutoFadeTimer);
   if (
     document.querySelector('[data-live-note-dialog][open]') ||
-    aiSuggestionRoot()?.matches(':focus-within')
+    aiSuggestionRoot()?.matches(':focus-within, :hover')
   )
     return;
   aiSuggestionAutoFadeTimer = setTimeout(hideAiSuggestion, 15000);
 }
+aiSuggestionHost?.addEventListener('pointerenter', () => clearTimeout(aiSuggestionAutoFadeTimer));
+aiSuggestionHost?.addEventListener('pointerleave', () => {
+  if (latestAiSuggestion && !aiNoteUserTyping) scheduleAiSuggestionAutoFade();
+});
 aiSuggestionHost?.addEventListener('focusin', () => clearTimeout(aiSuggestionAutoFadeTimer));
 aiSuggestionHost?.addEventListener('focusout', () => {
   queueMicrotask(() => {
@@ -8282,11 +9798,7 @@ function hideAiSuggestion() {
     showNextAiSuggestion();
     return;
   }
-  const root = aiSuggestionRoot();
-  if (root) {
-    root.hidden = true;
-    root.innerHTML = '';
-  }
+  renderAiSuggestion();
 }
 /** 接受建议：把内容写入正式笔记并上报忽略（去重）。@param {string} text 建议文本。@returns {void} */
 async function acceptAiSuggestion(text) {
@@ -8454,6 +9966,8 @@ const liveNotesSaveTimer = { current: undefined };
 document.querySelector('.translation-menu').addEventListener('click', async (event) => {
   const options = document.querySelector('#translation-options');
   if (event.target.closest('#translation-toggle')) {
+    if (options.hidden)
+      promptSettings.mountPicker(options, 'translation', breviaClient?.state.meeting?.id);
     options.hidden = !options.hidden;
     document
       .querySelector('#translation-toggle')
@@ -8587,7 +10101,7 @@ meetingSearch.addEventListener('keydown', (event) => {
   }
 });
 document.addEventListener('pointerdown', (event) => {
-  if (!event.target.closest('.library-search')) closeSearchPopup();
+  if (!event.target.closest('.library-search,.home-results')) closeSearchPopup();
 });
 meetingSearch.addEventListener('focus', () => {
   if (meetingSearch.value.trim()) updateSearchPopup();
@@ -8599,6 +10113,14 @@ searchResultsPanel.addEventListener('click', async (event) => {
   closeSearchPopup();
   meetingSearch.value = '';
   meetingSearchClear.hidden = true;
+  if (activeLibraryNav === 'recently-deleted') {
+    const restore = document.querySelector(`[data-restore-recent="${CSS.escape(meetingId)}"]`);
+    if (!restore) return showToast(t('会议不存在'), undefined, 'error');
+    if (activeView !== 'home') await showView('home');
+    restore.scrollIntoView({ block: 'nearest' });
+    restore.focus({ preventScroll: true });
+    return;
+  }
   if (!meetingId || !window.brevia) {
     showView('detail');
     return;
@@ -8638,6 +10160,90 @@ function highlightSearchMatch(text, query) {
   }
   return out;
 }
+// 会议库展开同一批搜索结果。会中和文档阅读时仍使用浮层，保留正在编辑的内容。
+function showHomeResults(meetings, query) {
+  const titles = [],
+    excerpts = [];
+  for (const meeting of meetings) {
+    const id = escapeHtml(meeting.id);
+    const title = highlightSearchMatch(meeting.title, query);
+    if (!meeting.snippets?.length || meeting.title.toLowerCase().includes(query.toLowerCase()))
+      titles.push(
+        `<button type="button" class="home-hit" data-home-hit="${id}">${interfaceIcon('document')}<span>${title}</span><small>${meetingDateLabel(meeting.created_at || meeting.createdAt)}</small></button>`,
+      );
+    for (const snippet of meeting.snippets || []) {
+      const start = Number(snippet.start_ms);
+      const text = highlightSearchMatch(snippet.text, snippet.matched_term || query);
+      excerpts.push(
+        `<button type="button" class="home-hit" data-home-hit="${id}" data-home-start="${start}">${interfaceIcon('waveform')}<span>${text}<small>${title}</small></span><time>${formatMeetingTime(start)}</time></button>`,
+      );
+    }
+  }
+  const filters = [
+    ['all', t('全部'), titles.length + excerpts.length],
+    ['titles', t('会议'), titles.length],
+    ['transcript', t('转写'), excerpts.length],
+  ];
+  const group = (name, label, items) =>
+    items.length
+      ? `<section data-result-group="${name}"><h2>${escapeHtml(label)}</h2>${items.join('')}</section>`
+      : '';
+  homeResults.innerHTML = `<h1>${escapeHtml(t('搜索结果'))} · ${escapeHtml(query)}</h1>${
+    meetings.length
+      ? `<div class="home-filters">${filters.map(([name, label, count]) => `<button type="button" data-result-filter="${name}" aria-pressed="${name === 'all'}"${count ? '' : ' disabled'}>${escapeHtml(label)} ${count}</button>`).join('')}</div>
+    ${group('titles', t('会议'), titles)}${group('transcript', t('逐字稿'), excerpts)}`
+      : `<p class="home-empty">${escapeHtml(t('未找到匹配的会议'))}</p>`
+  }`;
+  homeResults.hidden = false;
+  homeResults.closest('.view').scrollTop = 0;
+  BreviaMotion.enter(homeResults, 'tab');
+}
+homeResults.addEventListener('click', async (event) => {
+  const filter = event.target.closest('[data-result-filter]');
+  if (filter) {
+    const value = filter.dataset.resultFilter;
+    homeResults
+      .querySelectorAll('[data-result-filter]')
+      .forEach((item) => item.setAttribute('aria-pressed', String(item === filter)));
+    homeResults.querySelectorAll('[data-result-group]').forEach((group) => {
+      group.hidden = value !== 'all' && group.dataset.resultGroup !== value;
+      if (!group.hidden) BreviaMotion.enter(group, 'tab');
+    });
+    return;
+  }
+  const result = event.target.closest('[data-home-hit]');
+  if (!result) return;
+  const start = Number(result.dataset.homeStart);
+  const id = result.dataset.homeHit;
+  closeSearchPopup();
+  meetingSearch.value = '';
+  meetingSearchClear.hidden = true;
+  await openMeetingRow(result, id, Number.isFinite(start) ? 'transcript' : undefined);
+  if (!Number.isFinite(start) || activeView !== 'detail' || currentMeetingDetail?.id !== id) return;
+  const detail = uiData.detail;
+  if (
+    detail.transcriptSearch ||
+    detail.transcriptSpeaker ||
+    (detail.hasRefined && detail.transcriptVersion === 'original')
+  ) {
+    detail.transcriptSearch = '';
+    detail.transcriptSpeaker = '';
+    detail.transcriptVersion = detail.hasRefined ? 'refined' : 'original';
+    renderMeetingDetail();
+  }
+  const match = uiData.detail.transcript.find(
+    (item) => Math.round(item.startSeconds * 1000) === start,
+  );
+  if (!match) return;
+  const row = finalTranscript.querySelector(`[data-segment-id="${CSS.escape(match.segmentId)}"]`);
+  row?.scrollIntoView({ block: 'center' });
+  if (row) BreviaMotion.enter(row, 'attention');
+});
+homeResults.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  meetingSearch.focus({ preventScroll: true });
+  closeSearchPopup();
+});
 /** 搜索输入变化后（带防抖）刷新结果浮窗。@returns {void} */
 function scheduleMeetingSearch() {
   searchRequestId++;
@@ -8654,9 +10260,14 @@ async function updateSearchPopup() {
     return;
   }
   const requestId = ++searchRequestId;
+  const deleted = activeLibraryNav === 'recently-deleted';
   let meetings;
   try {
-    meetings = window.brevia ? await window.brevia.meeting.search({ query }) : [];
+    meetings = !window.brevia
+      ? []
+      : deleted
+        ? await window.brevia.meeting.list({ include_deleted: true, query })
+        : await window.brevia.meeting.search({ query });
   } catch (error) {
     if (requestId !== searchRequestId) return;
     closeSearchPopup();
@@ -8664,6 +10275,10 @@ async function updateSearchPopup() {
     return;
   }
   if (requestId !== searchRequestId) return;
+  if (activeView === 'home' && activeLibraryNav === 'all-meetings') {
+    showHomeResults(meetings, query);
+    return;
+  }
   if (!meetings.length) {
     searchResultsPanel.innerHTML = `<div class="search-results-empty">${escapeHtml(t('未找到匹配的会议'))}</div>`;
   } else {
@@ -8681,7 +10296,9 @@ async function updateSearchPopup() {
         const snippet =
           meeting.snippets && meeting.snippets.length
             ? `<p class="search-snippet"><b>${highlightSearchMatch(meeting.snippets[0].speaker_name, query)}</b><span>${highlightSearchMatch(meeting.snippets[0].text, meeting.snippets[0].matched_term || query)}</span></p>`
-            : `<p class="search-snippet search-snippet-title"><span>${escapeHtml(t('标题匹配'))}</span></p>`;
+            : deleted
+              ? ''
+              : `<p class="search-snippet search-snippet-title"><span>${escapeHtml(t('标题匹配'))}</span></p>`;
         return `<button type="button" class="search-result" role="option" data-search-result="${escapeHtml(meeting.id)}"><strong>${highlightSearchMatch(meeting.title, query)}</strong><small>${escapeHtml([created, duration].filter(Boolean).join(' · '))}</small>${snippet}</button>`;
       })
       .join('')}`;
@@ -8698,18 +10315,35 @@ function positionSearchPopup() {
   ]);
 }
 function closeSearchPopup() {
+  if (!homeResults.hidden) {
+    homeResults.hidden = true;
+    homeResults.replaceChildren();
+  }
   searchRequestId++;
   window.clearTimeout(searchDebounceTimer);
   if (searchResultsPanel.matches(':popover-open')) searchResultsPanel.hidePopover();
   searchResultsPanel.hidden = true;
-  searchResultsPanel.innerHTML = '';
+  searchResultsPanel.replaceChildren();
 }
 const meetingSelectionSurface = document.querySelector('.library-panel');
 let dragSelection;
 let suppressMeetingClick = false;
-const toggleMeetingSelection = (row) => {
+const toggleMeetingSelection = (row, range = false) => {
+  if (batchOperationBusy) return;
   meetingSelectionMode = true;
   const key = row.dataset.selectionKey;
+  if (range && selectionAnchor) {
+    const visible = [...meetingList.querySelectorAll('.meeting-row:not([hidden])')];
+    const start = visible.findIndex((item) => item.dataset.selectionKey === selectionAnchor);
+    const end = visible.indexOf(row);
+    if (start >= 0 && end >= 0) {
+      for (const item of visible.slice(Math.min(start, end), Math.max(start, end) + 1))
+        selectedMeetingKeys.add(item.dataset.selectionKey);
+      syncMeetingSelection();
+      return;
+    }
+  }
+  selectionAnchor = key;
   if (selectedMeetingKeys.has(key)) selectedMeetingKeys.delete(key);
   else selectedMeetingKeys.add(key);
   syncMeetingSelection();
@@ -8833,9 +10467,9 @@ meetingList.addEventListener('keydown', (event) => {
     return;
   }
   const row = event.target.closest('.meeting-row');
-  if (row && event.key === ' ') {
+  if (row && event.key === ' ' && !event.target.closest('button')) {
     event.preventDefault();
-    toggleMeetingSelection(row);
+    toggleMeetingSelection(row, event.shiftKey);
   }
 });
 function batchFormatButtons(content) {
@@ -8865,8 +10499,15 @@ function openBatchExport() {
   );
   replaceModalBody(
     'batch-export',
-    `<label class="export-content-row"><b>${escapeHtml((exportHubCopy[locale] || exportHubCopy.en).what)}</b>
-    <select data-batch-export-content>${['transcript', 'mynotes', 'notes', 'analysis', 'audio'].map((type) => `<option value="${type}">${escapeHtml(exportContentLabel[type]())}</option>`).join('')}</select></label>
+    `<div class="batch-export-chooser"><b>${escapeHtml((exportHubCopy[locale] || exportHubCopy.en).what)}</b>
+    ${desktopSelect(
+      'batch-export-content',
+      'transcript',
+      ['transcript', 'mynotes', 'notes', 'analysis', 'audio'].map((type) => [
+        type,
+        exportContentLabel[type](),
+      ]),
+    )}</div>
     <div class="export-options">${batchFormatButtons('transcript')}</div>`,
   );
   showSettingsModal();
@@ -8942,7 +10583,48 @@ async function exportSelectedMeetings(
     batchOperationBusy = false;
   }
 }
+async function moveSelectedMeetings(workspaceId) {
+  const meetings = selectedMeetings().filter((meeting) => meeting.id && !meeting.deleted);
+  if (!meetings.length || batchOperationBusy || activeLibraryNav === 'recently-deleted') return;
+  if (workspaceId && !workspaces.some((item) => item.id === workspaceId)) {
+    showToast(t('工作区已不存在，请重新选择'), undefined, 'error');
+    return;
+  }
+  batchOperationBusy = true;
+  batchToolbar.inert = true;
+  const failed = new Set();
+  let message;
+  try {
+    for (const meeting of meetings) {
+      if ((meeting.workspaceId || '') === workspaceId) continue;
+      try {
+        await persistMeetingWorkspace(meeting.id, workspaceId);
+      } catch (error) {
+        failed.add(meeting.id);
+        message ??= error.message;
+      }
+    }
+    if (activeLibraryNav === 'all-meetings' && meetingSelectionMode) {
+      for (const meeting of meetings)
+        if (!failed.has(meeting.id)) selectedMeetingKeys.delete(meeting.id);
+      if (!selectedMeetingKeys.size) clearMeetingSelection();
+    }
+    renderWorkspaceNav();
+    renderMeetingList();
+    if (failed.size) showToast(message || t('操作失败'), undefined, 'error');
+    else showToast(t('已移至') + ' ' + getWorkspaceName(workspaceId), undefined, 'success');
+  } finally {
+    batchOperationBusy = false;
+    batchToolbar.inert = false;
+  }
+}
 batchToolbar.addEventListener('click', async (event) => {
+  if (batchOperationBusy) return;
+  const moveButton = event.target.closest('[data-batch-move]');
+  if (moveButton) {
+    toggleWorkspacePicker(moveButton);
+    return;
+  }
   if (event.target.closest('[data-batch-clear]')) {
     clearMeetingSelection();
     return;
@@ -8953,7 +10635,7 @@ batchToolbar.addEventListener('click', async (event) => {
     try {
       if (await runBatchMutation('restore', meetings)) showToast(t('恢复'), undefined, 'success');
     } catch (error) {
-      await refreshBackendMeetings(true);
+      await refreshBackendMeetings();
       showToast(error.message, undefined, 'error');
     }
     return;
@@ -8963,22 +10645,14 @@ batchToolbar.addEventListener('click', async (event) => {
     return;
   }
   const permanently = activeLibraryNav === 'recently-deleted';
-  const deleteLabel = permanently ? BreviaI18n.trashCopy(locale).purge : t('删除');
-  const deleteButton = event.target.closest('[data-batch-delete]');
-  if (deleteButton) {
-    openConfirmation(
-      deleteLabel,
-      `${BreviaI18n.selectionOverview(locale, meetings.length)}\n${meetings.map((meeting) => '「' + meeting.title + '」').join('\n')}\n${meetingDeletionConsequence(meetings, permanently)}`,
-      async () => {
-        try {
-          await runBatchMutation(permanently ? 'purge' : 'delete', meetings);
-        } catch (error) {
-          await refreshBackendMeetings();
-          showToast(error.message, undefined, 'error');
-        }
-      },
-      deleteButton,
-    );
+  if (event.target.closest('[data-batch-delete]')) {
+    try {
+      if (await runBatchMutation(permanently ? 'purge' : 'delete', meetings))
+        showToast(t('已删除'), undefined, 'deleted');
+    } catch (error) {
+      await refreshBackendMeetings();
+      showToast(error.message, undefined, 'error');
+    }
   }
 });
 /** 示例录音直接永久删除，混合选择须分别说明两种结果。 */
@@ -9017,20 +10691,33 @@ const positionOpenMeetingMenus = () => {
     )
     .forEach((menu) => {
       const toggle =
-        menu.closest('.meeting-actions')?.querySelector('[data-meeting-menu]') ||
+        menu.closest('.meeting-actions')?.querySelector('[data-meeting-menu],[data-home-menu]') ||
         menu.previousElementSibling;
       if (!toggle) return;
-      if (menu.classList.contains('meeting-menu')) positionMeetingMenu(menu, toggle);
+      if (menu.classList.contains('meeting-menu'))
+        positionMeetingMenu(menu, toggle, toggle.hasAttribute('data-home-menu'));
       else positionFloating(menu, toggle, ['bottom-end', 'top-end']);
     });
   document
     .querySelectorAll('.meeting-workspace-menu')
     .forEach((menu) => positionWorkspaceAssignMenu(menu));
 };
-const openMeetingMenu = (menu, toggle, opensLeft = false) => {
+const openMeetingMenu = (
+  menu,
+  toggle,
+  opensLeft = false,
+  index = Number(toggle.dataset.meetingMenu),
+) => {
   BreviaMotion.cancel(menu);
-  const index = Number(toggle.dataset.meetingMenu);
   menu.innerHTML = renderMeetingMenu(localizeMeeting(uiData.meetings[index]), index);
+  const erase = menu.querySelector('[data-hold]');
+  if (erase) {
+    erase.dataset.hold = meetingDeletionConsequence(
+      [uiData.meetings[index]],
+      erase.dataset.meetingAction === 'purge',
+    );
+    erase.dataset.holdKey = uiData.meetings[index].id;
+  }
   menu.inert = false;
   menu.hidden = false;
   positionMeetingMenu(menu, toggle, opensLeft);
@@ -9052,36 +10739,48 @@ const closeMeetingMenus = (immediate = false) => {
     } else BreviaMotion.leave(menu, hide);
   });
   document
-    .querySelectorAll('[data-meeting-menu][aria-expanded="true"]')
+    .querySelectorAll(
+      '[data-meeting-menu][aria-expanded="true"], [data-home-menu][aria-expanded="true"]',
+    )
     .forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
 };
 meetingList.addEventListener('scroll', positionOpenMeetingMenus);
+document.querySelector('#home-view').addEventListener('scroll', positionOpenMeetingMenus);
 window.addEventListener('resize', positionOpenMeetingMenus);
 /** 为行操作和批量操作运行一次会议变更。*/
 async function mutateMeetings(action, meetings) {
   const completed = new Set(),
     results = [];
-  for (const meeting of meetings) {
-    if (!meeting.id || results.some((result) => result.meeting_id === meeting.id)) continue;
-    try {
-      if (window.brevia) await window.brevia.meeting[action]({ meeting_id: meeting.id });
-      completed.add(meeting.id);
-      results.push({ meeting_id: meeting.id, completed: true });
-    } catch (error) {
-      results.push({ meeting_id: meeting.id, error: String(error.message || error) });
+  const ids = new Set(meetings.map((meeting) => meeting.id).filter(Boolean));
+  const submit = async () => {
+    for (const meeting_id of ids) {
+      try {
+        if (window.brevia) await window.brevia.meeting[action]({ meeting_id });
+        completed.add(meeting_id);
+        results.push({ meeting_id, completed: true });
+      } catch (error) {
+        results.push({ meeting_id, error: String(error.message || error) });
+      }
+    }
+  };
+  // 切到目标列表后能看到已处理的单项，整批完成前不能反向恢复或删除。
+  await meetingTabs.removeData(ids, submit);
+  const source = action === 'delete' ? 'all-meetings' : 'recently-deleted';
+  const failed = results.filter((result) => result.error);
+  if (activeLibraryNav === source) {
+    clearMeetingSelection();
+    if (failed.length) {
+      meetingSelectionMode = true;
+      failed.forEach((result) => selectedMeetingKeys.add(result.meeting_id));
     }
   }
-  if (['delete', 'restore', 'purge'].includes(action)) {
-    uiData.meetings = uiData.meetings.filter((meeting) => !completed.has(meeting.id));
-    if (completed.size) scheduleLibraryMetrics();
+  if (completed.size) {
+    if (action !== 'restore') meetingTabs.forgetMeetings(completed);
+    scheduleLibraryMetrics();
+    await reconcileMeetingList(completed, source);
+  } else {
+    renderMeetingList();
   }
-  clearMeetingSelection();
-  const failed = results.filter((result) => result.error);
-  if (failed.length) {
-    meetingSelectionMode = true;
-    failed.forEach((result) => selectedMeetingKeys.add(result.meeting_id));
-  }
-  renderMeetingList();
   if (failed.length) {
     const error = new Error(failed.map((result) => result.error).join('; '));
     error.results = results;
@@ -9108,6 +10807,10 @@ async function runBatchMutation(action, meetings, previousResults = [], allMeeti
     }
     return true;
   } catch (error) {
+    if (!error.results) {
+      showToast(error.message, undefined, 'error');
+      return false;
+    }
     const combined = [
       ...previousResults.filter(
         (result) => !meetings.some((meeting) => meeting.id === result.meeting_id),
@@ -9124,18 +10827,22 @@ async function runBatchMutation(action, meetings, previousResults = [], allMeeti
   }
 }
 
-async function openMeetingRow(row, meetingId = row.dataset.meetingId, documentTab) {
-  if (documentTab && (uiData.detail.notesEditing || uiData.detail.summaryEditing)) {
-    showToast(t('请先保存或取消当前编辑'), undefined, 'error');
+async function openMeetingRow(
+  row,
+  meetingId = row.dataset.meetingId,
+  documentTab,
+  playOnHome = false,
+) {
+  if (
+    (documentTab || currentMeetingDetail?.id !== meetingId) &&
+    !canLeaveDetail({ settleTranscript: true })
+  )
     return;
-  }
+  const request = ++meetingOpenRequest;
+  const navigationRevision = pageTransitionRevision;
   if (currentMeetingDetail?.id !== meetingId) {
-    // 持续可见的会议导航允许直接切换；未保存的文档必须先由用户保存或取消。
-    if (uiData.detail.notesEditing || uiData.detail.summaryEditing) {
-      showToast(t('请先保存或取消当前编辑'), undefined, 'error');
-      return;
-    }
     if (typeof settleCorrectionDraft === 'function' && !(await settleCorrectionDraft())) return;
+    if (request !== meetingOpenRequest || navigationRevision !== pageTransitionRevision) return;
     if (settingsModal.matches(':popover-open')) closeModal();
   }
   if (activeView === 'live' && meetingActive) minimizeMeeting();
@@ -9143,29 +10850,53 @@ async function openMeetingRow(row, meetingId = row.dataset.meetingId, documentTa
     showView('detail');
     return;
   }
-  const request = ++meetingListRequest;
-  const navigationRevision = pageTransitionRevision;
+  const originDraft = meetingTabs.draftKey;
   row.style.opacity = '0.6';
 
   try {
     const meeting = await window.brevia.meeting.get({ meeting_id: meetingId });
 
     row.style.opacity = '';
-    if (request !== meetingListRequest || navigationRevision !== pageTransitionRevision) return;
+    if (
+      request !== meetingOpenRequest ||
+      navigationRevision !== pageTransitionRevision ||
+      originDraft !== meetingTabs.draftKey ||
+      meetingTabs.isRemoving(meeting.id) ||
+      ((currentMeetingDetail?.id !== meeting.id || documentTab) && !canLeaveDetail())
+    )
+      return;
+    meetingTabs.remember();
     breviaClient.state.selectedMeetingId = meeting.id;
-    applyBackendDetail(meeting);
+    const ready = applyBackendDetail(meeting);
+    if (playOnHome) {
+      await ready;
+      if (
+        request !== meetingOpenRequest ||
+        navigationRevision !== pageTransitionRevision ||
+        activeView !== 'home' ||
+        homePlayer.hidden ||
+        homePlayer.dataset.meeting !== meetingId ||
+        currentMeetingDetail?.id !== meetingId
+      )
+        return;
+      if (!playerAudio.src) return showToast(t('这场会议没有可播放的录音'));
+      await playerAudio.play();
+      return;
+    }
     await showView('detail');
     if (
       activeView !== 'detail' ||
       currentMeetingDetail?.id !== meetingId ||
-      request !== meetingListRequest
+      request !== meetingOpenRequest
     )
       return;
-    switchDetailDocument(documentTab || 'summary');
+    meetingTabs.sync();
+    meetingTabs.restore(meeting.id, documentTab, ready);
     syncCurrentMeetingNavigation();
   } catch (error) {
     row.style.opacity = '';
-    if (request === meetingListRequest) showToast(error.message, undefined, 'error');
+    if (request === meetingOpenRequest && navigationRevision === pageTransitionRevision)
+      showToast(error.message, undefined, 'error');
   }
 }
 function finishMeetingRename(restoreFocus) {
@@ -9193,19 +10924,19 @@ meetingList.addEventListener('click', async (event) => {
   }
   const selectionRow = event.target.closest('.meeting-row');
   if (event.target.matches('[data-select-meeting]')) {
-    toggleMeetingSelection(selectionRow);
+    toggleMeetingSelection(selectionRow, event.shiftKey);
     return;
   }
-  if (selectionRow && (event.metaKey || event.ctrlKey)) {
+  if (selectionRow && (event.metaKey || event.ctrlKey || event.shiftKey)) {
     event.preventDefault();
     event.stopPropagation();
-    toggleMeetingSelection(selectionRow);
+    toggleMeetingSelection(selectionRow, event.shiftKey);
     return;
   }
   const actions = event.target.closest('.meeting-actions');
   if (!actions) {
     if (selectionRow && meetingSelectionMode) {
-      toggleMeetingSelection(selectionRow);
+      toggleMeetingSelection(selectionRow, event.shiftKey);
       return;
     }
     if (selectionRow && activeLibraryNav !== 'recently-deleted') {
@@ -9218,18 +10949,26 @@ meetingList.addEventListener('click', async (event) => {
     return;
   }
   event.stopPropagation();
-  const menuToggle = event.target.closest('[data-meeting-menu]');
+  return handleMeetingActions(event);
+});
+async function handleMeetingActions(event) {
+  const actions = event.target.closest('.meeting-actions');
+  const menuToggle = event.target.closest('[data-meeting-menu],[data-home-menu]');
+  const homeKey = actions.querySelector('[data-home-menu]')?.dataset.homeMenu;
+  const indexForHome = homeKey ? uiData.meetings.findIndex((item) => item.id === homeKey) : -1;
+  if (homeKey && indexForHome < 0) return;
   if (menuToggle) {
     const menu = actions.querySelector('.meeting-menu');
     const opening = menu.hidden;
     closeMeetingMenus();
-    if (opening) openMeetingMenu(menu, menuToggle);
+    if (opening)
+      openMeetingMenu(menu, menuToggle, Boolean(homeKey), homeKey ? indexForHome : undefined);
     menuToggle.setAttribute('aria-expanded', String(opening));
     return;
   }
   const action = event.target.closest('[data-meeting-action]');
   if (action) {
-    const index = Number(action.dataset.meetingIndex);
+    const index = homeKey ? indexForHome : Number(action.dataset.meetingIndex);
     const meeting = uiData.meetings[index];
     if (action.dataset.meetingAction === 'workspace') {
       const rect = action.getBoundingClientRect();
@@ -9240,6 +10979,11 @@ meetingList.addEventListener('click', async (event) => {
       return;
     }
     if (action.dataset.meetingAction === 'rename') {
+      if (homeKey) {
+        setLibraryVisible(true);
+        collapsedSidebarWorkspaces.delete(meeting.workspaceId || '');
+        filterMeetings();
+      }
       const pending = meetingList.querySelector('[data-rename-meeting] input');
       if (pending && (meetingRenameDraft?.saving || pending.value !== pending.defaultValue)) {
         closeMeetingMenus();
@@ -9247,7 +10991,11 @@ meetingList.addEventListener('click', async (event) => {
         if (collapsedSidebarWorkspaces.has(group)) toggleSidebarWorkspace(group, true);
         pending.scrollIntoView({ block: 'nearest' });
         pending.focus({ preventScroll: true });
-        showToast(t(meetingRenameDraft?.saving ? '正在保存…' : '已修改 · 尚未保存'));
+        showToast(
+          t(meetingRenameDraft?.saving ? '正在保存…' : '已修改 · 尚未保存'),
+          undefined,
+          meetingRenameDraft?.saving ? 'pending' : 'info',
+        );
         return;
       }
       editingMeetingIndex = index;
@@ -9306,25 +11054,21 @@ meetingList.addEventListener('click', async (event) => {
         showToast(t('已导出「{title}」').replace('{title}', meeting.title), undefined, 'success');
       return;
     }
-    if (action.dataset.meetingAction === 'delete') {
-      openConfirmation(
-        t('删除'),
-        meetingDeletionConsequence([meeting]),
-        async () => {
-          try {
-            await mutateMeetings('delete', [meeting]);
-            showToast(
-              t(meeting.isExample ? '示例会议及录音已删除' : '会议已移至最近删除'),
-              undefined,
-              'success',
-            );
-          } catch (error) {
-            showToast(error.message, undefined, 'error');
-          }
-        },
-        actions.querySelector('[data-meeting-menu]'),
-        meeting.title,
-      );
+    if (['delete', 'purge'].includes(action.dataset.meetingAction)) {
+      if (action.dataset.holdKey !== String(meeting.id)) return;
+      closeMeetingMenus(true);
+      try {
+        await mutateMeetings(action.dataset.meetingAction, [meeting]);
+        showToast(
+          action.dataset.meetingAction === 'purge'
+            ? t('已删除')
+            : t(meeting.isExample ? '示例会议及录音已删除' : '会议已移至最近删除'),
+          undefined,
+          'deleted',
+        );
+      } catch (error) {
+        showToast(error.message, undefined, 'error');
+      }
       return;
     }
     if (action.dataset.meetingAction === 'restore') {
@@ -9336,25 +11080,8 @@ meetingList.addEventListener('click', async (event) => {
       }
       return;
     }
-    if (action.dataset.meetingAction === 'purge') {
-      openConfirmation(
-        BreviaI18n.trashCopy(locale).purge,
-        meetingDeletionConsequence([meeting], true),
-        async () => {
-          try {
-            await mutateMeetings('purge', [meeting]);
-            showToast(BreviaI18n.trashCopy(locale).purge, undefined, 'success');
-          } catch (error) {
-            showToast(error.message, undefined, 'error');
-          }
-        },
-        actions.querySelector('[data-meeting-menu]'),
-        meeting.title,
-      );
-      return;
-    }
   }
-});
+}
 meetingList.addEventListener('input', (event) => {
   if (!event.target.matches('[data-rename-meeting] input') || !meetingRenameDraft) return;
   event.target.setCustomValidity('');
@@ -9453,6 +11180,12 @@ document.addEventListener('click', (event) => {
   const sidebarWorkspace = event.target.closest('[data-sidebar-workspace-toggle]');
   if (sidebarWorkspace) {
     toggleSidebarWorkspace(sidebarWorkspace.dataset.workspaceId || '');
+    setHomeWorkspace(sidebarWorkspace.dataset.workspaceId || '');
+    if (sidebarWorkspace.getAttribute('aria-expanded') === 'true')
+      BreviaMotion.enter(
+        sidebarWorkspace.closest('.sidebar-workspace').querySelector('.sidebar-workspace-meetings'),
+        'tab',
+      );
     return;
   }
   if (event.target.closest('#workspace-selector')) {
@@ -9460,10 +11193,16 @@ document.addEventListener('click', (event) => {
     return;
   }
   const workspaceItem = event.target.closest('.workspace-item');
+  if (workspaceItem?.closest('.workspace-picker[data-moving]')) {
+    closeWorkspacePicker(true);
+    void moveSelectedMeetings(workspaceItem.dataset.workspaceId);
+    return;
+  }
   if (workspaceItem && typeof switchWorkspace === 'function') {
     const workspaceId = workspaceItem.dataset.workspaceId || '';
     closeWorkspacePicker(true);
     void switchWorkspace(workspaceId);
+    setHomeWorkspace(workspaceId);
     return;
   }
 
@@ -9473,23 +11212,12 @@ document.addEventListener('click', (event) => {
     return;
   }
 
-  const assignWorkspace = event.target.closest('[data-assign-workspace]');
-  if (assignWorkspace && typeof assignMeetingToWorkspace === 'function') {
-    const meetingIndex = Number(assignWorkspace.dataset.meetingIndex);
-    const workspaceId = assignWorkspace.dataset.assignWorkspace;
-    const meeting = uiData.meetings[meetingIndex];
-    if (meeting?.id) {
-      assignMeetingToWorkspace(meeting.id, workspaceId);
-    }
-    return;
-  }
-
-  const newWorkspaceAssign = event.target.closest('[data-new-workspace-assign]');
-  if (newWorkspaceAssign && typeof showNewWorkspaceDialog === 'function') {
-    const meetingIndex = Number(newWorkspaceAssign.dataset.meetingIndex);
-    const meeting = uiData.meetings[meetingIndex];
-    showNewWorkspaceDialog(meeting?.id, null, newWorkspaceAssign);
-    return;
+  const assign = event.target.closest('[data-assign-workspace], [data-new-workspace-assign]');
+  if (assign) {
+    const { meetingId } = assign.closest('.meeting-workspace-menu').dataset;
+    if (assign.hasAttribute('data-assign-workspace'))
+      void assignMeetingToWorkspace(meetingId, assign.dataset.assignWorkspace);
+    else if (canAssignMeeting(meetingId)) showNewWorkspaceDialog(meetingId, null, assign);
   }
 });
 
@@ -9506,6 +11234,27 @@ document.addEventListener('contextmenu', (event) => {
   }
 });
 
+function syncPlaybackCapsuleControls() {
+  const id = !meetingActive && playbackStarted && !playerAudio.ended && currentMeetingDetail?.id;
+  if (!id || playbackCapsuleId !== id) playbackCapsuleId = undefined;
+  for (const button of playbackCapsuleButtons) {
+    button.hidden =
+      !id ||
+      !window.brevia?.desktop ||
+      (homePlayer.contains(button) && homePlayer.dataset.meeting !== id);
+    button.setAttribute('aria-pressed', String(!!playbackCapsuleId));
+    button.title = t('显示会议胶囊');
+    button.setAttribute('aria-label', button.title);
+  }
+}
+for (const button of playbackCapsuleButtons) {
+  button.addEventListener('click', () => {
+    if (!playbackStarted || meetingActive || playerAudio.ended) return;
+    playbackCapsuleId = playbackCapsuleId ? undefined : currentMeetingDetail?.id;
+    syncPlaybackCapsuleControls();
+    publishDesktopRecording();
+  });
+}
 const playerTime = document.querySelector('#player-time');
 const playerDuration = document.querySelector('#player-duration');
 const playButton = document.querySelector('#play');
@@ -9530,27 +11279,35 @@ function syncPlaybackFloatingCaption() {
   });
 }
 function renderMiniPlayback() {
+  updateDocumentTitle();
+  syncPlaybackCapsuleControls();
+  syncHomePlayer();
   const active =
     activeView !== 'detail' && playbackStarted && Boolean(playerAudio.src) && !playerAudio.ended;
-  const wasHidden = miniPlayback.hidden;
+  const entering = active && miniPlayback.hidden;
   miniPlayback.hidden = !active;
   if (!active) return;
-  if (wasHidden) taskCards.append(miniPlayback);
-  miniPlayback.querySelector('#mini-playback-title').textContent =
-    currentMeetingDetail?.title || t('播放录音');
-  miniPlayback.querySelector('#mini-playback-state').textContent = playerAudio.paused
-    ? t('暂停')
-    : t('正在播放');
-  miniPlaybackSeek.setAttribute('aria-valuemax', String(playerAudio.duration || 0));
-  miniPlaybackSeek.setAttribute('aria-valuenow', String(playerAudio.currentTime));
-  miniPlaybackSeek.style.setProperty(
-    '--played',
-    `${playerAudio.duration ? (playerAudio.currentTime / playerAudio.duration) * 100 : 0}%`,
-  );
-  miniPlaybackSeek.querySelector('i').style.transform =
-    `scaleX(${playerAudio.duration ? playerAudio.currentTime / playerAudio.duration : 0})`;
-  miniPlaybackToggle.innerHTML = interfaceIcon(playerAudio.paused ? 'play' : 'pause');
-  miniPlaybackToggle.setAttribute('aria-label', playerAudio.paused ? t('继续') : t('暂停'));
+  if (entering) BreviaMotion.enter(miniPlayback, 'tab');
+  const title = currentMeetingDetail?.title || t('播放录音');
+  if (miniPlaybackTitle.textContent !== title)
+    miniPlaybackTitle.title = miniPlaybackTitle.textContent = title;
+  const duration = Number.isFinite(playerAudio.duration) ? playerAudio.duration : 0;
+  const position = Math.min(playerAudio.currentTime, duration);
+  const time = formatMeetingTime(position * 1000);
+  const total = formatMeetingTime(duration * 1000);
+  if (miniPlaybackTime.textContent !== time) miniPlaybackTime.textContent = time;
+  if (miniPlaybackDuration.textContent !== total) miniPlaybackDuration.textContent = total;
+  miniPlaybackSeek.setAttribute('aria-valuemax', String(duration));
+  miniPlaybackSeek.setAttribute('aria-valuenow', String(position));
+  miniPlaybackSeek.setAttribute('aria-valuetext', [time, total].join(' / '));
+  miniPlaybackSeek.style.setProperty('--played', (duration ? position / duration : 0) * 100 + '%');
+  const icon = playerAudio.paused ? 'play' : 'pause';
+  if (miniPlaybackToggle.dataset.icon !== icon) {
+    miniPlaybackToggle.dataset.icon = icon;
+    miniPlaybackToggle.innerHTML = interfaceIcon(icon);
+  }
+  miniPlaybackToggle.title = t(playerAudio.paused ? '继续' : '暂停播放');
+  miniPlaybackToggle.setAttribute('aria-label', miniPlaybackToggle.title);
 }
 const updatePlayerControl = () => {
   const playing = !playerAudio.paused && !playerAudio.ended;
@@ -9569,18 +11326,26 @@ const renderPlayerTime = () => {
     `${(Number(progress.value) / Number(progress.max)) * 100}%`,
   );
 };
-/** 突出显示当前播放时间的转录段落，并使其在自己的滚动器中居中。*/
+// 每次切换会议、原稿版本或说话人都会换掉整个正文。索引随正文一起释放。
+const playbackTimelines = new WeakMap();
 function syncPlaybackTranscript() {
   syncPlaybackFloatingCaption();
-  const body = document.querySelector('.transcript-body');
+  const body = finalTranscript.querySelector('.transcript-body');
   if (!body) return;
-  const current = playerAudio.currentTime;
-  const segments = [...body.querySelectorAll('.segment[data-start][data-end]')];
-  const active = segments.find(
-    (segment) => current >= Number(segment.dataset.start) && current < Number(segment.dataset.end),
-  );
-  const previous = body.querySelector('.segment.is-active');
+  let timeline = playbackTimelines.get(body);
+  if (!timeline) {
+    const rows = [...body.querySelectorAll('.segment[data-start][data-end]')];
+    const ranges = rows.map(({ dataset }) => ({
+      start: Number(dataset.start),
+      end: Number(dataset.end),
+    }));
+    timeline = { rows, lookup: createPlaybackLookup(ranges), active: null };
+    playbackTimelines.set(body, timeline);
+  }
+  const active = timeline.rows[timeline.lookup(playerAudio.currentTime)] ?? null;
+  const previous = timeline.active;
   if (previous === active) return;
+  timeline.active = active;
   if (previous) {
     previous.classList.remove('is-active');
     previous.removeAttribute('aria-current');
@@ -9651,18 +11416,22 @@ document.querySelector('#playback-floating-caption-toggle')?.addEventListener('c
     renderPlaybackFloatingCaptionToggle();
   }
 });
-function seekMiniPlayback(clientX) {
+function seekPlayback(seconds) {
+  if (!Number.isFinite(playerAudio.duration) || !Number.isFinite(seconds)) return;
   clearSegmentPlayback();
   followPlaybackTranscript = true;
-  const bounds = miniPlaybackSeek.getBoundingClientRect();
-  const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
-  playerAudio.currentTime = ratio * (playerAudio.duration || 0);
+  playerAudio.currentTime = Math.max(0, Math.min(playerAudio.duration, seconds));
   progress.value = playerAudio.currentTime;
   renderPlayerTime();
   syncPlaybackTranscript();
   renderMiniPlayback();
 }
+function seekMiniPlayback(clientX) {
+  const bounds = miniPlaybackSeek.getBoundingClientRect();
+  if (bounds.width) seekPlayback(((clientX - bounds.left) / bounds.width) * playerAudio.duration);
+}
 miniPlaybackSeek.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || !event.isPrimary) return;
   miniPlaybackSeek.setPointerCapture(event.pointerId);
   seekMiniPlayback(event.clientX);
 });
@@ -9670,20 +11439,15 @@ miniPlaybackSeek.addEventListener('pointermove', (event) => {
   if (miniPlaybackSeek.hasPointerCapture(event.pointerId)) seekMiniPlayback(event.clientX);
 });
 miniPlaybackSeek.addEventListener('keydown', (event) => {
-  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  const targets = {
+    ArrowLeft: playerAudio.currentTime - 5,
+    ArrowRight: playerAudio.currentTime + 5,
+    Home: 0,
+    End: playerAudio.duration,
+  };
+  if (!Object.hasOwn(targets, event.key)) return;
   event.preventDefault();
-  clearSegmentPlayback();
-  playerAudio.currentTime = Math.max(
-    0,
-    Math.min(
-      playerAudio.duration || 0,
-      playerAudio.currentTime + (event.key === 'ArrowRight' ? 5 : -5),
-    ),
-  );
-  progress.value = playerAudio.currentTime;
-  renderPlayerTime();
-  syncPlaybackTranscript();
-  renderMiniPlayback();
+  seekPlayback(targets[event.key]);
 });
 miniPlaybackToggle.addEventListener('click', async () => {
   clearSegmentPlayback();
@@ -9695,14 +11459,26 @@ miniPlaybackClose.addEventListener('click', () => {
   playerAudio.pause();
   playerAudio.currentTime = 0;
   updatePlayerControl();
+  closePlaybackFloatingCaption();
+});
+function closePlaybackFloatingCaption() {
   if (floatingCaptionMode === 'playback') {
+    playbackCaptionSegmentId = undefined;
     floatingCaptionMode = null;
     renderPlaybackFloatingCaptionToggle();
     void window.brevia?.floatingCaption?.close();
   }
+}
+miniPlaybackTitle.addEventListener('click', async () => {
+  const id = currentMeetingDetail?.id;
+  if (!id) return;
+  await showView('detail');
+  if (activeView === 'detail' && currentMeetingDetail?.id === id) meetingTabs.restore(id);
 });
-miniPlayback.addEventListener('dblclick', (event) => {
-  if (!event.target.closest('button')) void showView('detail');
+miniPlayback.querySelectorAll('[data-mini-skip]').forEach((button) => {
+  button.addEventListener('click', () =>
+    seekPlayback(playerAudio.currentTime + Number(button.dataset.miniSkip)),
+  );
 });
 const playerMute = document.querySelector('#player-mute');
 const playerFullscreen = document.querySelector('#player-fullscreen');
@@ -9712,6 +11488,7 @@ function updatePlayerDisplayControls() {
   playerMute.innerHTML = interfaceIcon(playerAudio.muted ? 'muted' : 'volume');
   playerMute.setAttribute('aria-label', t(playerAudio.muted ? '取消静音' : '静音'));
   playerMute.setAttribute('aria-pressed', String(playerAudio.muted));
+  syncPlaybackCapsuleControls();
   playerFullscreen.setAttribute('aria-label', t(document.fullscreenElement ? '退出全屏' : '全屏'));
   playerFullscreen.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
   document.querySelectorAll('.player .skip').forEach((button, index) => {
@@ -9732,15 +11509,13 @@ playerFullscreen.addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', updatePlayerDisplayControls);
 updatePlayerDisplayControls();
-document.querySelectorAll('.player .skip').forEach((button, index) =>
-  button.addEventListener('click', () => {
-    clearSegmentPlayback();
-    playerAudio.currentTime = Math.max(
-      0,
-      Math.min(playerAudio.duration || 0, playerAudio.currentTime + (index ? 15 : -15)),
-    );
-  }),
-);
+document
+  .querySelectorAll('.player .skip')
+  .forEach((button, index) =>
+    button.addEventListener('click', () =>
+      seekPlayback(playerAudio.currentTime + (index ? 15 : -15)),
+    ),
+  );
 document.querySelector('.player-speed').addEventListener('click', (event) => {
   const toggle = event.target.closest('[data-flow-select-toggle]');
   if (toggle) {
@@ -10009,16 +11784,18 @@ function checkSegmentPlayback() {
     segmentPlaybackTimer = setTimeout(checkSegmentPlayback, Math.max(16, Math.min(120, remaining)));
   }
 }
-async function playTranscriptSegment(meetingId, segmentId) {
+async function playTranscriptSegment(meetingId, segmentId, source) {
   if (segmentPlayback?.meetingId === meetingId && segmentPlayback.segmentId === segmentId) {
     clearSegmentPlayback(true);
     return;
   }
-  const segment = detailSegmentFor(
-    meetingId,
-    segmentId,
-    uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original',
-  );
+  const segment =
+    source ||
+    detailSegmentFor(
+      meetingId,
+      segmentId,
+      uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original',
+    );
   if (!segment) return;
   if (!playerAudio.getAttribute('src')) {
     showToast(t('这场会议没有可播放的录音'));
@@ -10202,6 +11979,7 @@ function applySegmentTranslation(meetingId, snapshot, result) {
       line.className = 'translation';
       line.textContent = result.translation;
     });
+  if (uiData.detail.transcriptSearch && detailActiveTab === 'transcript') filterDetailTranscript();
 }
 async function translateTranscriptSegment(meetingId, segmentId, targetLanguage) {
   const segment = detailSegmentFor(meetingId, segmentId);
@@ -11150,37 +12928,42 @@ function refineNumSpeakers() {
 async function requestRefinement(payload) {
   if (refinementBusyMeetingId) throw new Error(t('error.tasks.running'));
   refinementBusyMeetingId = payload.meeting_id;
+  const refresh = () => {
+    if (currentMeetingDetail?.id === payload.meeting_id || !detailIsEditing())
+      renderMeetingDetail();
+  };
   try {
-    renderMeetingDetail();
+    refresh();
     return await window.brevia.meeting.refine(payload);
   } finally {
     refinementBusyMeetingId = null;
-    renderMeetingDetail();
+    meetingTabs.releaseIfClosed(payload.meeting_id);
+    refresh();
     void resumeReadyModelTasks();
   }
 }
 /** 触发会后精修并同步字幕面板状态。
  * @param {number} [numSpeakers] 固定说话人数。
  * @param {string} [modelId] 只在用户于精修菜单里显式改过模型时传入。
+ * @param {object} [imported] 导入和当前展示的会议可能不同。
  * @returns {void} */
-const startRefinement = (numSpeakers, modelId) => {
-  if (!window.brevia?.meeting?.refine || !breviaClient?.state?.selectedMeetingId) return;
+const startRefinement = (numSpeakers, modelId, imported) => {
+  const meetingId = imported?.id ?? currentMeetingDetail?.id;
+  if (!window.brevia?.meeting?.refine || !meetingId) return;
   if (refinementBusyMeetingId) {
     showToast(t('error.tasks.running'));
     return;
   }
-  const meetingId = breviaClient.state.selectedMeetingId;
-  uiData.detail.refineState = 'refining';
-  renderMeetingDetail();
+  if (currentMeetingDetail?.id === meetingId) uiData.detail.refineState = 'refining';
   void requestRefinement({
     meeting_id: meetingId,
-    language: uiData.detail.language || 'auto',
+    language: (imported ? imported.language : uiData.detail.language) || 'auto',
     ...(numSpeakers ? { num_speakers: numSpeakers } : {}),
     // 没点名时保留后端「模型不可用就回落到该语言默认模型」的既有行为；点了名就要用点名
     // 的那个（后端对显式点名的模型不做静默替换，缺文件时回 model_required 走下载队列）。
     ...(modelId ? { refined_model_id: modelId } : {}),
   }).catch((error) => {
-    if (breviaClient.state.selectedMeetingId === meetingId) {
+    if (currentMeetingDetail?.id === meetingId) {
       uiData.detail.refineState = 'idle';
       renderMeetingDetail();
     }
@@ -11246,10 +13029,15 @@ async function mapWithConcurrency(items, limit, worker) {
   return results;
 }
 /** 调用内置模型翻译一条已确认字幕。 */
-async function generateSegmentTranslation(payload, targetLanguage) {
+async function generateSegmentTranslation(
+  payload,
+  targetLanguage,
+  scenario = promptSettings.scenario('translation', payload.meeting_id),
+) {
   if (!targetLanguage) return;
   return window.brevia.translation.generate({
     meeting_id: payload.meeting_id,
+    scenario,
     segment_id: payload.segment_id || payload.id,
     segment: {
       text: payload.text,
@@ -11285,9 +13073,10 @@ async function translateLatestTranscript(targetLanguage, meeting = currentMeetin
   try {
     let completed = 0;
     showTranslationProgress(completed, segments.length, targetLanguage, meeting.id);
+    const scenario = promptSettings.scenario('translation', meeting.id);
     const results = await mapWithConcurrency(segments, 4, async (segment) => {
       try {
-        return await generateSegmentTranslation(segment, targetLanguage);
+        return await generateSegmentTranslation(segment, targetLanguage, scenario);
       } finally {
         showTranslationProgress(++completed, segments.length, targetLanguage, meeting.id);
       }
@@ -11303,7 +13092,10 @@ async function translateLatestTranscript(targetLanguage, meeting = currentMeetin
   }
 }
 /** 精修完成后等待旧译文落盘，再按最新目标语言翻译当前稿。 */
-async function translateRefinedTranscript(meetingId) {
+async function translateRefinedTranscript(
+  meetingId,
+  scenario = promptSettings.scenario('translation', meetingId),
+) {
   await acquireTranscriptTranslation(meetingId);
   try {
     const meeting = await window.brevia.meeting.get({ meeting_id: meetingId });
@@ -11312,7 +13104,11 @@ async function translateRefinedTranscript(meetingId) {
       latestTranscriptSegments(meeting).segments,
       4,
       (segment) =>
-        generateSegmentTranslation({ ...segment, meeting_id: meetingId }, meeting.target_language),
+        generateSegmentTranslation(
+          { ...segment, meeting_id: meetingId },
+          meeting.target_language,
+          scenario,
+        ),
     );
     const failure = results.find((result) => result.status === 'rejected');
     if (failure) showToast(`${t('翻译失败')}: ${failure.reason.message}`, undefined, 'error');
@@ -11328,6 +13124,8 @@ async function translateRefinedTranscript(meetingId) {
 async function translateSettledTranscriptSegment(payload, targetLanguage) {
   const meetingId = payload.meeting_id;
   if (!meetingId || !targetLanguage) return;
+  // 等待期间用户可能关闭标签或切换模板。保留本次指令，字幕内容和目标语言仍取最新值。
+  const scenario = promptSettings.scenario('translation', meetingId);
   const active = liveTranslationRequests.get(meetingId);
   const conflicting =
     transcriptTranslationRequests.has(meetingId) ||
@@ -11346,7 +13144,11 @@ async function translateSettledTranscriptSegment(payload, targetLanguage) {
           : meeting.target_language;
       // 精修改写了分段时，不用旧事件的 fallback 原文重新创建过期字幕。
       if (segment && currentTarget)
-        await generateSegmentTranslation({ ...segment, meeting_id: meetingId }, currentTarget);
+        await generateSegmentTranslation(
+          { ...segment, meeting_id: meetingId },
+          currentTarget,
+          scenario,
+        );
     } finally {
       releaseTranscriptTranslation(meetingId);
     }
@@ -11357,7 +13159,7 @@ async function translateSettledTranscriptSegment(payload, targetLanguage) {
   liveTranslationRequests.set(meetingId, batch);
   syncDetailTranslationPending(meetingId);
   try {
-    await generateSegmentTranslation(payload, targetLanguage);
+    await generateSegmentTranslation(payload, targetLanguage, scenario);
   } finally {
     if (--batch.count === 0) liveTranslationRequests.delete(meetingId);
     syncDetailTranslationPending(meetingId);
@@ -11606,7 +13408,10 @@ finalTranscript.addEventListener('click', async (event) => {
       });
     options.hidden = !opening;
     detailTranslationToggle.setAttribute('aria-expanded', String(opening));
-    if (opening) positionFloating(options, detailTranslationToggle, ['bottom-end', 'top-end']);
+    if (opening) {
+      promptSettings.mountPicker(options, 'translation', currentMeetingDetail?.id);
+      positionFloating(options, detailTranslationToggle, ['bottom-end', 'top-end']);
+    }
     return;
   }
   const detailTranslation = event.target.closest('[data-detail-translation]');
@@ -11719,6 +13524,7 @@ function switchDetailDocument(target) {
     closeCorrectionPanel();
   }
   if (target === detailActiveTab) return true;
+  finalTranscript.querySelector('.summary-template-workspace')?.dispatchEvent(new Event('cancel'));
   detailActiveTab = target;
   setDetailLayoutMode(target === 'summary' ? 'summary' : 'transcript');
   // tabbar 的编辑动作跟随激活 tab（笔记 → 编辑笔记，字幕 → 逐句编辑字幕），
@@ -11746,19 +13552,15 @@ function filterDetailTranscript() {
     .toLocaleLowerCase();
   const transcript = document.querySelector('.final-transcript');
   const body = transcript.querySelector('.transcript-body');
-  let matched = 0;
-  const rows = [...(body?.querySelectorAll(query ? '.segment' : '.is-search-match') || [])];
-  rows.forEach((row) => {
-    row.hidden = false;
-    const match = query && row.textContent.toLocaleLowerCase().includes(query);
-    row.classList.toggle('is-search-match', Boolean(query && match));
-    if (match) matched++;
-  });
-  const fulltext = body?.querySelector('.refined-fulltext');
-  if (fulltext) {
-    fulltext.hidden = false;
-    matched = query && fulltext.textContent.toLocaleLowerCase().includes(query) ? 1 : 0;
+  const matches = [];
+  for (const row of body?.querySelectorAll(query ? '.segment' : '.is-search-match') || []) {
+    const match = Boolean(query && row.textContent.toLocaleLowerCase().includes(query));
+    row.classList.toggle('is-search-match', match);
+    if (match) matches.push(row);
   }
+  const fulltext = body?.querySelector('.refined-fulltext');
+  if (query && fulltext?.textContent.toLocaleLowerCase().includes(query)) matches.push(fulltext);
+  const matched = matches.length;
   const result = transcript.querySelector('[data-transcript-results]');
   if (result) result.textContent = query ? `${matched}` : '';
   const panel = document.querySelector('.detail-search-results');
@@ -11772,29 +13574,42 @@ function filterDetailTranscript() {
   panel.querySelector('[data-transcript-result-count]').textContent =
     `${t('搜索结果')} · ${matched}`;
   const list = panel.querySelector('[data-transcript-result-list]');
-  list.replaceChildren();
-  if (panel.hidden) return;
-  const matches = fulltext
-    ? matched
-      ? [fulltext]
-      : []
-    : rows.filter((row) => row.classList.contains('is-search-match'));
-  matches.forEach((row) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'transcript-search-result';
-    const time = document.createElement('time');
-    time.textContent = row.querySelector('time')?.textContent || '';
-    const copy = document.createElement('span');
-    copy.textContent = row.querySelector('.segment-copy')?.textContent || row.textContent;
-    button.append(time, copy);
-    button.onclick = () => {
-      row.scrollIntoView({ block: 'center' });
-      (row.querySelector('.segment-meta') || row).click();
-    };
-    list.append(button);
-  });
+  if (panel.hidden) {
+    list.replaceChildren();
+    return;
+  }
+  // 连续输入时相同结果复用按钮，避免反复销毁整列节点及焦点。
+  let next = list.firstElementChild;
+  for (const row of matches) {
+    if (!next) {
+      next = document.createElement('button');
+      next.setAttribute('type', 'button');
+      next.className = 'transcript-search-result';
+      next.append(document.createElement('time'), document.createElement('span'));
+      list.append(next);
+    }
+    const time = row.querySelector('time')?.textContent || '';
+    const copy = row.querySelector('.segment-copy')?.textContent || row.textContent;
+    if (next.firstElementChild.textContent !== time) next.firstElementChild.textContent = time;
+    if (next.lastElementChild.textContent !== copy) next.lastElementChild.textContent = copy;
+    transcriptResultRows.set(next, row);
+    next = next.nextElementSibling;
+  }
+  while (next) {
+    const stale = next;
+    next = next.nextElementSibling;
+    stale.remove();
+  }
 }
+const transcriptResultRows = new WeakMap();
+document.querySelector('[data-transcript-result-list]').addEventListener('click', (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest('.transcript-search-result');
+  const row = transcriptResultRows.get(button);
+  if (!row?.isConnected) return;
+  row.scrollIntoView({ block: 'center' });
+  (row.querySelector('.segment-meta') || row).click();
+});
 document.querySelector('#detail-view').addEventListener('input', (event) => {
   if (!event.target.matches('[data-transcript-search]')) return;
   uiData.detail.transcriptSearch = event.target.value;
@@ -11922,8 +13737,22 @@ if (window.brevia) {
   void loadAiAssistConfig().catch((error) =>
     showToast(`${t('AI 笔记配置加载失败')}: ${error.message}`, undefined, 'error'),
   );
-  initializationPromise = breviaClient.initialize().then((result) => {
+  initializationPromise = Promise.all([
+    breviaClient.initialize(),
+    promptSettings.loadTemplates(),
+  ]).then(([result]) => {
     applyInitializationResult(result);
+    // 已完成引导时先展示编辑器，启动时不主动打开麦克风。
+    if (
+      !onboardingPage &&
+      !window.BreviaOnboarding.isFirstLaunch() &&
+      activeView === 'home' &&
+      !pageTransitionRevision &&
+      !meetingActive
+    ) {
+      setPrepareMode('record');
+      void transitionPage(document.querySelector('#home-view'), prepareView);
+    }
     whatsNewReady = true;
     maybeShowWhatsNew();
     scheduleDesktopRecording();
@@ -12125,10 +13954,12 @@ if (window.brevia) {
   window.brevia.on('meeting.interrupted', async ({ meeting_id: meetingId }) => {
     if (!meetingActive || meetingId !== breviaClient?.state.meeting?.id) return;
     meetingActive = false;
+    dismissLiveCaptionUnavailable();
     clearInterval(timer);
     resetAiNoteSuggestions();
     miniMeeting.hidden = true;
     if (!(await breviaClient.interrupt(meetingId))) return;
+    meetingTabs.releaseIfClosed(meetingId);
     showView('home');
     void refreshBackendMeetings();
   });
@@ -12297,21 +14128,23 @@ if (window.brevia) {
   });
   window.brevia.on('refinement.cancelled', async ({ meeting_id, meeting }) => {
     if (meeting_id === refinementCard.dataset.meetingId) hideRefinementProgress();
-    if (meeting?.id === breviaClient.state.selectedMeetingId) {
+    if (meeting && meeting.id === currentMeetingDetail?.id) {
       uiData.detail.refineState = 'idle';
       applyBackendDetail(meeting);
     }
     void refreshBackendMeetings();
   });
   window.brevia.on('refinement.ready', async ({ meeting_id }) => {
+    // 后台导入未必打开标签，精修请求收尾释放选择前先取得本次翻译快照。
+    const scenario = promptSettings.scenario('translation', meeting_id);
     const meeting = await window.brevia.meeting.get({ meeting_id });
     syncBackendMeeting(meeting);
     if (meeting_id === refinementCard.dataset.meetingId) showRefinementComplete();
-    if (meeting.id === breviaClient.state.selectedMeetingId) {
+    if (meeting.id === currentMeetingDetail?.id) {
       uiData.detail.refineState = 'idle';
       applyBackendDetail(meeting);
     }
-    await translateRefinedTranscript(meeting_id);
+    await translateRefinedTranscript(meeting_id, scenario);
   });
   window.brevia.on('summary.started', ({ meeting_id, completed, total, stage }) =>
     showSummaryProgress(completed, total, stage, meeting_id),
@@ -12375,20 +14208,26 @@ if (window.brevia) {
       if (preview) revealSummaryUpdates(false, panel);
     }
   });
-  window.brevia.on('summary.ready', ({ meeting_id, summary, summary_stale }) => {
-    if (summaryGeneratingMeetingId && summaryGeneratingMeetingId !== meeting_id) return;
-    summaryDraftProgress = undefined;
-    summaryGeneratingMeetingId = undefined;
-    if (currentMeetingDetail?.id === meeting_id) {
-      applyBackendDetail({
-        ...currentMeetingDetail,
-        summary: { data: summary },
-        correction: { ...currentMeetingDetail.correction, summary_stale },
-      });
-      revealSummaryUpdates(true);
-    }
-    showSummaryComplete();
-  });
+  window.brevia.on(
+    'summary.ready',
+    ({ meeting_id, summary, summary_stale, summary_template_name }) => {
+      markMeetingSummaryReady(meeting_id);
+      if (summaryGeneratingMeetingId && summaryGeneratingMeetingId !== meeting_id) return;
+      summaryDraftProgress = undefined;
+      summaryGeneratingMeetingId = undefined;
+      if (currentMeetingDetail?.id === meeting_id) {
+        applyBackendDetail({
+          ...currentMeetingDetail,
+          summary: { data: summary },
+          summary_template: summary.template,
+          summary_template_name,
+          correction: { ...currentMeetingDetail.correction, summary_stale },
+        });
+        revealSummaryUpdates(true);
+      }
+      showSummaryComplete();
+    },
+  );
   window.brevia.on('summary.finished', ({ meeting_id }) => {
     if (summaryGeneratingMeetingId === meeting_id) hideSummaryProgress();
   });
@@ -12410,6 +14249,7 @@ if (window.brevia) {
       total,
       paused: false,
     });
+    refreshPrepareDownload(model_id);
     scheduleModelLibraryRender(model_id);
     refreshModelConfigModels(model_id);
     scheduleRequiredModelsCardRender();
@@ -12450,13 +14290,14 @@ if (window.brevia) {
           } else if (activeModal === 'models') renderModal('models');
           else refreshModelConfigModels(model_id);
           renderRequiredModelsCard();
-          renderPrepareSelects();
+          refreshPrepareDownload(model_id);
           void resumeReadyModelTasks();
         })
         .catch(() => {
           if (modelPathLookups.get(model_id) !== lookup) return;
           modelDownloads.delete(model_id);
           refreshModelConfigModels(model_id);
+          refreshPrepareDownload(model_id);
           scheduleModelLibraryRender(model_id);
           scheduleRequiredModelsCardRender();
         })
@@ -12477,13 +14318,14 @@ if (window.brevia) {
     } else if (status === 'failed' && modelDownloads.has(model_id))
       modelDownloads.set(model_id, { error });
     else if (status === 'not_installed') modelPaths.delete(model_id);
+    refreshPrepareDownload(model_id);
     if (status === 'paused' || status === 'downloading') refreshModelCardProgress(model_id);
     else if (activeModal === 'models') renderModal('models');
     refreshModelConfigModels(model_id);
     renderRequiredModelsCard();
   });
   window.brevia.on('worker.warning', ({ code, message: warning, meeting_id: warningMeetingId }) => {
-    // 实时识别不可用是「整场没有字幕」，不是可忽略的瞬时警告：改成常驻卡片。
+    // 实时识别不可用时保持胶囊可见。
     if (code === 'asr_unavailable') {
       showLiveCaptionUnavailable(warningMeetingId, warning);
       return;
@@ -12505,7 +14347,7 @@ if (window.brevia) {
     setTaskCardPaused(card, status === 'paused');
   });
   window.brevia.on('model.required', ({ models, task, payload }) => {
-    if (task === 'meeting.refine' && payload?.meeting_id === breviaClient.state.selectedMeetingId) {
+    if (task === 'meeting.refine' && payload?.meeting_id === currentMeetingDetail?.id) {
       // 精修被模型缺失阻塞：复位精修状态，避免详情页停留在“正在精修”；
       // 模型下载完成后 resumeReadyModelTasks 会自动重试精修。
       uiData.detail.refineState = 'idle';
@@ -12518,6 +14360,7 @@ if (window.brevia) {
         ? { ...payload, inputs: queued.payload.inputs }
         : payload,
       models,
+      queued?.choices,
     );
     downloadRequiredModels(models);
   });
@@ -12547,6 +14390,9 @@ if (window.brevia) {
     );
   });
   document.querySelector('#all-meetings').addEventListener('click', async () => {
+    closeSearchPopup();
+    meetingSearch.value = '';
+    meetingSearchClear.hidden = true;
     await showLibraryNav('all-meetings').catch((error) =>
       showToast(error.message, undefined, 'error'),
     );
@@ -12599,6 +14445,7 @@ if (window.brevia) {
         .save({ meeting_id: meetingId, markdown, expected_markdown: uiData.detail.summaryEditBase })
         .then((saved) => {
           scheduleLibraryMetrics();
+          markMeetingSummaryReady(meetingId);
           if (currentMeetingDetail?.id !== meetingId) return;
           const data = saved?.markdown
             ? saved
@@ -12634,7 +14481,7 @@ if (window.brevia) {
       return;
     }
     if (event.target.closest('[data-generate-summary], [data-regenerate-summary]'))
-      void generateMeetingSummary(currentMeetingDetail?.id);
+      promptSettings.chooseSummary(currentMeetingDetail);
   });
 
   for (const [selector, kind] of [
@@ -12658,7 +14505,33 @@ appActions = {
   summaryWaitState: (meetingId) => pendingModelTasks.has(`summary.generate:${meetingId}`),
   filterMeetings,
   renderMeetingList,
-  openConfirmation,
+  renderHomeMeetings,
+  meetingMoved: meetingTabs.moved,
+  isMeetingSelected: (id) => selectedMeetingKeys.has(id),
+  moveSelectedMeetings,
+  async deleteWorkspaceMeetings(workspaceId) {
+    // 手机可在桌面列表刷新前移动会议。暂缓打开新详情，由后端按实时归属保护现有编辑。
+    return meetingTabs.removeData(
+      undefined,
+      async (editingId) => {
+        const result = await window.brevia.workspace.delete({
+          workspace_id: workspaceId,
+          protected_meeting_id: editingId,
+        });
+        const ids = new Set(result.meeting_ids);
+        meetingTabs.forgetMeetings(ids);
+        return ids;
+      },
+      { protectEditor: true },
+    );
+  },
+  workspaceDeleted(workspaceId) {
+    const pending = pendingModelTasks.get('meeting.start:new');
+    if (pending?.payload.workspace_id === workspaceId)
+      pendingModelTasks.delete('meeting.start:new');
+    if (activeView === 'prepare')
+      renderPrepareSelects(new FormData(prepareForm).get('refined-model'));
+  },
   updatePlayerControl,
   syncSegmentPlaybackButtons,
   renderPlayerTime,
@@ -12726,7 +14599,7 @@ async function startQuickRecording({ background = false } = {}) {
         saved?.speaker_segmentation_model_id || preferredModelsForLanguage(language).segmentation,
       vad_model_id: saved?.vad_model_id || 'silero-vad',
       workspace_id: saved ? saved.workspace_id || null : activeWorkspaceId || null,
-      summary_template: saved?.summary_template || 'general',
+      ...promptSettings.summaryChoice(promptSettings.defaultId('summary')),
     };
     const translationModel = modelCatalog.find((model) => model.stages?.includes('translation'));
     const required = [
@@ -12738,14 +14611,14 @@ async function startQuickRecording({ background = false } = {}) {
       (!window.brevia?.nativeAudio || captureMode === 'phone') &&
       !required.every((id) => id && modelPaths.has(id))
     ) {
-      setPrepareMode('record');
+      if (!(await meetingTabs.prepare('record'))) return;
       document.querySelector('#meeting-title').value = payload.title;
       for (const [key, value] of Object.entries({
         'meeting-language': language,
         'meeting-speakers': payload.num_speakers,
         'meeting-workspace': payload.workspace_id || '',
         'translation-target': payload.target_language || '',
-        'summary-template': payload.summary_template,
+        'summary-template': promptSettings.defaultId('summary'),
       }))
         prepareForm.querySelector(`[name="${key}"]`).value = String(value);
       prepareForm.dataset.segmentationModel = payload.speaker_segmentation_model_id;
@@ -12753,13 +14626,13 @@ async function startQuickRecording({ background = false } = {}) {
       renderPrepareSelects(payload.refined_model_id);
       renderCaptureMode(captureMode);
       if (background) await window.brevia.desktop.show();
-      await showView('prepare');
+      meetingTabs.sync();
       const error = prepareForm.querySelector('[data-prepare-error]');
       error.textContent = t('请确认录音配置并下载所需模型后开始');
       error.hidden = false;
       return;
     }
-    await startConfiguredRecording(payload, captureMode);
+    await startConfiguredRecording(payload, captureMode, '', promptSettings.preparedChoices());
   } finally {
     quickRecordingBusy = false;
     buttons.forEach((button) => {
@@ -12813,6 +14686,7 @@ function desktopRecordingSnapshot() {
       meetingId: playback.id,
       title: playback.title,
       phase: playerAudio.paused ? 'playback-paused' : 'playing',
+      playbackCapsule: playbackCapsuleId === playback.id,
       elapsed: Math.max(0, Math.floor(playerAudio.currentTime)),
       level: 0,
       input: t('播放录音'),
@@ -12847,14 +14721,17 @@ function desktopRecordingSnapshot() {
     : desktopSavedMeeting
       ? 'saved'
       : 'idle';
-  const captionNodes = [...document.querySelectorAll('#transcript-scroll .segment')].slice(-80);
+  const hasMeeting = Boolean(meeting || desktopSavedMeeting);
+  const captionNodes = hasMeeting
+    ? [...document.querySelectorAll('#transcript-scroll .segment')].slice(-80)
+    : [];
   return {
     ready: Boolean(breviaClient?.state.initialized && desktopPreferences),
     systemAudioConfirmed: screenProbe === true || permissionStatus?.screen === 'granted',
     meetingId: meeting?.id || desktopSavedMeeting?.id || null,
     title: meeting?.title || desktopSavedMeeting?.title || '',
     phase,
-    elapsed: Math.max(0, seconds),
+    elapsed: hasMeeting ? Math.max(0, seconds) : 0,
     level: phase === 'recording' && Date.now() - desktopLevelAt < 1000 ? desktopLevel : 0,
     input: liveInputLabel(),
     canPause: !document.querySelector('#pause').disabled,
@@ -12869,20 +14746,20 @@ function desktopRecordingSnapshot() {
         : '',
       draft: node.classList.contains('is-draft'),
     })),
-    notes: currentNotesMarkdown().slice(0, 200000),
-    suggestion: latestAiSuggestion
-      ? { id: String(latestAiSuggestion.id), text: latestAiSuggestion.text.slice(0, 20000) }
-      : null,
+    notes: hasMeeting ? currentNotesMarkdown().slice(0, 200000) : '',
+    suggestion:
+      hasMeeting && latestAiSuggestion
+        ? { id: String(latestAiSuggestion.id), text: latestAiSuggestion.text.slice(0, 20000) }
+        : null,
     aiEnabled: aiAssistEnabled(),
     aiBusy: Boolean(aiAssistToggleButton()?.classList.contains('is-analyzing')),
-    error: desktopSaveError,
+    error: hasMeeting ? desktopSaveError : '',
     captionNotice:
-      document.querySelector('#live-transcription-unavailable')?.dataset.meetingId === meeting?.id
-        ? (
-            document.querySelector(
-              '#live-transcription-unavailable .live-transcription-unavailable-body',
-            )?.textContent || ''
-          ).slice(0, 2000)
+      meeting && liveCaptionNotice?.dataset.meetingId === meeting.id
+        ? [
+            liveCaptionNotice.querySelector('summary').textContent,
+            liveCaptionNotice.querySelector('p').textContent,
+          ].join('\n')
         : '',
   };
 }
@@ -13137,8 +15014,7 @@ if (window.brevia?.desktop) {
         if (action === 'confirm-quit') result = await confirmQuitRecording();
         if (action === 'quick') await startQuickRecording({ background });
         if (action === 'prepare') {
-          setPrepareMode('record');
-          showView('prepare');
+          await meetingTabs.prepare('record');
         }
         if (action === 'settings') {
           showView('settings');
@@ -13151,11 +15027,10 @@ if (window.brevia?.desktop) {
             showView('live');
             if (tab === 'notes') liveNotesRoot.scrollIntoView({ block: 'nearest' });
           } else if (playbackStarted && currentMeetingDetail?.id === meetingId) {
+            playbackCapsuleId = undefined;
+            syncPlaybackCapsuleControls();
             showView('detail');
-          } else if (desktopSavedMeeting) {
-            applyBackendDetail(desktopSavedMeeting);
-            showView('detail');
-          }
+          } else if (desktopSavedMeeting) await openMeetingRow(crumb, desktopSavedMeeting.id);
         }
         if (action === 'flush') {
           clearTimeout(liveNotesSaveTimer.current);

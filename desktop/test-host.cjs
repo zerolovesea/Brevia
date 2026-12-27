@@ -229,7 +229,11 @@ async function stop() {
 }
 async function main() {
   fs.mkdirSync(path.join(resources, 'control'), { recursive: true });
-  for (const name of ['frontend', 'backend', 'skills'])
+  // 首启测试使用空模型库，避免旧版打包留下的 backend/bundled-models 改变勾选项。
+  fs.mkdirSync(path.join(resources, 'backend'), { recursive: true });
+  for (const name of ['models.json', 'settings.json', 'examples.json'])
+    fs.copyFileSync(path.join(root, 'backend', name), path.join(resources, 'backend', name));
+  for (const name of ['frontend', 'backend/fixtures', 'skills'])
     fs.symlinkSync(
       path.join(root, name),
       path.join(resources, name),

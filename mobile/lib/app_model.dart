@@ -81,6 +81,20 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
     ({DateTime modified, int size, bool full, Map<String, dynamic> data})
   >
   _snapshots = {};
+  final _phoneNotes = <String, String?>{};
+  String notesFor(Map record) =>
+      _phoneNotes[record['id']] ??
+      record['snapshot']?['notes'] ??
+      record['notes'] ??
+      '';
+
+  void savedPhoneNotes(String id, String text) {
+    _refreshedSnapshots.remove(id);
+    if (disposed || meeting(id) == null || _phoneNotes[id] == text) return;
+    _phoneNotes[id] = text;
+    notifyListeners();
+  }
+
   final Map<String, RecordingEngine> senders = {};
   final Map<String, Completer<void>> pendingCommands = {};
 
@@ -256,17 +270,23 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> initialize() async {
-    WidgetsBinding.instance.addObserver(this);
-    desktop = await DesktopConnection.load();
-    uiLanguage =
-        (await SharedPreferences.getInstance()).getString('uiLanguage') ??
-        'system';
-    appearance =
-        (await SharedPreferences.getInstance()).getString('appearance') ??
-        'system';
+  Future<void>? _initializing;
+  Future<void> initialize() => _initializing ??= _initialize().whenComplete(() {
+    _initializing = null;
+  });
+
+  Future<void> _initialize() async {
+    if (disposed || timer != null) return;
+    final preferences = await SharedPreferences.getInstance();
+    final connection = desktop ?? await DesktopConnection.load();
+    if (disposed) {
+      if (!identical(connection, desktop)) await connection?.dispose();
+      return;
+    }
+    desktop = connection;
+    uiLanguage = preferences.getString('uiLanguage') ?? 'system';
+    appearance = preferences.getString('appearance') ?? 'system';
     FlutterForegroundTask.initCommunicationPort();
-    FlutterForegroundTask.addTaskDataCallback(receive);
     FlutterForegroundTask.init(
       androidNotificationOptions: AndroidNotificationOptions(
         channelId: 'brevia_recording',
@@ -285,6 +305,7 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
         allowWifiLock: true,
       ),
     );
+    FlutterForegroundTask.addTaskDataCallback(receive);
     try {
       await desktopLibrary?.load();
     } on FileSystemException catch (e) {
@@ -292,6 +313,9 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
     }
     await refresh(localOnly: true);
     if (disposed) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null) foreground = lifecycle == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
     unawaited(refreshLibrary());
     unawaited(refresh());
     if (desktop == null) unawaited(discover());
@@ -362,41 +386,51 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> refresh({bool localOnly = false}) async {
-    if (refreshing || checkingDesktop || busy || disposed) return;
+    if (refreshing || checkingDesktop || disposed) return;
+    if (busy && (localOnly || capturePreview == null)) return;
     // 连通性探测不持有本地录音锁；离线启动和开始录音不等待网络超时。
     if (!localOnly && desktop != null && !serviceRunning && engine == null) {
       final connection = desktop!;
+      final preview = capturePreview;
+      bool isCurrent() => !disposed && identical(desktop, connection);
+      bool samePreview() => isCurrent() && identical(preview, capturePreview);
       checkingDesktop = true;
       Map<String, dynamic>? captureRequest;
       try {
         await connection.call('GET', '/meetings');
-        if (desktop == connection) desktopOnline = true;
+        if (!samePreview()) return;
+        desktopOnline = true;
         try {
           final capture = await connection.call('POST', '/capture', {
             'available':
+                !busy &&
                 foreground &&
                 !serviceRunning &&
                 engine == null &&
                 !meetings.any((m) => m['state'] != 'ended'),
             'level': previewLevel,
           });
+          if (!samePreview()) return;
           if (capture['request'] is Map) {
             captureRequest = Map<String, dynamic>.from(capture['request']);
           }
+          // 忙碌时仍要执行停止试音；旧连接和已被接管的预览不能影响新会话。
           await setCapturePreview(
-            capture['preview'] == true && captureRequest == null,
+            !busy && capture['preview'] == true && captureRequest == null,
           );
         } catch (_) {
-          await setCapturePreview(false);
+          if (samePreview()) await setCapturePreview(false);
           // 旧版电脑没有手机麦克风接口，仍保留原来的手机会议流程。
         }
       } catch (_) {
-        await setCapturePreview(false);
-        if (desktop == connection) desktopOnline = false;
+        if (samePreview()) {
+          desktopOnline = false;
+          await setCapturePreview(false);
+        }
       } finally {
         checkingDesktop = false;
       }
-      if (disposed || busy || desktop != connection) return;
+      if (!isCurrent() || busy || serviceRunning || engine != null) return;
       if (captureRequest != null && foreground) {
         try {
           final request = captureRequest;
@@ -439,6 +473,7 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
         return;
       }
     }
+    if (busy) return;
     refreshing = true;
     try {
       serviceRunning =
@@ -454,51 +489,103 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
       final root = await recordingsRoot();
       final records = <Map<String, dynamic>>[];
       for (final dir in await root.list().toList()) {
-        if (dir is! Directory ||
-            !await File('${dir.path}/session.json').exists()) {
-          continue;
+        if (dir is! Directory) continue;
+        try {
+          if (!await File('${dir.path}/session.json').exists()) continue;
+          final meta = await RecordingStore.metadata(dir);
+          final id = meta['id'];
+          if (id is! String || dir.path != '${root.path}/$id') {
+            throw FormatException(tr('本机数据暂时无法读取，请重试。'));
+          }
+          // 先收录会话；即使快照或本地草稿暂时不可读，音频仍然可以恢复。
+          final record = {...meta, 'snapshot': <String, dynamic>{}};
+          records.add(record);
+          try {
+            record['snapshot'] = await readSnapshot(dir, id);
+          } on FileSystemException catch (e) {
+            // 笔记和录音保存在独立文件，快照读失败仍要加载。
+            error = e.toString();
+          }
+          if (!_phoneNotes.containsKey(id)) {
+            final draft = await readPhoneDraft(
+              File('${dir.path}/phone-notes.json'),
+            );
+            _phoneNotes.putIfAbsent(id, () => draft?['text']);
+          }
+        } on FormatException catch (e) {
+          error = e.toString();
+        } on FileSystemException catch (e) {
+          error = e.toString();
         }
-        final meta = await RecordingStore.metadata(dir);
-        records.add({...meta, 'snapshot': await readSnapshot(dir, meta['id'])});
       }
       final ids = records.map((record) => record['id']).toSet();
       _snapshots.removeWhere((id, _) => !ids.contains(id));
+      _phoneNotes.removeWhere((id, _) => !ids.contains(id));
+      _refreshedSnapshots.retainAll(ids);
       records.sort(
-        (a, b) => (b['created'] as String).compareTo(a['created'] as String),
+        (a, b) => '${b['created'] ?? ''}'.compareTo('${a['created'] ?? ''}'),
       );
       if (disposed) return;
       if (!localOnly && desktopOnline && desktop != null && !serviceRunning) {
+        final connection = desktop!;
         for (final record in records.where(
           (m) =>
-              m['computer'] == desktop!.fingerprint &&
+              m['computer'] == connection.fingerprint &&
               m['remoteDeleted'] != true &&
-              ([
-                    'running',
-                    'queued',
-                  ].contains(m['snapshot']?['task']?['state']) ||
-                  (m['id'] == viewedMeetingId && m['finished'] == true)) &&
               m['id'] != engine?.store.meta['id'],
         )) {
-          try {
-            final snapshot = await desktop!.call(
-              'GET',
-              '/meetings/${record['id']}/snapshot',
-            );
-            record['snapshot'] = record['id'] == viewedMeetingId
-                ? snapshot
-                : snapshotIndex(snapshot);
+          final id = record['id'] as String;
+          final finished = record['finished'] == true;
+          final watch =
+              [
+                'running',
+                'queued',
+              ].contains(record['snapshot']?['task']?['state']) ||
+              (finished &&
+                  (id == viewedMeetingId ||
+                      (record['snapshot'] as Map).isEmpty));
+          // 异步补传可能在两次刷新之间收尾；先等发送器释放，避免并发改写同一份清单。
+          if (finished && senders.containsKey(id)) {
+            await senders.remove(id)!.dispose();
+            continue;
+          }
+          final marks = finished ? pendingMarks(record) : <Map>[];
+          if (!watch && marks.isEmpty) continue;
+          if (marks.isNotEmpty) {
+            try {
+              await sendMarks(connection, id, marks);
+            } on MeetingDeletedException {
+              record['remoteDeleted'] = true;
+            } catch (_) {
+              // 暂时无法补传重点，不妨碍更新任务进度或重建快照。
+            }
+          }
+          if (watch && record['remoteDeleted'] != true) {
+            try {
+              final snapshot = await connection.call(
+                'GET',
+                '/meetings/$id/snapshot',
+              );
+              record['snapshot'] = id == viewedMeetingId
+                  ? snapshot
+                  : snapshotIndex(snapshot);
+              await _saveSnapshot(
+                File('${root.path}/$id/snapshot.json'),
+                id,
+                snapshot,
+              );
+            } on MeetingDeletedException {
+              record['remoteDeleted'] = true;
+            } catch (_) {
+              // 保留上一次成功的状态，重连后再同步。
+            }
+          }
+          if (record['remoteDeleted'] == true ||
+              marks.any((mark) => mark['synced'] != null)) {
             await writeJson(
-              File('${root.path}/${record['id']}/snapshot.json'),
-              snapshot,
-            );
-          } on MeetingDeletedException {
-            record['remoteDeleted'] = true;
-            await writeJson(
-              File('${root.path}/${record['id']}/session.json'),
+              File('${root.path}/$id/session.json'),
               {...record}..remove('snapshot'),
             );
-          } catch (_) {
-            /* Keep cached task status until the original computer reconnects. */
           }
         }
       }
@@ -563,22 +650,39 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
 
   final editingPhoneNotes = <String>{};
   final syncingPhoneNotes = <String, Future<void>>{};
+  final _refreshedSnapshots = <String>{};
+
+  Future<void> _saveSnapshot(File file, String id, Map snapshot) async {
+    await writeJson(file, snapshot);
+    _snapshots.remove(id);
+    _refreshedSnapshots.add(id);
+  }
 
   Future<void> retryPhoneNotes(
     Directory root,
     List<Map<String, dynamic>> records,
   ) async {
     final connection = desktop;
-    if (connection == null || !connected) return;
+    if (connection == null || (!connected && _refreshedSnapshots.isEmpty)) {
+      return;
+    }
     for (final record in records) {
       final id = record['id'] as String;
-      if (editingPhoneNotes.contains(id) ||
+      final refreshed = _refreshedSnapshots.remove(id);
+      if ((!connected && !refreshed) ||
+          editingPhoneNotes.contains(id) ||
           record['remoteDeleted'] == true ||
           record['computer'] != connection.fingerprint ||
           !RegExp(r'^[a-f0-9-]{36}$').hasMatch(id)) {
         continue;
       }
-      final pending = _retryPhoneNote(root, id, connection);
+      final pending = _retryPhoneNote(
+        root,
+        id,
+        connection,
+        record['snapshot']?['notes'],
+        refreshed,
+      );
       syncingPhoneNotes[id] = pending;
       try {
         await pending;
@@ -592,6 +696,8 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
     Directory root,
     String id,
     DesktopConnection connection,
+    String? snapshotNotes,
+    bool refreshed,
   ) async {
     final file = File('${root.path}/$id/phone-notes.json');
     try {
@@ -599,37 +705,69 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
       final raw = await file.readAsString();
       final draft = jsonDecode(raw);
       if (draft is! Map ||
-          draft['text'] == draft['base'] ||
+          draft['text'] is! String ||
           (draft['computer'] != null &&
               draft['computer'] != connection.fingerprint)) {
         return;
       }
+      final clean = draft['text'] == draft['base'];
+      // 新快照与已同步副本不一致时才复核；断线留下的空版本号在重连后继续复核。
+      final unverified =
+          draft.containsKey('revision') && draft['revision'] == null;
+      if (clean && !unverified) {
+        if (snapshotNotes == null || snapshotNotes == draft['text']) return;
+        if (!refreshed) {
+          final cache = File('${root.path}/$id/snapshot.json');
+          if (!(await cache.lastModified()).isAfter(
+            await file.lastModified(),
+          )) {
+            return;
+          }
+        }
+      }
       final endpoint = '/desktop-meetings/$id/notes';
-      final remote = await connection.call('GET', endpoint);
-      if (disposed || desktop != connection || editingPhoneNotes.contains(id)) {
-        return;
+      Map? remote;
+      if (connected) {
+        try {
+          remote = await connection.call('GET', endpoint);
+        } on MeetingDeletedException {
+          rethrow;
+        } catch (_) {
+          // 与刚取得快照就断网的情况一样，在本机复核。
+        }
       }
-      if (remote['notes'] != draft['base'] &&
-          remote['notes'] != draft['text']) {
-        return;
+      if (remote == null) {
+        // 新取得的非空笔记可以离线使用。电脑暂时读不到会议时也会返回空串，
+        // 此时保留上次确认的正文。未确认版本不会用于提交编辑。
+        if (!clean || !refreshed || snapshotNotes == null) return;
+        final preview = snapshotNotes.isEmpty ? draft['text'] : snapshotNotes;
+        if (unverified && preview == draft['text']) return;
+        remote = {'notes': preview};
       }
-      final accepted = remote['notes'] == draft['text']
-          ? remote
-          : await connection.call('POST', endpoint, {
-              'base_revision': remote['revision'],
-              'notes': draft['text'],
-            });
-      if (disposed ||
-          desktop != connection ||
-          await file.readAsString() != raw) {
+      // 读取版本和提交期间，编辑器可能已打开或有更晚的保存排队。
+      Future<bool> unchanged() async =>
+          await file.readAsString() == raw &&
+          !hasPendingJsonWrite(file) &&
+          !disposed &&
+          desktop == connection &&
+          !editingPhoneNotes.contains(id);
+      if (!clean && remote['notes'] != draft['text']) {
+        if (remote['notes'] != draft['base'] || !await unchanged()) return;
+        remote = await connection.call('POST', endpoint, {
+          'base_revision': remote['revision'],
+          'notes': draft['text'],
+        });
+      }
+      if (remote == null || remote['notes'] is! String || !await unchanged()) {
         return;
       }
       await writeJson(file, {
-        'base': accepted['notes'],
-        'text': draft['text'],
-        'revision': accepted['revision'],
+        'base': remote['notes'],
+        'text': remote['notes'],
+        'revision': remote['revision'],
         'computer': connection.fingerprint,
       });
+      _phoneNotes[id] = remote['notes'];
     } catch (_) {
       // 保留草稿；重连重试，冲突交给编辑器。
     }
@@ -675,7 +813,7 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
       if (cached.full == full) return cached.data;
       data = snapshotIndex(cached.data);
     } else {
-      data = Map<String, dynamic>.from(jsonDecode(await file.readAsString()));
+      data = await readCachedSnapshot(file);
       if (!full) data = snapshotIndex(data);
     }
     _snapshots[id] = (
@@ -879,6 +1017,39 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Future<void> retryMark(String id, String markId, String note) async {
+    if (busy || serviceRunning || engine?.store.meta['id'] == id) {
+      throw StateError(tr('请等待当前操作完成'));
+    }
+    if (!Uuid.isValidUUID(fromString: id)) throw FormatException(tr('无效会议'));
+    busy = true;
+    try {
+      while (refreshing) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      final root = await recordingsRoot();
+      final directory = Directory('${root.path}/$id');
+      final meta = await RecordingStore.metadata(directory);
+      if (meta['state'] != 'ended' ||
+          meta['finished'] != true ||
+          meta['remoteDeleted'] == true) {
+        throw StateError(tr('请先结束录音并完成同步'));
+      }
+      final mark = (meta['marks'] as List).singleWhere(
+        (m) => m['id'] == markId,
+      );
+      if (mark['synced'] != false) return;
+      mark['note'] = note;
+      mark.remove('synced');
+      await writeJson(File('${directory.path}/session.json'), meta);
+      meeting(id)?['marks'] = meta['marks'];
+    } finally {
+      busy = false;
+      notifyListeners();
+    }
+    await refresh();
+  }
+
   Future<void> updateAddress(String address) async {
     final current = desktop!;
     final candidate = DesktopConnection.fromJson(current.toJson())
@@ -981,9 +1152,7 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
       final file = File('${root.path}/$id/snapshot.json');
       // 电脑已接单后就记住任务；即使下一次取结果断线，重开应用也会继续跟进。
       if (receipt is Map && receipt['task'] is Map) {
-        final saved = await file.exists()
-            ? Map<String, dynamic>.from(jsonDecode(await file.readAsString()))
-            : <String, dynamic>{};
+        final saved = await readCachedSnapshot(file);
         saved['task'] = receipt['task'];
         await writeJson(file, saved);
         record['snapshot'] = id == viewedMeetingId
@@ -993,7 +1162,7 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
       final snapshot = Map<String, dynamic>.from(
         await connection.call('GET', '/meetings/$id/snapshot'),
       );
-      await writeJson(file, snapshot);
+      await _saveSnapshot(file, id, snapshot);
       if (live?['id'] == id) live = {...live!, 'snapshot': snapshot};
       if (engine?.store.meta['id'] == id) engine!.snapshot = snapshot;
     } finally {
@@ -1032,6 +1201,9 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
         if (await file.exists()) await file.delete();
       }
       meetings.removeWhere((m) => m['id'] == id);
+      _phoneNotes.remove(id);
+      _snapshots.remove(id);
+      _refreshedSnapshots.remove(id);
     } finally {
       busy = false;
       notifyListeners();

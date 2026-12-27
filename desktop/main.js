@@ -23,6 +23,7 @@ const {
   mkdir,
   open,
   readFile,
+  readdir,
   realpath,
   rm,
   stat,
@@ -35,6 +36,7 @@ const path = require('node:path');
 const { fileURLToPath, pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
+const { templates: builtins } = require('../frontend/prompt-library.js');
 const {
   markdownTarget,
   syncMarkdown,
@@ -331,9 +333,29 @@ const workerEvent = z
     payload: z.record(z.string(), z.unknown()),
   })
   .strict();
-const workerMessage = z.union([workerResponse, workerEvent]);
-const summaryTemplate = z.enum(['general', 'weekly', 'interview', 'review']);
+const glossaryPage = z
+  .object({
+    id: z.string().min(1),
+    field: z.enum(['entries', 'mentions', 'regeneration']),
+    offset: z.number().int().nonnegative(),
+    rows: z.array(z.record(z.string(), z.unknown())).min(1).max(512),
+  })
+  .strict();
+const workerMessage = z.union([workerResponse, workerEvent, glossaryPage]);
+const summaryTemplate = z.enum(Object.keys(builtins.summary));
+const scenarioText = z
+  .string()
+  .max(4000)
+  .refine((text) => text.trim().length > 0);
+const summarySnapshot = z
+  .object({
+    name: z.string().trim().min(1).max(64),
+    text: scenarioText,
+  })
+  .strict();
 const meetingStart = z.object({
+  meeting_context: z.string().trim().max(2000).optional(),
+  summary_snapshot: summarySnapshot.optional(),
   summary_template: summaryTemplate.optional(),
   title: z.string().trim().min(1).max(120),
   // 语言由后端按空值兜底成 auto；这里不接受 ''/null，避免两端对同一个语义有两种判断。
@@ -427,7 +449,16 @@ const llmRequest = z
     message: 'Endpoint is required for remote providers',
     path: ['endpoint'],
   });
-// 单套生效配置，但每个供应商的模型/地址/密钥引用分别留存，切换供应商不会丢已填内容。
+const serviceProfiles = z
+  .array(
+    z.object({
+      name: z.string().trim().min(1).max(64),
+      provider: z.enum(summaryProviderIds),
+      entry: summaryProviderEntry,
+    }),
+  )
+  .max(200)
+  .optional();
 const summaryLanguage = z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru', 'ar']);
 function mobileSummaryLanguage(config, language) {
   const fallback = desktop.state?.locale || app.getLocale().split('-')[0];
@@ -439,6 +470,7 @@ const summaryConfig = z.object({
   language: summaryLanguage.optional(),
   provider: z.enum(summaryProviderIds),
   // partialRecord：只有用户配置过的供应商才出现在这里；z.record 在 zod 4 里要求键穷尽。
+  profiles: serviceProfiles,
   providers: z.partialRecord(z.enum(summaryProviderIds), summaryProviderEntry),
 });
 // 实时 AI 辅助笔记：api_key 由 key_reference 在主进程解析。
@@ -455,10 +487,7 @@ const aiNoteStart = z
       .optional(),
     proactivity: z.enum(['quiet', 'assist', 'auto']).default('assist'),
     language: z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']).default('zh'),
-    prompt: z.object({
-      instructions: z.string().trim().min(1).max(4000),
-      state_labels: z.array(z.string().trim().min(1).max(64)).length(5),
-    }),
+    scenario: scenarioText,
   })
   .refine(({ provider, endpoint }) => !requiresEndpoint(provider) || Boolean(endpoint), {
     message: 'Endpoint is required for remote providers',
@@ -475,7 +504,7 @@ const aiNoteRequest = z.object({
 });
 const aiNoteDismiss = z.object({
   meeting_id: z.string().uuid(),
-  text: z.string().max(400).optional(),
+  text: z.string().max(20000).optional(),
 });
 const aiNoteReconfigure = z.object({
   meeting_id: z.string().uuid(),
@@ -678,6 +707,22 @@ class WorkerClient {
     if (message.id) {
       const pending = this.pending.get(message.id);
       if (!pending) return;
+      // 只在同一请求收到成功的末帧后交付，超时、重启和失败都随请求释放。
+      if (message.field) {
+        const rows = pending.pages?.[message.field];
+        if (!rows || message.offset !== rows.length) throw new Error('Unexpected glossary page');
+        rows.push(...message.rows);
+        this.armTimeout(message.id);
+        return;
+      }
+      if (message.ok && pending.pages) {
+        for (const [key, rows] of Object.entries(pending.pages)) {
+          const count = message.result[key];
+          if (!rows.length && typeof count !== 'number') continue;
+          if (rows.length !== count) throw new Error('Incomplete glossary response');
+          message.result[key] = rows;
+        }
+      }
       this.pending.delete(message.id);
       clearTimeout(pending.timer);
       message.ok ? pending.resolve(message.result) : pending.reject(workerError(message));
@@ -778,7 +823,15 @@ class WorkerClient {
       value.payload.compact = true;
     const requestId = `cmd-${++this.sequence}`;
     return new Promise((resolve, reject) => {
-      this.pending.set(requestId, { resolve, reject, type, meetingId: payload.meeting_id });
+      let pages;
+      if (['glossary.list', 'glossary.update', 'glossary.export'].includes(type)) {
+        value.glossary_pages = true;
+        pages =
+          type === 'glossary.export'
+            ? { entries: [] }
+            : { entries: [], mentions: [], regeneration: [] };
+      }
+      this.pending.set(requestId, { resolve, reject, type, meetingId: payload.meeting_id, pages });
       this.armTimeout(requestId);
       try {
         const line = `${JSON.stringify({ id: requestId, ...value })}\n`;
@@ -1248,6 +1301,7 @@ const aiAssistConfig = z.object({
   enabled: z.boolean(),
   proactivity: z.enum(['quiet', 'assist', 'auto']),
   provider: z.enum(summaryProviderIds),
+  profiles: serviceProfiles,
   providers: z.partialRecord(z.enum(summaryProviderIds), summaryProviderEntry),
 });
 const aiAssistConfigV1 = z.object({
@@ -1291,6 +1345,50 @@ async function writeAiAssistConfig(config) {
     aiAssistConfigPath(),
     `${JSON.stringify(aiAssistConfig.parse(config), null, 2)}\n`,
   );
+}
+
+// 仅在启动时、接收界面和手机任务前回收。运行中的推理和待执行任务仍可能持有旧引用。
+async function pruneProviderSecrets() {
+  const directory = path.join(dataDir(), 'secrets');
+  const used = new Set();
+  try {
+    if (!(await lstat(directory)).isDirectory()) return;
+    for (const [file, schema] of [
+      [summaryConfigPath(), summaryConfig],
+      [aiAssistConfigPath(), aiAssistConfig],
+    ]) {
+      const text = await readFile(file, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (text === undefined) continue;
+      const raw = JSON.parse(text);
+      if (schema === aiAssistConfig && aiAssistConfigV1.strict().safeParse(raw).success) continue;
+      // 无法可靠识别任何一份配置时不回收，避免损坏或较新版本配置丢失凭据。
+      if (!schema.strict().safeParse(raw).success) return;
+      const entrySchema = summaryProviderEntry.strict();
+      const profileSchema = serviceProfiles.unwrap().element.strict();
+      for (const entry of Object.values(raw.providers)) {
+        if (!entrySchema.safeParse(entry).success) return;
+        used.add(entry.keyReference);
+      }
+      for (const profile of raw.profiles || []) {
+        if (
+          !profileSchema.safeParse(profile).success ||
+          !entrySchema.safeParse(profile.entry).success
+        )
+          return;
+        used.add(profile.entry.keyReference);
+      }
+    }
+    const generated =
+      /^(?:summary|ai-assist)-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.key$/;
+    for (const file of await readdir(directory, { withFileTypes: true })) {
+      if (file.isFile() && generated.test(file.name) && !used.has(file.name.slice(0, -4)))
+        await rm(path.join(directory, file.name));
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn('无法清理旧模型密钥，已保留剩余文件。');
+  }
 }
 
 async function copyExportIntoDirectory(source, directory) {
@@ -1705,7 +1803,11 @@ function registerIpc() {
     return result;
   });
   // 仅允许导入由文件选择器或真实拖入 File 选中的路径；选择阶段不创建会议。
-  let selectedImportAudio = null;
+  const selectedImportAudio = new Map();
+  const importKey = z.string().max(64).optional().default('');
+  handleIpc('meeting.release-audio', (_, payload) => {
+    selectedImportAudio.delete(importKey.parse(payload.draftKey));
+  });
   const audioImportFilters = [
     { name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'flac', 'aac', 'ogg'] },
   ];
@@ -1721,16 +1823,18 @@ function registerIpc() {
       throw new Error('Unsupported audio file');
     const metadata = await stat(file);
     if (!metadata.isFile() || metadata.size === 0) throw new Error('Invalid audio file');
-    selectedImportAudio = file;
+    selectedImportAudio.set(importKey.parse(payload.draftKey), file);
     return { path: file, name: path.basename(file), size: metadata.size };
   });
   handleIpc('meeting.import', async (_, payload) => {
     const value = meetingStart
       .extend({ path: z.string().optional(), meeting_date: z.iso.date().nullable().optional() })
       .parse(payload);
+    const key = importKey.parse(payload.draftKey);
+    const file = selectedImportAudio.get(key);
     const selected =
-      selectedImportAudio && value.path === selectedImportAudio
-        ? { canceled: false, filePaths: [selectedImportAudio] }
+      file && value.path === file
+        ? { canceled: false, filePaths: [file] }
         : await dialog.showOpenDialog({
             properties: ['openFile'],
             filters: audioImportFilters,
@@ -1740,7 +1844,7 @@ function registerIpc() {
       ...value,
       path: selected.filePaths[0],
     });
-    selectedImportAudio = null;
+    if (selectedImportAudio.get(key) === file) selectedImportAudio.delete(key);
     resetFloatingCaptionState();
     return result;
   });
@@ -1804,6 +1908,75 @@ function registerIpc() {
   const termScope = z.object({ workspace_id: z.union([z.literal(''), z.string().uuid()]) });
   const termFlags = z.object({ post_replace: z.boolean(), hotword: z.boolean() });
   const termText = z.string().trim().min(1).max(80);
+  const {
+    schemas: agentSchemas,
+    glossaryFiles,
+    glossaryFileBytes,
+  } = require('./agent-contract.cjs');
+  const glossaryFilters = [{ name: 'JSON', extensions: ['json'] }];
+  handle('glossary.import', agentSchemas['glossary.import']);
+  handleIpc('glossary.pick', async (event) => {
+    const pick = await dialog.showOpenDialog(NativeWindow.fromWebContents(event.sender), {
+      filters: glossaryFilters,
+      properties: ['openFile'],
+    });
+    if (pick.canceled || !pick.filePaths.length) return;
+    const file = pick.filePaths[0];
+    const info = await lstat(file);
+    if (!info.isFile() || info.size > glossaryFileBytes)
+      throw new Error('Expected a JSON file up to 8 MiB');
+    try {
+      const data = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+      return agentSchemas['glossary.import'].shape.entries.parse(
+        Array.isArray(data) ? data : data?.entries,
+      );
+    } catch {
+      throw new Error('Expected JSON with 1–2000 entries [{ "name": "...", "meaning": "..." }]');
+    }
+  });
+  handleIpc('glossary.template', async (event) => {
+    const pick = await dialog.showSaveDialog(NativeWindow.fromWebContents(event.sender), {
+      filters: glossaryFilters,
+      defaultPath: 'glossary-template.json',
+    });
+    if (pick.canceled || !pick.filePath) return false;
+    if (!/\.json$/i.test(pick.filePath)) throw new Error('Expected a .json file');
+    const [template] = glossaryFiles([
+      { name: 'API', meaning: 'Application Programming Interface' },
+      { name: 'SDK', meaning: 'Software Development Kit' },
+    ]);
+    await writeAtomicFile(pick.filePath, template.text);
+    return true;
+  });
+  handleIpc('glossary.export', async (event, payload) => {
+    const target = agentSchemas['glossary.export'].parse(payload);
+    const data = await worker.request('glossary.export', target);
+    const files = glossaryFiles(data.entries);
+    const destinations = new Set();
+    let saved = 0;
+    for (const [index, file] of files.entries()) {
+      const suffix = files.length > 1 ? `-${index + 1}-of-${files.length}` : '';
+      const pick = await dialog.showSaveDialog(NativeWindow.fromWebContents(event.sender), {
+        filters: glossaryFilters,
+        defaultPath: `glossary${suffix}.json`,
+      });
+      if (pick.canceled || !pick.filePath)
+        return saved ? { saved, total: data.entries.length } : undefined;
+      if (!/\.json$/i.test(pick.filePath)) throw new Error('Expected a .json file');
+      // 分批保存时，即使用户在系统面板确认替换，也不能覆盖本次已写入的分片。
+      if (files.length > 1) {
+        const folder = await realpath(path.dirname(pick.filePath));
+        const targetPath = path.join(folder, path.basename(pick.filePath));
+        const key =
+          process.platform === 'linux' ? targetPath : targetPath.normalize('NFC').toLowerCase();
+        if (destinations.has(key)) return { saved, total: data.entries.length, duplicate: true };
+        destinations.add(key);
+      }
+      await writeAtomicFile(pick.filePath, file.text);
+      saved += file.count;
+    }
+    return saved;
+  });
   handle('glossary.list', z.object({}), 'glossary.list');
   const glossaryEntry = termScope.extend({
     workspace_id: z.union([z.literal(''), z.literal('public'), z.string().uuid()]),
@@ -1879,7 +2052,11 @@ function registerIpc() {
     }),
     'workspace.update',
   );
-  handle('workspace.delete', z.object({ workspace_id: z.string() }), 'workspace.delete');
+  handle(
+    'workspace.delete',
+    z.object({ workspace_id: z.string(), protected_meeting_id: z.string().min(1).optional() }),
+    'workspace.delete',
+  );
   handle(
     'workspace.assign',
     z.object({ meeting_id: z.string().uuid(), workspace_id: z.string().uuid().nullable() }),
@@ -1948,28 +2125,33 @@ function registerIpc() {
   );
   handle('storage.cleanup', z.object({}), 'storage.cleanup');
   handle('settings.advanced.get', z.object({}), 'settings.advanced.get');
-  handle('prompts.get', z.object({}).strict(), 'prompts.get');
-  const promptKind = z.enum(['summary', 'ai_note', 'translation']);
-  const promptText = z
-    .string()
-    .max(4000)
-    .refine((text) => text.trim().length > 0);
+  handle('prompts.summary-snapshot', id);
+  const promptKind = z.enum(Object.keys(builtins));
   const templates = z
     .array(
-      z
-        .object({ kind: promptKind, name: z.string().trim().min(1).max(64), text: promptText })
-        .strict(),
+      z.union([
+        z
+          .object({ kind: promptKind, name: z.string().trim().min(1).max(64), text: scenarioText })
+          .strict(),
+        z
+          .object({ kind: promptKind, builtin: z.string(), text: scenarioText })
+          .strict()
+          .refine((row) => Object.hasOwn(builtins[row.kind], row.builtin)),
+      ]),
     )
-    .max(100)
+    .max(110)
+    .refine((rows) => rows.filter((row) => !row.builtin).length <= 100)
     .refine(
-      (rows) => new Set(rows.map(({ kind, name }) => kind + ':' + name)).size === rows.length,
+      (rows) =>
+        new Set(rows.map(({ kind, name, builtin }) => kind + ':' + (builtin || 'custom:' + name)))
+          .size === rows.length,
     );
   const templatePath = () => path.join(dataDir(), 'prompt-templates.json');
-  handleIpc('prompts.templates', async () => {
+  async function readTemplates() {
     try {
       const file = templatePath();
       const info = await lstat(file);
-      // 100 份模板即使按每个 UTF-16 单元 6 字节的 JSON 转义也小于 3 MiB。
+      // 110 份模板即使按每个 UTF-16 单元 6 字节的 JSON 转义也小于 3 MiB。
       if (!info.isFile() || info.size > 3 * 1024 * 1024) throw new Error('Invalid template file');
       return templates.parse(JSON.parse(await readFile(file, 'utf8')));
     } catch (error) {
@@ -1977,17 +2159,25 @@ function registerIpc() {
       // JSON 解析异常可能带有用户原文，不能写入日志或返回界面。
       throw new Error('error.prompt_templates');
     }
-  });
-  handleIpc('prompts.save-templates', async (_, payload) => {
-    const rows = templates.parse(payload);
-    await writeAtomicFile(templatePath(), JSON.stringify(rows, null, 2) + '\n');
-    return rows;
+  }
+  handleIpc('prompts.templates', readTemplates);
+  let templateWrite = Promise.resolve();
+  handleIpc('prompts.save-templates', (_, payload) => {
+    const write = templateWrite.then(async () => {
+      const { rows, expected } = z.object({ rows: templates, expected: templates }).parse(payload);
+      const current = await readTemplates();
+      if (JSON.stringify(expected) !== JSON.stringify(current)) return { conflict: true, current };
+      await writeAtomicFile(templatePath(), JSON.stringify(rows, null, 2) + '\n');
+      return rows;
+    });
+    templateWrite = write.catch(() => {});
+    return write;
   });
   handleIpc('prompts.optimize', async (_, payload) => {
     const { kind, text, provider, model, endpoint, consent } = z
       .object({
         kind: promptKind,
-        text: promptText,
+        text: scenarioText,
         provider: z.enum(summaryProviderIds),
         model: summaryProviderEntry.shape.model,
         endpoint: z.string().url().optional(),
@@ -2018,17 +2208,6 @@ function registerIpc() {
       consent,
     });
   });
-  handle(
-    'prompts.save',
-    z
-      .object({
-        summary: z.string().max(4000),
-        ai_note: z.string().max(4000),
-        translation: z.string().max(4000),
-      })
-      .strict(),
-    'prompts.save',
-  );
   handle(
     'settings.advanced.save',
     z.object({ settings: z.record(z.string(), z.unknown()) }),
@@ -2183,17 +2362,69 @@ function registerIpc() {
   handleIpc('ai-assist.config.save', (_, payload) =>
     saveProviderConfig(payload, aiAssistConfig, writeAiAssistConfig),
   );
-  handleIpc('summary.test', async (_, payload) => {
+  // 读取已保存的密钥前，列表与试连都必须匹配原服务地址和协议。
+  async function onlineServiceConnection(payload) {
     const value = llmRequest.safeExtend({ apiKey: z.string().max(512).optional() }).parse(payload);
-    if (isBuiltInProvider(value.provider)) throw new Error('Online provider required');
+    if (!summaryProviderIds.includes(value.provider) || isBuiltInProvider(value.provider))
+      throw new Error('Online provider required');
+    if (!value.apiKey) {
+      const configs = await Promise.all([readSummaryConfig(), readAiAssistConfig()]);
+      const trusted = configs.some((config) => {
+        if (!config) return false;
+        const saved = configuredSummaryProvider({ ...config, provider: value.provider });
+        return (
+          value.key_reference &&
+          saved?.keyReference === value.key_reference &&
+          saved.endpoint === value.endpoint &&
+          saved.format === value.format
+        );
+      });
+      if (!trusted) throw new Error('API Key is required');
+    }
     const api_key = value.apiKey || (await getSecret(value.key_reference));
     if (!api_key) throw new Error('API Key is required');
+    return { ...value, api_key };
+  }
+  // 只允许主窗口查看对应功能下匹配的已保存服务，不能用任意文件引用读取密钥。
+  handleIpc('summary.reveal-key', async (event, payload) => {
+    const { section, provider, endpoint, key_reference } = z
+      .object({
+        section: z.enum(['summary', 'ai-assist']),
+        provider: z.enum(summaryProviderIds),
+        endpoint: z.string().url().optional(),
+        key_reference: z.string().min(1).max(64),
+      })
+      .strict()
+      .parse(payload);
+    if (
+      !event.sender ||
+      event.sender !== desktop.mainWindow?.webContents ||
+      isBuiltInProvider(provider)
+    )
+      throw new Error('Untrusted IPC sender');
+    const config = section === 'ai-assist' ? await readAiAssistConfig() : await readSummaryConfig();
+    const entry = config?.providers?.[provider];
+    if (entry?.keyReference !== key_reference || entry.endpoint !== endpoint)
+      throw new Error('error.summary.authentication');
+    const key = await getSecret(entry.keyReference);
+    if (!key) throw new Error('error.summary.authentication');
+    return key;
+  });
+  handleIpc('summary.models', async (_, payload) => {
+    const connection = await onlineServiceConnection(payload);
+    try {
+      return await require('../macos/backend/llm-client.cjs').listModels(connection);
+    } catch (error) {
+      if (/^HTTP (401|403)$/.test(error.message)) throw new Error('error.summary.authentication');
+      throw new Error('Model list unavailable');
+    }
+  });
+  handleIpc('summary.test', async (_, payload) => {
+    const connection = await onlineServiceConnection(payload);
     const started = Date.now();
-    await require('../macos/backend/llm-client.cjs').complete(
-      { ...value, api_key },
-      'Reply only OK.',
-      { timeout: 30 },
-    );
+    await require('../macos/backend/llm-client.cjs').complete(connection, 'Reply only OK.', {
+      timeout: 30,
+    });
     return { elapsed_ms: Date.now() - started };
   });
   handleIpc('summary.generate', async (_, payload) => {
@@ -2201,7 +2432,9 @@ function registerIpc() {
       .extend({
         ...llmRequest.shape,
         context_size: z.number().int().min(1024).max(65536).optional(),
+        skip_background: z.boolean().optional(),
         template: summaryTemplate.optional(),
+        summary_snapshot: summarySnapshot.optional(),
         language: summaryLanguage.default('en'),
         consent: z.literal(true),
       })
@@ -2212,7 +2445,12 @@ function registerIpc() {
       .parse(payload);
     const api_key = await getSecret(value.key_reference);
     if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
-    return worker.request('summary.generate', { ...value, api_key, analyze_terms: true });
+    return worker.request('summary.generate', {
+      ...value,
+      api_key,
+      analyze_terms: true,
+      report_budget: true,
+    });
   });
   handleIpc('summary.save', async (_, payload) =>
     worker.request(
@@ -2235,6 +2473,7 @@ function registerIpc() {
   handleIpc('translation.generate', async (_, payload) => {
     const value = id
       .extend({
+        scenario: scenarioText,
         segment_id: z.string(),
         segment: z
           .object({
@@ -2259,6 +2498,7 @@ function registerIpc() {
     return worker.request('ai-note.start', { ...value, api_key });
   });
   handleIpc('ai-note.stop', (_, payload) => worker.request('ai-note.stop', id.parse(payload)));
+  handle('ai-note.template', id.extend({ scenario: scenarioText }));
   handleIpc('ai-note.typing', (_, payload) =>
     worker.request('ai-note.typing', aiNoteTyping.parse(payload)),
   );
@@ -3013,6 +3253,7 @@ app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  await pruneProviderSecrets();
   registerNoteImageProtocol();
   mobileServer = new MobileServer({
     // 端到端测试使用临时端口，避免与正在运行的桌面端争用。

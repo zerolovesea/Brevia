@@ -463,6 +463,31 @@ test('Import cancellation uses the actual meeting id and removes unfinished conv
   assert.equal(w.store.one('SELECT id FROM meetings WHERE id=?', task.meetingId), null);
   assert.equal(w.tasks.hasAny(), false);
 });
+test('删除工作区按事务内归属保护编辑，返回实际移入回收站的会议', async (t) => {
+  const { w } = await setup(t);
+  const workspace = w.store.createWorkspace({ name: '目标工作区' });
+  const create = (title, workspace_id) =>
+    w.store.createMeeting({ title, workspace_id, language: 'zh', refined_model_id: 'test' }).id;
+  const first = create('原成员', workspace.id);
+  const draft = create('正在编辑', null);
+  const movedOut = create('移出工作区', workspace.id);
+  const deleted = create('已在回收站', workspace.id);
+  w.store.softDelete(deleted);
+  const remove = () =>
+    w.handlers['workspace.delete']({ workspace_id: workspace.id, protected_meeting_id: draft });
+  // 模拟等待后台任务退出时收到另一端的归属变更。
+  w.cancelMeetingTasks = async () => w.store.assignMeetingToWorkspace(draft, workspace.id);
+  await assert.rejects(remove(), { code: 'error.meeting.editing' });
+  assert.ok(w.store.getWorkspace(workspace.id));
+  assert.ok(w.store.meetingExists(first) && w.store.meetingExists(draft));
+  w.cancelMeetingTasks = () => assert.fail('已知存在编辑冲突时不能取消任务');
+  await assert.rejects(remove(), { code: 'error.meeting.editing' });
+  w.store.assignMeetingToWorkspace(draft, null);
+  w.cancelMeetingTasks = async () => w.store.assignMeetingToWorkspace(movedOut, null);
+  assert.deepEqual(await remove(), { meeting_ids: [first] });
+  assert.equal(w.store.meetingExists(first), false);
+  assert.ok(w.store.meetingExists(movedOut) && w.store.meetingExists(draft));
+});
 test('Phone retransmission never resurrects a deleted meeting', async (t) => {
   const { w } = await setup(t);
   await start(w, 'deleted-mobile');

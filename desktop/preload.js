@@ -50,8 +50,7 @@ contextBridge.exposeInMainWorld('brevia', {
   maintain: invoke('app.maintain'),
   appInfo: { version: invoke('app.version') },
   prompts: {
-    get: invoke('prompts.get'),
-    save: invoke('prompts.save'),
+    summarySnapshot: invoke('prompts.summary-snapshot'),
     templates: invoke('prompts.templates'),
     saveTemplates: invoke('prompts.save-templates'),
     optimize: invoke('prompts.optimize'),
@@ -82,8 +81,12 @@ contextBridge.exposeInMainWorld('brevia', {
   },
   meeting: {
     start: invoke('meeting.start'),
-    selectAudio: (file) =>
-      invoke('meeting.select-audio')(file ? { path: webUtils.getPathForFile(file) } : {}),
+    selectAudio: (file, draftKey) =>
+      invoke('meeting.select-audio')({
+        draftKey,
+        ...(file ? { path: webUtils.getPathForFile(file) } : {}),
+      }),
+    releaseAudio: invoke('meeting.release-audio'),
     import: invoke('meeting.import'),
     audio: invoke('meeting.audio'),
     pause: invoke('meeting.pause'),
@@ -115,6 +118,10 @@ contextBridge.exposeInMainWorld('brevia', {
   },
   speaker: { rename: invoke('speaker.rename') },
   glossary: {
+    pickTerms: invoke('glossary.pick'),
+    saveTemplate: invoke('glossary.template'),
+    import: invoke('glossary.import'),
+    export: invoke('glossary.export'),
     list: invoke('glossary.list'),
     source: invoke('glossary.source'),
     audio: invoke('glossary.audio'),
@@ -172,6 +179,8 @@ contextBridge.exposeInMainWorld('brevia', {
     cancel: invoke('task.cancel'),
   },
   summary: {
+    models: invoke('summary.models'),
+    revealKey: invoke('summary.reveal-key'),
     test: invoke('summary.test'),
     generate: invoke('summary.generate'),
     save: invoke('summary.save'),
@@ -183,6 +192,7 @@ contextBridge.exposeInMainWorld('brevia', {
   aiNote: {
     start: invoke('ai-note.start'),
     stop: invoke('ai-note.stop'),
+    template: invoke('ai-note.template'),
     typing: invoke('ai-note.typing'),
     request: invoke('ai-note.request'),
     dismiss: invoke('ai-note.dismiss'),

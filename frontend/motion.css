@@ -34,16 +34,16 @@ html
 html :is(button, [role="button"]):is(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
   scale: 1;
 }
-/* 聚焦统一不画外圈；键盘导航由底色与下划线提示当前位置。 */
-html :is(:focus, :focus-visible, :focus-within) {
-  outline: none !important;
+/* 键盘导航使用底色与内侧焦点环，避免移动布局。 */
+:where(:focus) {
+  outline: none;
 }
 html[data-keyboard-navigation]
   :is(button, summary, a[href], [role="button"], [tabindex="0"]):focus-visible {
   background-color: var(--color-selected, #eaeaea);
   color: var(--color-text, #222222);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 2px var(--library-link, var(--color-text));
 }
 html[data-keyboard-navigation]
   :is(input, textarea, select, [contenteditable="true"]):focus-visible {
@@ -54,8 +54,8 @@ html[data-keyboard-navigation]
 html[data-keyboard-navigation]
   label:has(input:is([type="checkbox"], [type="radio"]):focus-visible) {
   background-color: var(--color-selected, #eaeaea);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 2px var(--library-link, var(--color-text));
 }
 html body.onboarding-handoff .app-shell {
   display: grid;
@@ -130,11 +130,8 @@ html :is(.save-state, .summary-feedback, .ai-suggestion-card) {
 html .processing-bar > i {
   transition: transform var(--motion-feedback) linear;
 }
-html :is(.toast, .caption-text, .caption-controls) {
+html :is(.caption-text, .caption-controls) {
   transition: opacity var(--motion-feedback) var(--motion-ease-out);
-}
-html .toast:not(.visible) {
-  transition-duration: var(--motion-menu-exit);
 }
 /* 滚动触发的页头收缩直接稳定布局，不连续插值字体、间距与高度。 */
 html
@@ -244,4 +241,47 @@ html[data-motion-paused] *,
 html[data-motion-paused] *::before,
 html[data-motion-paused] *::after {
   animation-play-state: paused !important;
+}
+/* 分段控件共享移动底板，浮层的定位、文字和点击区域不参与位移。 */
+html
+  body
+  :is(
+    .prompt-tabs,
+    .prepare-prompt-tasks,
+    .tabbar-tabs,
+    .settings-tabs,
+    .glossary-sensitivity .flow-select-options
+  ):has(> .motion-selection) {
+  position: relative;
+  isolation: isolate;
+  & > .motion-selection {
+    position: absolute;
+    display: block;
+    pointer-events: none;
+    z-index: -1;
+    transform-origin: left center;
+    background: var(--color-overlay);
+    box-shadow: 0 1px 4px #0002;
+  }
+  & > button:is([aria-pressed], [aria-selected], [aria-checked]) {
+    background: transparent !important;
+    box-shadow: none !important;
+    transition-property: color;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.prepare-prompt-choice, .prompt-choices) button[aria-pressed="true"] > svg,
+  .template-default svg {
+    animation: brevia-mark-in var(--motion-state) var(--motion-ease-out);
+  }
+}
+@keyframes brevia-mark-in {
+  from {
+    opacity: 0;
+    scale: 0.75;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
 }

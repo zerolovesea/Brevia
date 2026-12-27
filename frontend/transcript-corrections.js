@@ -415,7 +415,7 @@ async function openWorkspaceTerms(workspaceId, anchor) {
   panel.innerHTML = `<header class="ui-dialog-header"><div><h2>${t('工作区词典')}</h2><small>${e(getWorkspaceName(workspaceId))}</small></div><button class="modal-close" type="button" data-term-close aria-label="${t('关闭')}">${interfaceIcon('close')}</button></header>
   <div class="term-list"></div><form class="term-form"><label>${t('识别错写')}<input name="wrong" required maxlength="80" autocomplete="off" /></label><label>${t('正确术语')}<input name="correct" required maxlength="80" autocomplete="off" /></label>
   <div class="term-options"><span>${interfaceIcon('search')}${t('搜索别名')}</span>${termFlagsMarkup(false, false)}</div>
-  <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-danger" data-term-remove hidden>${t('删除')}</button><button type="button" class="text-button" data-term-reset hidden>${t('取消')}</button><button type="submit" class="modal-action">${t('保存')}</button></div></form>`;
+  <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-danger" data-hold="${e(t('移除后，此词条将不再生效。'))}" data-term-remove hidden>${t('删除')}</button><button type="button" class="text-button" data-term-reset hidden>${t('取消')}</button><button type="submit" class="modal-action">${t('保存')}</button></div></form>`;
   const form = panel.querySelector('form');
   const supported = modelCatalog
     .filter((m) => m.supports_hotwords && !m.retired)
@@ -478,12 +478,7 @@ async function openWorkspaceTerms(workspaceId, anchor) {
     if (item) edit(rows[Number(item.dataset.termIndex)]);
     if (event.target.closest('[data-term-reset]')) edit(null);
     if (event.target.closest('[data-term-remove]')) {
-      openConfirmation(
-        t('删除'),
-        `${form.elements.wrong.value} → ${form.elements.correct.value} · ${t('移除后，此词条将不再生效。')}`,
-        () => save(true),
-        event.target.closest('button'),
-      );
+      void save(true);
     }
   });
   form.addEventListener('submit', (event) => {

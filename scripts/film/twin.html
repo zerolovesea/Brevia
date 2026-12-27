@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <title>Brevia · 产品设计周会</title>
+    <link rel="stylesheet" href="/frontend/desktop-shell.css" />
+    <link rel="stylesheet" href="./twin.css" />
+    <script src="/frontend/ui-components.js"></script>
+  </head>
+  <body>
+    <main id="surface" class="surface"></main>
+    <script type="module">
+      import { storyAt } from './scene.mjs';
+
+      const surface = document.getElementById('surface');
+      const icon = interfaceIcon;
+      const tab = (name, glyph, current) =>
+        `<span class="tab${current ? ' selected' : ''}">${icon(glyph)}${name}</span>`;
+
+      function live({ speakers, timer }) {
+        return `
+          <header class="toolbar">
+            <h2 class="live-title">${icon('waveform')} 实时转写</h2>
+            <span class="recording"><i></i>正在录制 <time>${timer}</time></span>
+          </header>
+          <div class="segments">
+            ${speakers.map(({ name, time, text, active }) => `
+              <article class="segment${active ? ' active' : ''}">
+                <header class="speaker">
+                  <span class="avatar">${icon('person')}</span>
+                  <b>${name}</b><time>${time}</time>
+                </header>
+                <p>${text}</p>
+              </article>`).join('')}
+          </div>
+          <footer class="controls">
+            <span class="control">${icon('pause')} 暂停</span>
+            <span class="control stop">${icon('stop')} 结束会议</span>
+          </footer>`;
+      }
+
+      function summary({ stage, parts, verifying, ready }) {
+        const writing = stage === 'writing';
+        const status = verifying ? '正在核对引用' : 'AI 正在生成会议纪要';
+        return `
+          <header class="toolbar">
+            <nav>
+              ${tab('会议纪要', 'document', true)}
+              ${tab('笔记', 'notebook', false)}
+              ${tab('逐字稿', 'waveform', false)}
+            </nav>
+            <span class="status${writing ? ' generating' : ''}">
+              ${icon(writing ? 'ai' : 'check')} ${writing ? status : '已保存'}
+            </span>
+          </header>
+          ${writing ? `
+            ${verifying ? '' : `
+            <article class="summary progress">
+              <header><h2>阶段要点</h2><span>正在整理片段 · ${parts}/2</span></header>
+              <ul>
+                <li>简化首次使用流程，先完成录音。</li>
+                ${parts === 2 ? '<li>林晓周五前完成新版原型。</li>' : ''}
+              </ul>
+            </article>`}` : `
+            <article class="summary" style="opacity:${ready};transform:translateY(${5 * (1 - ready)}px)">
+              <h2>新手体验</h2>
+              <h3>决定</h3>
+              <p class="decision">首次使用先完成录音，其余功能稍后介绍。</p>
+              <span class="citation"><time>00:08</time> 引用 1 段 ${icon('chevron-down')}</span>
+              <h3 class="todo">待办</h3>
+              <p class="decision">林晓 · 周五前完成新版原型。</p>
+              <span class="citation"><time>00:12</time> 引用 1 段 ${icon('chevron-down')}</span>
+            </article>`}`;
+      }
+
+      window.renderAt = (t) => {
+        const state = storyAt(t);
+        surface.innerHTML = `
+          <header class="meeting">
+            <h1>产品设计周会</h1>
+            <div class="meta">${icon('folder')} 产品团队 <span>${icon('check')} 已保存</span></div>
+          </header>
+          <section class="panel">${state.stage === 'live' ? live(state) : summary(state)}</section>`;
+        return state;
+      };
+      window.renderAt(0);
+    </script>
+  </body>
+</html>

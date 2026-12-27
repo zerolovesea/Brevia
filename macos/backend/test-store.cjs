@@ -9,6 +9,7 @@ const { wavInfo } = require('./audio-io.cjs');
 const { TaskRegistry, TaskControl } = require('./tasks.cjs');
 const { createExportHandlers } = require('./worker-exports.cjs');
 const evidence = require('./meeting-evidence.cjs');
+const { glossaryFiles, schemas } = require('../../desktop/agent-contract.cjs');
 function setup(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-store-test-')),
     store = new Store(root);
@@ -290,9 +291,9 @@ test('Evidence references, fenced code, headings and dates preserve original beh
     '- Cause：缺少资源 [[cause:S1]]',
     fixture.segments,
   );
-  assert.equal(cleaned, '- 缺少资源 〔00:01〕');
+  assert.equal(cleaned, '- Cause：缺少资源 〔00:01〕');
   assert.equal(cause.line, cleaned);
-  assert.equal(cause.text, '缺少资源');
+  assert.equal(cause.text, 'Cause：缺少资源');
   for (const [text, expected] of fixture.repair)
     assert.equal(evidence.normalizeSummaryMarkdown(text), expected);
   for (const [text, date, expected] of fixture.dates)
@@ -306,13 +307,12 @@ test('Evidence references, fenced code, headings and dates preserve original beh
   assert.equal(claims[0].status, 'changed');
 });
 test('Structured causes require both sides of a stated relation in the cited speech', () => {
-  const headings = evidence.SUMMARY_HEADINGS.zh;
   const parse = (speech, row) =>
     evidence.parseClaims(
-      '## ' + headings[2] + '\n### 延期\n- ' + row,
+      '## 复盘\n### 延期\n- ' + row,
       [{ id: 'sample', text: speech, start_ms: 0 }],
       true,
-      headings,
+      { verifyRelations: true },
     )[1][0];
   assert.equal(
     parse('资源不足导致项目延期。', '资源不足导致项目延期 [[conclusion:S1]]').section,
@@ -329,14 +329,13 @@ test('Structured causes require both sides of a stated relation in the cited spe
     assert.equal(parse(speech, row).kind, 'conclusion');
 });
 test('Result headings accept a reason after a speech pause and reject reversed or speculative edges', () => {
-  const headings = evidence.SUMMARY_HEADINGS.zh;
   const kind = (speech, outcome, reason) =>
     evidence
       .parseClaims(
-        '## ' + headings[2] + '\n### ' + outcome + '\n- ' + reason + ' [[cause:S1]]',
+        '## 复盘\n### ' + outcome + '\n- ' + reason + ' [[cause:S1]]',
         [{ id: 'x', start_ms: 0, text: speech }],
         true,
-        headings,
+        { verifyRelations: true },
       )[1]
       .at(-1).kind;
   assert.equal(kind('整体还是收缩了。因为预算有限。', '整体收缩', '预算有限'), 'cause');
@@ -344,29 +343,46 @@ test('Result headings accept a reason after a speech pause and reject reversed o
   assert.equal(kind('整体还是收缩了。可能因为预算有限。', '整体收缩', '预算有限'), 'conclusion');
   assert.equal(kind('整体还是收缩了？因为预算有限？', '整体收缩', '预算有限'), 'conclusion');
 });
-test('Recover a cited cause only for a unique matching discussion, preserving uncertainty', () => {
-  const headings = evidence.SUMMARY_HEADINGS.zh;
+test('Headings can carry evidence and a reason can refer to a custom heading', () => {
+  const src = { id: 's', text: '计划延期。因为资源紧张。', start_ms: 1000 };
+  const [markdown, claims] = evidence.parseClaims(
+    '# 计划延期 [[conclusion:S1]]\n- 因为资源紧张。 [[cause:S1]]',
+    [src],
+    true,
+    { verifyRelations: true },
+  );
+  assert.doesNotMatch(markdown, /\[\[/);
+  assert.equal(claims[0].text, '计划延期');
+  assert.equal(claims[0].sources[0].segment_id, 's');
+  assert.equal(claims[1].kind, 'cause');
+});
+test('Markdown table headers hide protocol markers without moving the row reference', () => {
+  const raw = '| 预算 | 经费 | [[conclusion:S1]]\n|---|---|\n| 项目 | 1000 | [[conclusion:S1]]';
+  const [text, claims] = evidence.parseClaims(raw, [{ id: 's', text: '预算1000', start_ms: 1000 }]);
+  assert.equal(text.split('\n')[0], '| 预算 | 经费 |');
+  assert.equal(claims.length, 1);
+  assert.equal(claims[0].sources[0].segment_id, 's');
+});
+test('Custom headings never trigger extra prose or inferred citations', () => {
   const source = { id: 's', text: '资源可能不足，导致交付延期。', start_ms: 0 };
-  const topic = '- 可用资源不足，交付延期。';
-  const generate = (discussion) =>
-    evidence
-      .parseClaims(
-        '## ' +
-          headings[1] +
-          '\n- 交付状态 [[conclusion:S1]]\n## ' +
-          headings[2] +
-          '\n' +
-          discussion,
-        [source],
-        true,
-        headings,
-      )[1]
-      .filter((claim) => claim.kind === 'cause');
-  const first = '### 交付进度\n' + topic;
-  const [claim] = generate(first);
-  assert.match(claim.text, /可能不足/);
-  assert.equal(claim.section, '交付延期');
-  assert.deepEqual(generate(first + '\n### 其他进度\n' + topic), []);
+  const raw =
+    '## 重要进度\n- 交付状态 [[conclusion:S1]]\n## 议题讨论\n### 交付进度\n- 可用资源不足，交付延期。';
+  const [markdown, claims] = evidence.parseClaims(raw, [source], true, { verifyRelations: true });
+  assert.equal(markdown, raw.replace(' [[conclusion:S1]]', ' 〔00:00〕'));
+  assert.equal(claims.length, 2);
+  assert.deepEqual(claims[1].sources, []);
+});
+test('Accepted multiline suggestions retain their source only for a unique matching note', () => {
+  const [claim] = evidence.resolveClaims(
+    [{ text: '项目进度\n周五复核', sources: [] }],
+    [],
+    '- 项目进度\n  周五复核',
+    true,
+  );
+  assert.equal(claim.detached, false);
+  for (const md of ['- 项目进度\n周三复核', '- 项目进度\n周五复核\n- 项目进度\n周五复核']) {
+    assert.equal(evidence.resolveClaims([claim], [], md, true)[0].detached, true);
+  }
 });
 test('Audio checkpoints survive reopening, silence gaps and rolled chunks preserve PCM', async (t) => {
   const { root, store } = setup(t);
@@ -1858,6 +1874,439 @@ test('切换翻译语言时保留旧译文并标注过期，失败的更新不�
   assert.deepEqual(stale(), ['a', 'b']);
 });
 
+test('Glossary preview, conflict handling, scope isolation and export preserve term identity', (t) => {
+  const { store } = setup(t);
+  const workspace_id = 'public';
+  const rows = [
+    { name: 'A.B', meaning: 'One' },
+    { name: 'AB', meaning: 'Two' },
+  ];
+  const plan = { workspace_id, entries: [...rows, rows[0], null, {}, { name: ' ', meaning: '' }] };
+  const preview = store.transferGlossary(plan);
+  assert.equal(preview.success, 2);
+  assert.equal(preview.skipped, 1);
+  assert.equal(preview.failed, 3);
+  assert.equal(store.transferGlossary({ workspace_id }).entries.length, 0);
+  store.transferGlossary({ ...plan, preview: false });
+  const exported = store.transferGlossary({ workspace_id });
+  assert.deepEqual(
+    exported.entries.map((row) => ({ ...row })),
+    rows,
+  );
+  assert.ok(
+    !store.transferGlossary({ workspace_id: '' }).entries.some((row) => row.name === 'A.B'),
+  );
+  const meeting = store.createMeeting({ title: 'Terms', language: 'zh', refined_model_id: 'test' });
+  store.run(
+    'INSERT INTO glossary_mentions(meeting_id,original,name,scope) VALUES(?,?,?,?)',
+    meeting.id,
+    'AB',
+    'AB',
+    workspace_id,
+  );
+  const replace = { workspace_id, entries: [{ name: 'AB', meaning: 'Changed' }], preview: false };
+  assert.equal(store.transferGlossary(replace).skipped, 1);
+  assert.equal(store.transferGlossary({ ...replace, preview: true }).rows[0].previous, 'Two');
+  assert.equal(store.transferGlossary({ ...replace, overwrite: true }).success, 1);
+  assert.equal(store.transferGlossary({ workspace_id }).entries[1].meaning, 'Changed');
+  assert.equal(
+    store.one('SELECT revision FROM glossary_revisions WHERE meeting_id=?', meeting.id).revision,
+    1,
+  );
+  assert.throws(() => store.transferGlossary({ workspace_id: 'unknown' }), /unavailable/);
+});
+
+test('已删除工作区不可创建会议，失败不留下录音目录', (t) => {
+  const { store } = setup(t);
+  const workspace = store.createWorkspace({ name: 'Draft' });
+  const payload = {
+    meeting_id: 'draft',
+    title: 'Draft',
+    workspace_id: workspace.id,
+    language: 'en',
+    refined_model_id: 'test',
+  };
+  store.deleteWorkspace(workspace.id);
+  assert.throws(() => store.createMeeting(payload), /Workspace not found/);
+  assert.equal(fs.existsSync(store.meetingDir(payload.meeting_id)), false);
+  assert.equal(store.meetingExists(payload.meeting_id), false);
+  assert.equal(store.createMeeting({ ...payload, workspace_id: null }).workspace_id, null);
+});
+
+function glossarySummary(store) {
+  return (title, text, workspace_id = null, mode = 'tracked') => {
+    const meeting = store.createMeeting({
+      title,
+      language: 'en',
+      refined_model_id: 'test',
+      workspace_id,
+    });
+    const meeting_id = meeting.id;
+    store.saveSegment({ meeting_id, segment_id: 'a', text, start_ms: 0, end_ms: 100 });
+    const glossaryTerms =
+      mode === 'legacy'
+        ? undefined
+        : mode === 'skipped'
+          ? []
+          : store
+              .glossaryContext(meeting, text)
+              .map(({ original, name, meaning }) => [original, name, meaning]);
+    store.saveSummary(meeting_id, { markdown: title }, '', { glossaryTerms });
+    return meeting_id;
+  };
+}
+
+test('术语变化只影响实际使用该释义的纪要，兼容直接命中、别名、旧稿及工作区覆盖', (t) => {
+  const { store } = setup(t);
+  const local = store.createWorkspace({ name: 'Local' }).id;
+  const put = (workspace_id, meaning) =>
+    store.updateGlossary({ workspace_id, action: 'save', name: 'Arc', meaning });
+  put('', 'global');
+  put(local, 'local');
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', '', 'Alias', 'Arc');
+  const make = glossarySummary(store);
+  make('direct', 'Arc');
+  make('alias', 'Alias');
+  make('old', 'Arc', null, 'legacy');
+  make('overridden', 'Arc', local);
+  make('unrelated', 'Other');
+  make('excluded by budget', 'Arc', null, 'skipped');
+  const changed = () =>
+    store
+      .glossary()
+      .regeneration.map((m) => m.title)
+      .sort();
+  store.transferGlossary({
+    workspace_id: '',
+    entries: [{ name: 'Arc', meaning: 'global v2' }],
+    overwrite: true,
+    preview: false,
+  });
+  assert.deepEqual(changed(), ['alias', 'direct', 'old']);
+  put(local, 'local v2');
+  assert.deepEqual(changed(), ['alias', 'direct', 'old', 'overridden']);
+  const pending = make('changed during generation', 'Other');
+  store.saveSummary(pending, { markdown: 'pending' }, '', {
+    glossaryTerms: [['Arc', 'Arc', 'global']],
+  });
+  assert.ok(changed().includes('changed during generation'));
+  make('new override', 'Arc');
+  put('public', 'public');
+  assert.ok(changed().includes('new override'));
+});
+
+test('共享别名改绑只提示曾使用旧映射的纪要，直接命中和本地覆盖不受影响', (t) => {
+  const { store } = setup(t);
+  const make = glossarySummary(store);
+  const other = store.createWorkspace({ name: 'Other' }).id;
+  const resolve = (meeting_id, name, workspace_id = '') =>
+    store.updateGlossary({
+      action: 'resolve',
+      meeting_id,
+      workspace_id,
+      original: 'OTC',
+      name,
+      meaning: 'same',
+    });
+  const pending = (title) => {
+    const m = store.createMeeting({ title, language: 'en', refined_model_id: 'test' });
+    store.saveSegment({ meeting_id: m.id, segment_id: 'a', text: 'OTC', start_ms: 0, end_ms: 100 });
+    store.run('INSERT INTO glossary_mentions(meeting_id,original) VALUES(?,?)', m.id, 'OTC');
+    return m;
+  };
+  const a = pending('confirmed');
+  const b = pending('new');
+  resolve(a.id, 'Alpha');
+  store.saveSummary(a.id, { markdown: 'Alpha', glossary_revision: 1 }, '', {
+    glossaryTerms: [['OTC', 'Alpha', 'same']],
+  });
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', other, 'OTC', 'Alpha');
+  make('shadowed', 'OTC', other);
+  make('direct', 'Alpha');
+  make('legacy', 'OTC', null, 'legacy');
+  make('skipped', 'OTC', null, 'skipped');
+  const ignored = make('ignored', 'OTC', null, 'legacy');
+  store.run('INSERT INTO glossary_mentions(meeting_id,original) VALUES(?,?)', ignored, 'OTC');
+  store.updateGlossary({ action: 'dismiss', meeting_id: ignored, original: 'OTC' });
+  const changed = () =>
+    store
+      .glossary()
+      .regeneration.map((m) => m.title)
+      .sort();
+  assert.deepEqual(changed(), []);
+  resolve(b.id, 'Beta');
+  assert.equal(store.glossaryContext(a, 'OTC')[0].name, 'Beta');
+  assert.equal(store.glossary().mentions.find((m) => m.meeting_id === a.id).name, 'Alpha');
+  assert.deepEqual(changed(), ['confirmed', 'legacy']);
+  make('inherited', 'OTC');
+  resolve(b.id, 'Beta', 'public');
+  assert.deepEqual(changed(), ['confirmed', 'legacy']);
+  resolve(b.id, 'Alpha', 'public');
+  assert.deepEqual(changed(), ['confirmed', 'inherited', 'legacy']);
+});
+
+test('原名别名改绑影响双命中、移动和在途纪要，保留直接命中与局部覆盖', (t) => {
+  const { store } = setup(t);
+  const make = glossarySummary(store);
+  const local = store.createWorkspace({ name: 'Other' }).id;
+  const resolve = (name) => {
+    const { id } = store.createMeeting({ title: name, language: 'en', refined_model_id: 'test' });
+    store.run('INSERT INTO glossary_mentions(meeting_id,original) VALUES(?,?)', id, 'OTC');
+    store.updateGlossary({
+      action: 'resolve',
+      meeting_id: id,
+      workspace_id: '',
+      original: 'OTC',
+      name,
+      meaning: 'same',
+    });
+  };
+  store.updateGlossary({ action: 'save', workspace_id: '', name: 'OTC', meaning: 'same' });
+  make('direct', 'OTC');
+  resolve('OTC');
+  make('tracked', 'OTC');
+  const old = make('old', 'OTC');
+  store.run('UPDATE summary_glossary_terms SET names=? WHERE meeting_id=?', '["OTC","OTC"]', old);
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', local, 'OTC', 'OTC');
+  make('local', 'OTC', local);
+  const moved = make('moved', 'OTC', local);
+  const pending = store.createMeeting({
+    title: 'pending',
+    language: 'en',
+    refined_model_id: 'test',
+  });
+  const glossaryTerms = store
+    .glossaryContext(pending, 'OTC')
+    .map(({ original, name, meaning }) => [original, name, meaning]);
+  assert.equal(glossaryTerms.length, 2);
+  resolve('Beta');
+  store.assignMeetingToWorkspace(moved, null);
+  store.saveSummary(pending.id, { markdown: 'pending' }, '', { glossaryTerms });
+  assert.deepEqual(
+    store
+      .glossary()
+      .regeneration.map((m) => m.title)
+      .sort(),
+    ['moved', 'old', 'pending', 'tracked'],
+  );
+});
+
+test('移动会议时核对实际采用的释义与别名，兼容无快照的旧纪要', (t) => {
+  const { store } = setup(t);
+  const make = glossarySummary(store);
+  const source = store.createWorkspace({ name: 'W1' }).id;
+  const target = store.createWorkspace({ name: 'W2' }).id;
+  for (const [workspace_id, name, meaning] of [
+    [source, 'Arc', 'first'],
+    [target, 'Arc', 'second'],
+    ['', 'Alpha', 'same'],
+    [target, 'Alpha', 'same'],
+    [target, 'Beta', 'same'],
+  ])
+    store.updateGlossary({ action: 'save', workspace_id, name, meaning });
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', '', 'OTC', 'Alpha');
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', target, 'OTC', 'Beta');
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', '', 'Project', 'Arc');
+  for (const [title, text, mode] of [
+    ['direct', 'Arc'],
+    ['alias', 'OTC'],
+    ['alias meaning', 'Project'],
+    ['unchanged', 'Alpha'],
+    ['unrelated', 'Other'],
+    ['skipped', 'Arc OTC', 'skipped'],
+    ['old direct', 'Arc', 'legacy'],
+    ['old alias', 'OTC', 'legacy'],
+    ['old inherited', 'Project', 'legacy'],
+    ['old same', 'Alpha', 'legacy'],
+  ]) {
+    const id = make(title, text, source, mode);
+    store.assignMeetingToWorkspace(id, target);
+    store.assignMeetingToWorkspace(id, target);
+  }
+  const moved = make('public', 'Arc', source);
+  store.assignMeetingToWorkspace(moved, null);
+  const ignored = make('ignored', 'OTC', source, 'legacy');
+  store.run(
+    'INSERT INTO glossary_mentions(meeting_id,original,dismissed) VALUES(?,?,1)',
+    ignored,
+    'OTC',
+  );
+  store.assignMeetingToWorkspace(ignored, target);
+  assert.deepEqual(
+    store
+      .glossary()
+      .regeneration.map((m) => m.title)
+      .sort(),
+    ['alias', 'alias meaning', 'direct', 'old alias', 'old direct', 'old inherited', 'public'],
+  );
+  assert.equal(store.one('SELECT MAX(revision) revision FROM glossary_revisions').revision, 1);
+});
+
+test('工作区改名覆盖全局词时同时检查原名和新名，其他工作区不受影响', (t) => {
+  const { store } = setup(t);
+  const make = glossarySummary(store);
+  const other = store.createWorkspace({ name: 'Other' }).id;
+  store.updateGlossary({ action: 'save', workspace_id: '', name: 'Arc', meaning: 'global' });
+  store.updateGlossary({ action: 'save', workspace_id: 'public', name: 'Alpha', meaning: 'local' });
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', '', 'Synonym', 'Arc');
+  make('direct', 'Arc');
+  make('both', 'Alpha Arc');
+  make('alias', 'Synonym', null, 'legacy');
+  make('other', 'Arc', other);
+  const result = store.updateGlossary({
+    action: 'edit',
+    workspace_id: 'public',
+    original_name: 'Alpha',
+    name: 'Arc',
+    meaning: 'local',
+  });
+  assert.deepEqual(result.regeneration.map((m) => m.title).sort(), ['alias', 'both', 'direct']);
+  assert.equal(store.one('SELECT MAX(revision) revision FROM glossary_revisions').revision, 1);
+});
+
+for (const action of ['delete', 'edit'])
+  test('同名工作区词仍会受全局别名变化影响：' + action, (t) => {
+    const { store } = setup(t);
+    const make = glossarySummary(store);
+    const other = store.createWorkspace({ name: 'Other' }).id;
+    for (const workspace_id of ['', 'public', other])
+      store.updateGlossary({
+        action: 'save',
+        workspace_id,
+        name: 'Arc',
+        meaning: workspace_id || 'global',
+      });
+    store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', '', 'Synonym', 'Arc');
+    store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', other, 'Synonym', 'Arc');
+    make('direct', 'Arc');
+    make('alias', 'Synonym');
+    make('legacy', 'Synonym', null, 'legacy');
+    make('local alias', 'Synonym', other, 'legacy');
+    const ignored = make('ignored', 'Synonym', null, 'legacy');
+    store.run(
+      'INSERT INTO glossary_mentions(meeting_id,original,dismissed) VALUES(?,?,1)',
+      ignored,
+      'Synonym',
+    );
+    const excluded = make('excluded', 'Synonym Arc');
+    store.saveSummary(excluded, { markdown: 'excluded' }, '', {
+      glossaryTerms: [['Arc', 'Arc', 'public']],
+    });
+    const pending = store.createMeeting({
+      title: 'pending',
+      language: 'en',
+      refined_model_id: 'test',
+    });
+    const result = store.updateGlossary({
+      action,
+      workspace_id: '',
+      original_name: 'Arc',
+      name: action === 'delete' ? 'Arc' : 'New',
+      meaning: 'global',
+    });
+    assert.deepEqual(result.regeneration.map((m) => m.title).sort(), ['alias', 'legacy']);
+    store.saveSummary(pending.id, { markdown: 'pending' }, '', {
+      glossaryTerms: [['Synonym', 'Arc', 'public']],
+    });
+    assert.ok(store.glossary().regeneration.some((m) => m.id === pending.id));
+  });
+
+test('修订单个术语时，旧纪要共享一次工作区查询，不为每场加载整个术语库', (t) => {
+  const { store } = setup(t);
+  const make = glossarySummary(store);
+  const entries = Array.from({ length: 2000 }, (_, i) => ({ name: 'Term' + i, meaning: 'old' }));
+  store.transferGlossary({ workspace_id: '', entries, preview: false });
+  for (let i = 0; i < 12; i++) make('old' + i, 'x'.repeat(19500), null, 'legacy');
+  make('matched', 'Term1999', null, 'legacy');
+  const query = store.query.bind(store);
+  let loaded = 0;
+  t.mock.method(store, 'query', (sql, ...params) => {
+    const rows = query(sql, ...params);
+    if (/FROM glossary_(entries|aliases)/.test(sql)) loaded += rows.length;
+    return rows;
+  });
+  const result = store.updateGlossary({
+    action: 'save',
+    workspace_id: '',
+    name: 'Term1999',
+    meaning: 'new',
+  });
+  assert.deepEqual(
+    result.regeneration.map((m) => m.title),
+    ['matched'],
+  );
+  assert.equal(loaded, result.entries.length, '仅返回给界面的术语列表需要完整读取');
+});
+
+test('术语确认按预览时的目标和旧释义校验，冲突时整批未写入', (t) => {
+  const { store } = setup(t);
+  const workspace_id = 'public';
+  const term = (meaning) => ({ name: 'Arc', meaning });
+  const save = (meaning) =>
+    store.updateGlossary({ workspace_id, action: 'save', ...term(meaning) });
+  const plan = {
+    workspace_id,
+    entries: [{ name: 'First', meaning: 'new' }, term('import')],
+    overwrite: true,
+  };
+  const preview = () => store.transferGlossary(plan).preview_token;
+  const commit = (preview_token, extra = {}) =>
+    store.transferGlossary({ ...plan, preview_token, preview: false, ...extra });
+  const exported = () => store.transferGlossary({ workspace_id }).entries;
+  const missing = preview();
+  save('old');
+  assert.equal(commit(missing).stale, true);
+  const first = preview();
+  save('newer');
+  assert.equal(commit(first).stale, true);
+  assert.deepEqual(exported(), [term('newer')]);
+  const second = preview();
+  store.updateGlossary({ action: 'delete', workspace_id, name: 'Arc' });
+  assert.equal(commit(second).stale, true);
+  assert.deepEqual(exported(), []);
+  save('latest');
+  const current = preview();
+  assert.equal(commit(current, { workspace_id: '' }).stale, true);
+  assert.equal(commit(current, { overwrite: false }).stale, true);
+  store.updateGlossary({ action: 'save', workspace_id, name: 'Other', meaning: 'ok' });
+  assert.equal(commit(current).success, 2);
+  assert.equal(exported()[0].meaning, 'import');
+  assert.equal(commit(current).stale, true);
+});
+
+test('导出文件按导入条数和 UTF-8 大小分片，能完整导回', (t) => {
+  const { store } = setup(t);
+  const rows = Array.from({ length: 2000 }, (_, i) => ({ name: 'T' + i, meaning: 'm' }));
+  const save = (entries) =>
+    store.transferGlossary({ workspace_id: 'public', entries, preview: false });
+  save(rows);
+  const all = () => store.transferGlossary({ workspace_id: 'public' }).entries;
+  assert.equal(glossaryFiles(all()).length, 1);
+  save([{ name: 'Extra', meaning: 'ok' }]);
+  assert.equal(all().length, 2001);
+  const workspace_id = store.createWorkspace({ name: 'Restore' }).id;
+  const large = rows.map((row) => ({ ...row, meaning: '\u0001'.repeat(1000) }));
+  for (const entries of [all(), large]) {
+    const files = glossaryFiles(entries);
+    assert.equal(files.length, 2);
+    const restored = [];
+    for (const file of files) {
+      assert.ok(Buffer.byteLength(file.text) <= 8 * 1024 * 1024);
+      const input = schemas['glossary.import'].parse({
+        ...JSON.parse(file.text),
+        workspace_id,
+        overwrite: true,
+        preview: false,
+      });
+      restored.push(...input.entries);
+      assert.equal(store.transferGlossary(input).success, file.count);
+    }
+    assert.deepEqual(restored, entries);
+    if (entries !== large)
+      assert.deepEqual(store.transferGlossary({ workspace_id }).entries, entries);
+  }
+});
+
 test('嵌套写入失败只撤销内层变动，磁盘清单写入失败不提交会议状态', (t) => {
   const { store } = setup(t);
   const id = store.createMeeting({ title: 'Before', language: 'zh', refined_model_id: 'test' }).id;
@@ -1884,7 +2333,7 @@ test('嵌套写入失败只撤销内层变动，磁盘清单写入失败不提�
   assert.doesNotThrow(() => store.transaction(() => store.writeStatus(id, 'ready')));
 });
 
-test('同库不同连接的读取能看到最新提交，已删除会议拒绝更新纪要', (t) => {
+test('同库不同连接的读取能看到最新提交，预览不占用写锁，已删除会议拒绝更新模板', (t) => {
   const { root, store } = setup(t);
   const id = store.createMeeting({ title: 'Before', language: 'zh', refined_model_id: 'test' }).id;
   const other = new Store(root);
@@ -1894,10 +2343,21 @@ test('同库不同连接的读取能看到最新提交，已删除会议拒绝�
   store.transaction(() => {
     store.run("UPDATE meetings SET title='After' WHERE id=?", id);
     assert.equal(other.getMeeting(id).title, 'Before');
+    assert.equal(
+      other.transferGlossary({ workspace_id: 'public', entries: [{ name: 'R', meaning: 'r' }] })
+        .success,
+      1,
+    );
   });
   assert.equal(other.getMeeting(id).title, 'After');
   store.softDelete(id);
-  assert.equal(other.saveSummary(id, { markdown: 'late' }, ''), false);
+  assert.equal(
+    other.saveSummary(id, { markdown: 'late' }, '', {
+      selection: { template: 'general', snapshot: { name: 'late', text: 'late' } },
+    }),
+    false,
+  );
+  assert.equal(store.summarySnapshot(id), null);
   assert.equal(store.getMeeting(id).summary, null);
   assert.deepEqual(store.query('PRAGMA foreign_key_check'), []);
 });

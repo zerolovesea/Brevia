@@ -103,22 +103,28 @@ done\n`,
     await start;
     const state = await call('app.initialize');
     assert.ok(state.meetings.length);
+    for (const id of ['silero-vad', 'pyannote-segmentation-3.0']) {
+      const model = state.models.find((item) => item.id === id);
+      assert.equal(model?.bundled, true, id);
+      assert.equal(model.status, 'ready', id);
+    }
+    assert.equal(
+      state.models.find((item) => item.id === 'eres2net-base-3dspeaker-zh')?.bundled,
+      false,
+    );
     const agent = await call('agent.settings.get');
     assert.equal(agent.enabled, true);
     assert.equal(typeof agent.mcp, 'object');
     await fs.access(agent.cli_path);
     await fs.access(agent.mcp.command);
     assert.doesNotMatch(JSON.stringify(agent), /Bearer|"tokens"/);
-    const promptDefaults = await call('prompts.get');
-    assert.deepEqual(promptDefaults, { summary: '', ai_note: '', translation: '' });
-    const preferences = { ...promptDefaults, summary: 'Keep the notes concise.' };
-    assert.deepEqual(await call('prompts.save', preferences), preferences);
-    assert.deepEqual(await call('prompts.get'), preferences);
-    const template = { kind: 'summary', name: 'Weekly', text: preferences.summary };
+    const template = { kind: 'summary', name: 'Weekly', text: 'Keep the notes concise.' };
     assert.deepEqual(await call('prompts.templates'), []);
-    assert.deepEqual(await call('prompts.save-templates', [template]), [template]);
-    await assert.rejects(call('prompts.save-templates', [template, template]));
-    await assert.rejects(call('prompts.save-templates', [{ ...template, text: 'x'.repeat(4001) }]));
+    const saveTemplates = (expected, rows) => call('prompts.save-templates', { expected, rows });
+    assert.deepEqual(await saveTemplates([], [template]), [template]);
+    await assert.rejects(saveTemplates([template], [template, template]));
+    await assert.rejects(saveTemplates([template], [{ ...template, text: 'x'.repeat(4001) }]));
+    assert.deepEqual(await saveTemplates([], []), { conflict: true, current: [template] });
     await assert.rejects(call('prompts.templates', {}, 'floating-caption'));
     assert.deepEqual(await call('prompts.templates'), [template]);
     const templateFile = path.join(scratch, 'prompt-templates.json');
@@ -126,12 +132,12 @@ done\n`,
       await fs.writeFile(templateFile, content);
       await assert.rejects(call('prompts.templates'), { message: 'error.prompt_templates' });
       assert.equal(await fs.readFile(templateFile, 'utf8'), content);
-      assert.deepEqual(await call('prompts.get'), preferences);
+      await assert.rejects(saveTemplates([], [template]), { message: 'error.prompt_templates' });
     }
-    await call('prompts.save-templates', [template]);
+    await fs.writeFile(templateFile, JSON.stringify([template]));
     const request = {
       kind: 'summary',
-      text: preferences.summary,
+      text: template.text,
       provider: 'custom-openai',
       model: 'unconfigured',
       endpoint: 'https://example.invalid/v1',
@@ -139,8 +145,7 @@ done\n`,
     };
     await assert.rejects(call('prompts.optimize', { ...request, consent: false }));
     assert.deepEqual(await call('prompts.optimize', request), { configuration_required: true });
-    assert.deepEqual(await call('prompts.get'), preferences);
-    await call('prompts.save', promptDefaults);
+    assert.deepEqual(await call('prompts.templates'), [template]);
     const model = state.models.find(
       (m) => m.id === (windows ? 'funasr-nano-int8' : 'funasr-nano-mlx'),
     );
@@ -157,6 +162,8 @@ done\n`,
     await assert.rejects(call('meeting.delete', {}, 'floating-caption'));
     const config = {
       title: 'Native offline smoke',
+      summary_template: 'weekly',
+      summary_snapshot: { name: template.name, text: template.text },
       language: 'zh',
       refined_model_id: model.id,
       audio_tracks: ['mic'],
@@ -174,6 +181,13 @@ done\n`,
     assert.equal(saved.id, meeting.id);
     const detail = await call('meeting.get', { meeting_id: meeting.id });
     assert.equal(detail.title, config.title);
+    assert.equal(detail.summary_template, config.summary_template);
+    assert.equal(detail.summary_template_name, template.name);
+    assert.equal(JSON.stringify(detail).includes(template.text), false);
+    const readSnapshot = (label) =>
+      call('prompts.summary-snapshot', { meeting_id: meeting.id }, label);
+    assert.deepEqual(await readSnapshot(), config.summary_snapshot);
+    await assert.rejects(readSnapshot('floating-caption'));
     const directory = path.join(scratch, 'meetings', meeting.id, 'audio');
     const files = await fs.readdir(directory);
     const mic = files.find((file) => file.startsWith('mic-') && file.endsWith('.wav'));

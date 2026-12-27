@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createRequire } = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -141,7 +142,9 @@ test('release links migrate Electron filenames and keep formatting through later
 });
 
 test('native notarization rejects failed Apple submissions and staples only accepted artifacts', () => {
-  const script = fs.readFileSync(path.join(root, 'macos/runtime/package.cjs'), 'utf8');
+  const filename = path.join(root, 'macos/runtime/package.cjs');
+  const packageRequire = createRequire(filename);
+  const script = fs.readFileSync(filename, 'utf8');
   for (const status of ['Accepted', 'Invalid']) {
     const calls = [];
     const module = { exports: {} };
@@ -166,7 +169,7 @@ test('native notarization rejects failed Apple submissions and staples only acce
             },
           };
         if (name === 'node:fs') return { rmSync() {} };
-        return require(name);
+        return packageRequire(name);
       },
     };
     runInNewContext(script, context);

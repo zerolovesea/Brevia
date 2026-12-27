@@ -1,7 +1,4 @@
 /** 引文展示始终使用生成时的快照；只有后端确认了当前段落，才展示反向链接。 */
-function evidenceDisplayText(claim) {
-  return claim.kind === 'cause' ? claim.text.replace(/^\s*cause\s*[:：]\s*/i, '') : claim.text;
-}
 function transcriptEvidenceLinks(claims, accepted, historicalRows) {
   const history = historicalRows && new Map(historicalRows.map((row) => [row.segmentId, row]));
   const links = new Map();
@@ -33,11 +30,11 @@ function transcriptEvidenceLinks(claims, accepted, historicalRows) {
           id,
           claim.kind,
           claim.kind === 'cause' ? claim.section : '',
-          evidenceDisplayText(claim).normalize('NFKC').replace(/\s+/g, '').trim(),
+          claim.text.normalize('NFKC').replace(/\s+/g, '').trim(),
         ]);
         if (seen.has(key)) continue;
         seen.add(key);
-        const link = `<button type="button" class="evidence-backlink" data-evidence-back="${escapeHtml(claim.id)}" data-evidence-document="${group}" title="${escapeHtml(evidenceDisplayText(claim))}">${interfaceIcon('notebook')}<span>${escapeHtml(evidenceDisplayText(claim))}</span>${interfaceIcon('chevron-right')}</button>`;
+        const link = `<button type="button" class="evidence-backlink" data-evidence-back="${escapeHtml(claim.id)}" data-evidence-document="${group}" title="${escapeHtml(claim.text)}">${interfaceIcon('notebook')}<span>${escapeHtml(claim.text)}</span>${interfaceIcon('chevron-right')}</button>`;
         links.set(id, (links.get(id) || '') + link);
       }
     }
@@ -48,7 +45,7 @@ const claimKindLabels = { decision: '决定', action: '待办', cause: '原因�
 function renderEvidenceClaim(claim, accepted, branch = null, inline = false, readOnly = false) {
   if (claim.status === 'pending') {
     if (inline) return '';
-    return `<details class="evidence-claim" data-ink="${Number(branch?.index || 0) % 4}"><summary><span class="claim-reading"><strong>${escapeHtml(evidenceDisplayText(claim))}</strong></span></summary><small>${escapeHtml(t('正在核对引用'))}</small></details>`;
+    return `<details class="evidence-claim" data-ink="${Number(branch?.index || 0) % 4}"><summary><span class="claim-reading"><strong>${escapeHtml(claim.text)}</strong></span></summary><small>${escapeHtml(t('正在核对引用'))}</small></details>`;
   }
   const sourceLabel = { changed: '原文已变化', thin: '依据较少', missing: '缺少原文依据' }[
     claim.status
@@ -82,7 +79,7 @@ function renderEvidenceClaim(claim, accepted, branch = null, inline = false, rea
   const layout = branch
     ? ` name="cause-${escapeHtml(branch.group)}" data-ink="${branch.index % 4}"`
     : '';
-  let label = evidenceDisplayText(claim);
+  let label = claim.text;
   if (branch && claim.section) {
     const index = label.indexOf(claim.section);
     if (index >= 0) {
@@ -100,9 +97,11 @@ function renderEvidenceClaim(claim, accepted, branch = null, inline = false, rea
     }
   }
   const quotes = `<div class="evidence-quotes">${history}${quoteRows}${edit}</div>`;
+  const compact = inline && first && !readOnly;
+  const repeated = compact && claim.line?.includes(formatMeetingTime(first.start_ms));
   const body = inline && !readOnly ? `<template>${quotes}</template>` : quotes;
   const stem = branch || inline ? '' : '<span class="claim-stem" aria-hidden="true"></span>';
-  return `<details class="evidence-claim${inline ? ' evidence-inline' : ''}"${layout} data-evidence-id="${id}"${readOnly ? ' data-evidence-readonly' : ''} data-evidence-document="${accepted ? 'notes' : 'summary'}"><summary>${stem}<span class="claim-reading">${inline ? '' : `<strong>${escapeHtml(label)}</strong>`}<small>${first ? `<time>${formatMeetingTime(first.start_ms)}</time>` : ''}${sourceLabel ? `<span class="source-status">${escapeHtml(t(sourceLabel))}</span>` : ''}${claim.sources.length ? escapeHtml(tally) : ''}${claim.detached || claim.edited ? `<span>${escapeHtml(t(claim.detached ? '与当前笔记待核对' : '已编辑'))}</span>` : ''}</small></span>${interfaceIcon('chevron-down')}</summary>${body}</details>`;
+  return `<details class="evidence-claim${inline ? ' evidence-inline' : ''}"${layout} data-evidence-id="${id}"${readOnly ? ' data-evidence-readonly' : ''} data-evidence-document="${accepted ? 'notes' : 'summary'}"><summary>${stem}<span class="claim-reading">${inline ? '' : `<strong>${escapeHtml(label)}</strong>`}<small title="${escapeHtml(tally)}">${compact || (branch && first) ? interfaceIcon('waveform') : ''}${first ? `<time${repeated ? ' class="sr-only"' : ''}>${formatMeetingTime(first.start_ms)}</time>` : ''}${sourceLabel ? `<span class="source-status">${escapeHtml(t(sourceLabel))}</span>` : ''}${claim.sources.length ? (compact || (branch && first) ? '<span class="sr-only">' + escapeHtml(tally) + '</span>' : escapeHtml(tally)) : ''}${claim.detached || claim.edited ? `<span>${escapeHtml(t(claim.detached ? '与当前笔记待核对' : '已编辑'))}</span>` : ''}</small></span>${interfaceIcon('chevron-down')}</summary>${body}</details>`;
 }
 
 // 使用实际排版后的端点。长段落换行、展开引文和窗口缩放都可能改变相邻分支的位置。
@@ -126,7 +125,10 @@ if (typeof customElements !== 'undefined') {
         const heading = this.querySelector('h3').getBoundingClientRect();
         const curves = this.querySelectorAll('svg.cause-tree-links > g');
         const x = 8;
-        const top = heading.bottom - bounds.top;
+        const top =
+          (this.querySelector('h4')?.getBoundingClientRect().top ?? heading.bottom) -
+          bounds.top +
+          10;
         let bottom = top;
         let index = 0;
         this.querySelectorAll('.cause-tree-topic').forEach((topic) => {
@@ -138,8 +140,8 @@ if (typeof customElements !== 'undefined') {
             curve.style.display = hidden ? 'none' : '';
             if (hidden) return;
             const endX = card.left - bounds.left;
-            const endY = card.top + card.height / 2 - bounds.top;
-            const y = Math.max(subject.bottom - bounds.top + 8, endY - 32);
+            const endY = card.top + Math.min(card.height / 2, 18) - bounds.top;
+            const y = Math.max(subject.bottom - bounds.top, endY - 18);
             const midX = (x + endX) / 2;
             curve
               .querySelector('path')
@@ -149,7 +151,7 @@ if (typeof customElements !== 'undefined') {
             bottom = Math.max(bottom, endY);
           });
         });
-        this.querySelector('.cause-tree-spine').setAttribute('d', `M ${x} ${top} V ${bottom + 16}`);
+        this.querySelector('.cause-tree-spine').setAttribute('d', `M ${x} ${top} V ${bottom}`);
       }
     },
   );
@@ -233,8 +235,8 @@ function causeChapterGroups(claims, markdown) {
 function renderDetailCauseRail(claims, markdown, meetingId) {
   const groups = String(markdown || '').trim() ? causeChapterGroups(claims, markdown) : [];
   if (!groups.length)
-    return `<aside class="detail-cause-rail" data-meeting-id="${escapeHtml(String(meetingId))}" aria-label="${escapeHtml(t('原因分析'))}"><div class="detail-cause-scroll detail-cause-empty">${interfaceIcon('notebook')}<span>${escapeHtml(t('原因分析'))}</span></div></aside>`;
-  return `<aside class="detail-cause-rail" data-meeting-id="${escapeHtml(String(meetingId))}" aria-label="${escapeHtml(t('原因分析'))}"><div class="detail-cause-scroll">${renderCauseTree(groups)}</div></aside>`;
+    return `<aside class="detail-cause-rail" id="cause-rail" data-meeting-id="${escapeHtml(String(meetingId))}" aria-label="${escapeHtml(t('原因分析'))}"><div class="detail-cause-scroll detail-cause-empty">${interfaceIcon('notebook')}<span>${escapeHtml(t('原因分析'))}</span></div></aside>`;
+  return `<aside class="detail-cause-rail" id="cause-rail" data-meeting-id="${escapeHtml(String(meetingId))}" aria-label="${escapeHtml(t('原因分析'))}"><div class="detail-cause-scroll">${renderCauseTree(groups)}</div></aside>`;
 }
 function syncEvidenceReading() {
   const preview = document.querySelector('#detail-view .summary-body');
@@ -299,19 +301,10 @@ function renderEvidenceNotebook(claims, markdown) {
   for (const { lines } of summaryDocumentSections(markdown))
     for (const line of lines) occurrences.set(line, (occurrences.get(line) || 0) + 1);
   const references = new Map();
-  const displayLines = new Map();
   const history = [];
   for (const claim of claims) {
     if (claim.detached) history.push(claim);
-    else if (claim.kind === 'cause') {
-      const text = evidenceDisplayText(claim);
-      if (
-        text !== claim.text &&
-        occurrences.get(claim.line) === 1 &&
-        claim.line === claim.prefix + claim.text + claim.suffix
-      )
-        displayLines.set(claim.line, claim.prefix + text + claim.suffix);
-    } else {
+    else if (claim.kind !== 'cause') {
       if (claim.line && occurrences.get(claim.line) === 1)
         references.set(
           claim.line,
@@ -325,10 +318,7 @@ function renderEvidenceNotebook(claims, markdown) {
       ? `<details class="evidence-document"><summary>${interfaceIcon('notebook')}${escapeHtml(t(label))}${interfaceIcon('chevron-down')}</summary>${renderClaimGroups(items)}</details>`
       : '';
   return `<div class="evidence-notebook"><div class="summary-document">${renderSummaryDocument(
-    markdown
-      .split(/\r?\n/)
-      .map((line) => displayLines.get(line) ?? line)
-      .join('\n'),
+    markdown,
     references,
   )}</div>${disclosure(history, '生成时的结论')}</div>`;
 }
@@ -389,16 +379,67 @@ function editEvidenceClaim(claim, meetingId) {
 function mountInlineQuote(card) {
   const template = card.querySelector(':scope > template');
   if (template) template.replaceWith(template.content);
+  if (!card.closest('#desktop-app #detail-view') || card.hasAttribute('data-evidence-readonly'))
+    return;
+  const quotes = card.querySelector('.evidence-quotes');
+  if (!quotes || quotes.dataset.mounted) return;
+  quotes.dataset.mounted = 'true';
+  const claims =
+    card.dataset.evidenceDocument === 'notes'
+      ? uiData.detail.acceptedClaims
+      : uiData.detail.summary?.claims;
+  const claim = claims?.find((item) => item.id === card.dataset.evidenceId);
+  if (!claim) return;
+  quotes.insertAdjacentHTML(
+    'afterbegin',
+    `<button type="button" class="quote-close icon-button" aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button>`,
+  );
+  quotes.firstElementChild.addEventListener('click', () => {
+    card.open = false;
+    card.querySelector('summary').focus({ preventScroll: true });
+  });
+  for (const button of quotes.querySelectorAll('[data-play-evidence]')) {
+    const index = Number(button.dataset.playEvidence);
+    const source = claim.sources[index];
+    if (!(Number(source?.end_ms) > Number(source?.start_ms))) continue;
+    const time = document.createElement('time');
+    time.textContent = formatMeetingTime(source.start_ms);
+    const block = button.closest('blockquote');
+    button.replaceWith(time);
+    const player = document.createElement('div');
+    player.className = 'quote-playback';
+    Object.assign(player.dataset, {
+      clip: 'quote:' + claim.id + ':' + index,
+      start: source.start_ms,
+      end: source.end_ms,
+    });
+    button.innerHTML = interfaceIcon('play');
+    player.append(button);
+    player.insertAdjacentHTML(
+      'beforeend',
+      `<div class="home-wave" aria-hidden="true">${playbackWave(card.closest('brevia-cause-tree') ? 42 : 120)}</div>`,
+    );
+    block.append(player);
+  }
 }
 document.addEventListener(
   'toggle',
   (event) => {
-    if (event.target.matches?.('details.evidence-inline[open]')) mountInlineQuote(event.target);
+    if (
+      event.target.matches?.(
+        '#desktop-app #detail-view .evidence-claim[open]:not([data-evidence-readonly])',
+      )
+    ) {
+      mountInlineQuote(event.target);
+      const quotes = event.target.querySelector('.evidence-quotes');
+      if (quotes) BreviaMotion.enter(quotes, 'disclosure');
+      syncQuotePlayback();
+    }
   },
   true,
 );
 document.addEventListener('click', (event) => {
-  const disclosure = event.target.closest('.evidence-inline > summary');
+  const disclosure = event.target.closest('#desktop-app #detail-view .evidence-claim > summary');
   if (disclosure && !disclosure.parentElement.open) mountInlineQuote(disclosure.parentElement);
   const timestamp = event.target.closest('[data-summary-seek]');
   if (timestamp)
@@ -425,10 +466,12 @@ document.addEventListener('click', (event) => {
     )
       return;
     if (card) {
+      if (card.closest('.detail-cause-rail'))
+        document.querySelector('.cause-toggle').setAttribute('aria-expanded', 'true');
       const disclosure = card.closest('.evidence-document, .cause-tree-more');
       if (disclosure) disclosure.open = true;
       card.open = true;
-      card.scrollIntoView({ block: 'center' });
+      card.querySelector('summary').scrollIntoView({ block: 'center' });
       card.querySelector('summary').focus({ preventScroll: true });
     }
     return;
@@ -469,7 +512,12 @@ document.addEventListener('click', (event) => {
     return;
   }
   const play = event.target.closest('[data-play-evidence]');
-  if (play) seekEvidence(claim.sources[Number(play.dataset.playEvidence)], true);
+  if (play) {
+    const source = claim.sources[Number(play.dataset.playEvidence)];
+    const clip = play.closest('.quote-playback')?.dataset.clip;
+    if (clip) void playTranscriptSegment(currentMeetingDetail.id, clip, source);
+    else seekEvidence(source, true);
+  }
 });
 
 document.addEventListener('change', async (event) => {
@@ -532,7 +580,7 @@ function openLiveNoteEvidence(claims, title) {
         return `<blockquote><div>${stamp}<span>${escapeHtml(formatSpeakerName(source.speaker))}</span>${locate}</div><p>${escapeHtml(source.text)}</p></blockquote>`;
       })
       .join('');
-    return `<section><h3>${escapeHtml(evidenceDisplayText(claim))}</h3>${claim.detached ? `<small>${escapeHtml(t('与当前笔记待核对'))}</small>` : ''}<div class="evidence-quotes">${quotes || escapeHtml(t('缺少原文依据'))}</div></section>`;
+    return `<section><h3>${escapeHtml(claim.text)}</h3>${claim.detached ? `<small>${escapeHtml(t('与当前笔记待核对'))}</small>` : ''}<div class="evidence-quotes">${quotes || escapeHtml(t('缺少原文依据'))}</div></section>`;
   });
   dialog.innerHTML = `<header><h2>${escapeHtml(title)}</h2><form method="dialog"><button class="icon-button" aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button></form></header>${sections.join('')}`;
   dialog.addEventListener('click', (event) => {

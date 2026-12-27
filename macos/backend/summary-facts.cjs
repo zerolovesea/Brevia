@@ -1,7 +1,9 @@
-// 汉字按一个 token 估算；实际超窗由引擎报告，再按来源边界分块。
+// 常用汉字、西里尔字母按一个 token、韩文音节按两个估算，避免直接按 UTF-8 字节预留。
+// 实际超窗由引擎报告，再按来源边界分块。
 function tokenHalfUnits(ch) {
   if (ch.codePointAt(0) < 128) return 1;
-  return /[\u3400-\u9fff]/u.test(ch) ? 2 : 2 * Buffer.byteLength(ch);
+  if (/[\u3400-\u9fff\u0400-\u052f]/u.test(ch)) return 2;
+  return /[\uac00-\ud7a3]/u.test(ch) ? 4 : 2 * Buffer.byteLength(ch);
 }
 
 function estimatedTokens(text) {
@@ -120,10 +122,12 @@ function normalizeDigits(text) {
 }
 
 function unsupportedFact(fact, quotes) {
-  const numbers = normalizeDigits(fact).match(/\d+[.,]\d+|\d{3,}/g) || [];
-  const invented = numbers.some(
-    (n) => !quotes.some((q) => (normalizeDigits(q).match(/\d+(?:[.,]\d+)?/g) || []).includes(n)),
-  );
+  const numbers = normalizeDigits(fact).match(/\d+(?:[.,]\d+)?/g) || [];
+  const values = quotes.flatMap((q) => normalizeDigits(q).match(/\d+(?:[.,]\d+)?/g) || []);
+  const invented = numbers.some((n) => {
+    // 一两位数字可能是模板的序号或语言转换。避免把原话里的 15 当成 5。
+    return !values.includes(n) && (n.length >= 3 || values.some((v) => v.includes(n)));
+  });
   const asked =
     quotes.every((q) => /[?？؟]\s*$/.test(q) && !/[。.!！]/.test(q)) &&
     !/[?？؟]|待确认|是否|尚未|不确定|unconfirmed|غير مؤكد|لم يُحسم/i.test(fact);
@@ -193,93 +197,10 @@ function verifyFactSources(markdown, segments) {
     })
     .join('\n');
 }
-const emptySummaryLine =
-  /^(?:[-*]\s*)?(?:[—–-]|未(?:明确)?(?:提及|讨论)(?:行动项|待办事项|关键数据|决定)?|无|未讨论|暂无|无相关内容|not discussed|not mentioned|none|no (?:action items|decisions|figures) (?:were mentioned|were discussed)|言及なし|該当なし|언급 없음|no se mencionó|non mentionné|nicht erwähnt|не упоминалось|n\/a)[.。]?$/i;
-
-// 用首轮提取的事实核对成稿；只补有原文来源、但在目标章节缺少对应引用或数字的事项。
-function coverFacts(markdown, summaries, headings, segments) {
-  const sections = markdown.split(/(?=^##\s)/m);
-  const headingIndex = (section) =>
-    headings.indexOf(
-      section
-        .split('\n')[0]
-        .replace(/^##\s+/, '')
-        .replaceAll('**', '')
-        .trim(),
-    );
-  const normalize = (text) =>
-    text
-      .toLocaleLowerCase()
-      .normalize('NFKC')
-      .replace(/[^\p{L}\p{N}%]+/gu, '');
-  const numbersIn = (text) =>
-    normalizeDigits(text.normalize('NFKC')).match(/[-+]?\d+(?:[.,]\d+)*(?:%|‰)?/g) || [];
-  const seen = new Set();
-  for (const line of summaries.join('\n').split('\n')) {
-    const mark = /\[\[(action|decision|conclusion):((?:S[1-9]\d*)(?:\s*,\s*S[1-9]\d*)*)\]\]/.exec(
-      line,
-    );
-    if (!mark) continue;
-    const labels = [...new Set(mark[2].split(',').map((v) => v.trim()))];
-    const quotes = labels.map((id) => segments[Number(id.slice(1)) - 1]?.text || '');
-    const fact = line
-      .slice(0, mark.index)
-      .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, '')
-      .trim();
-    const numbers = numbersIn(fact);
-    if (
-      !fact ||
-      quotes.some((q) => !q) ||
-      numbers.some((n) => !quotes.some((q) => numbersIn(q).includes(n)))
-    )
-      continue;
-    const target = mark[1] === 'action' ? 4 : mark[1] === 'decision' ? 3 : numbers.length ? 6 : -1;
-    if (target < 0) continue;
-    const idx = sections.findIndex((s) => headingIndex(s) === target);
-    if (idx < 0) continue;
-    const key = JSON.stringify([target, labels, normalize(fact)]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const covered = sections[idx].split('\n').some((row) => {
-      const ids = [...row.matchAll(/\[\[\w+:([^\]]+)\]\]/g)].flatMap((m) =>
-        m[1].split(',').map((v) => v.trim()),
-      );
-      const text = normalize(row.split('[[')[0]);
-      return (
-        (labels.every((id) => ids.includes(id)) ||
-          ids.some((id) =>
-            normalize(segments[Number(id.slice(1)) - 1]?.text || '').includes(normalize(fact)),
-          )) &&
-        numbers.every((n) => numbersIn(row.split('[[')[0]).includes(n)) &&
-        (text.includes(normalize(fact)) || quotes.every((q) => text.includes(normalize(q))))
-      );
-    });
-    if (covered) continue;
-    // 自动补写仅使用可在原话中逐字找到的事实，不把模型推断升级为决定。
-    if (
-      !quotes.some((q) =>
-        q
-          .split(/(?<=[。！？!?；;])|(?<=\.)\s+/u)
-          .some(
-            (sentence) =>
-              normalize(sentence) === normalize(fact) &&
-              numbersIn(sentence).join('|') === numbers.join('|'),
-          ),
-      )
-    )
-      continue;
-    const body = sections[idx].trimEnd().split('\n');
-    if (body.slice(1).every((l) => !l.trim() || emptySummaryLine.test(l.trim()))) body.length = 1;
-    sections[idx] = body.join('\n') + '\n- ' + fact + ' ' + mark[0] + '\n\n';
-  }
-  return sections.join('').trim();
-}
 module.exports = {
   estimatedTokens,
   splitByBudget,
   extractSummaryParts,
-  coverFacts,
   verifyFactSources,
   unsupportedFact,
-  emptySummaryLine,
 };

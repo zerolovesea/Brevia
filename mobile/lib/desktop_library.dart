@@ -152,7 +152,10 @@ class DesktopLibrary {
       }
       syncingSavedNotes[id] = _retrySavedNotes(id)
           .catchError((Object _) {})
-          .whenComplete(() => syncingSavedNotes.remove(id));
+          .whenComplete(() {
+            // 不返回移出的 Future，否则打开会议时会一直等待它自身。
+            syncingSavedNotes.remove(id);
+          });
     }
   }
 

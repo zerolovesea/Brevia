@@ -57,11 +57,10 @@ assert.match(
   'quick recording remains a distinct direct action',
 );
 
-const [backendClient, logo, revealGif] = await Promise.all(
-  ['backend-client.js', 'assets/brevia-logo.svg', 'assets/brevia-logo-reveal.gif'].map((file) =>
-    readFile(file),
-  ),
-);
+const [backendClient, logo] = await Promise.all([
+  readFile('backend-client.js'),
+  readFile('assets/brevia-logo.svg'),
+]);
 const [desktopMain, preload, packageManifest, modelManifest] = await Promise.all([
   readFile('../desktop/main.js'),
   readFile('../desktop/preload.js'),
@@ -74,7 +73,7 @@ const [desktopMain, preload, packageManifest, modelManifest] = await Promise.all
 // 前端是 16 个 classic script 共享一个全局作用域，没有 bundler、也没有 DOM 测试环境，
 // 所以断言分三层，各有明确边界：
 //   1. **行为断言** — 纯逻辑/纯函数在 vm 或宿主 realm 里真跑一遍（model-selection、
-//      app-utils、escapeHtml、cleanSummaryMarkdown）。凡是「输入→输出」
+//      app-utils、escapeHtml、summaryDocumentSections）。凡是「输入→输出」
 //      能说清的东西，都必须在这里验证，而不是断言源码里出现过某个函数名。
 //   2. **契约门禁** — 加载顺序、全局符号重复声明、动作接缝、令牌成对、暗色覆盖、对比度。
 //      这些是"机制级不变量"：它们约束的是源码结构本身，因此只能读源码。
@@ -199,9 +198,9 @@ assert.match(
   'secondary actions do not fall back to a native light button in dark mode',
 );
 assert.match(
-  text(tailwind),
-  /html\[\s*data-theme="dark",?\s*\]\s+\s*\.modal-danger\s+\{\s+border-color:\s+var\(\s*--color-danger,?\s*\);\s+background:\s+var\(\s*--color-danger,?\s*\);\s+color:\s+#fff;\s+\}/,
-  'dark destructive actions retain a visible danger background',
+  await readFile('design-layout.css', 'utf8'),
+  /html\[data-theme="dark"\] \.modal-danger\s*\{[^}]*color:\s*var\(--color-danger\);[^}]*border-color:\s*var\(--color-danger\)/,
+  'dark destructive actions use the danger colour for text and border',
 );
 assert.match(text(app), /window\.brevia\.on\('meeting\.interrupted'/);
 assert.match(text(app), /window\.brevia\.on\('transcript\.settled'/);
@@ -1163,6 +1162,8 @@ const i18nStaticKeys = new Set(
     text(meetingDetail),
     text(workspaces),
     text(components),
+    await readFile('prompt-settings.js', 'utf8'),
+    await readFile('glossary.js', 'utf8'),
     await readFile('mobile-connection.js', 'utf8'),
     await readFile('meeting-evidence.js', 'utf8'),
     await readFile('transcript-corrections.js', 'utf8'),
@@ -1201,6 +1202,66 @@ assert.deepEqual(
   JSON.parse(meetingCacheStorage.get('brevia-meetings-v1')).meetings.map(({ id }) => id),
   ['cached'],
 );
+{
+  const context = meetingCacheContext;
+  const draws = [];
+  context.currentMeetingDetail = { id: 'cached', workspace_id: 'old' };
+  context.desktopSavedMeeting = null;
+  context.appActions = {
+    renderHomeMeetings() {},
+    renderMeetingList() {
+      context.cacheMeetingList();
+      draws.push(context.uiData.meetings.map((meeting) => meeting.id).join(','));
+    },
+  };
+  const replies = [];
+  context.window.brevia.meeting = {
+    list: () => new Promise((resolve) => replies.push(resolve)),
+  };
+  const older = context.refreshBackendMeetings();
+  const current = context.refreshBackendMeetings();
+  context.markMeetingSummaryReady('cached');
+  context.markMeetingSummaryReady('new');
+  replies[0]([{ id: 'old' }]);
+  await older;
+  replies[1]([
+    { id: 'cached', workspace_id: 'new-workspace', has_summary: 0 },
+    { id: 'new', has_summary: 0 },
+  ]);
+  await current;
+  assert.deepEqual(draws, ['cached,new']);
+  assert.equal(context.currentMeetingDetail.workspace_id, 'new-workspace');
+  assert.ok(context.uiData.meetings.every((entry) => entry.hasSummary));
+  assert.ok(
+    JSON.parse(meetingCacheStorage.get('brevia-meetings-v1')).meetings.every(
+      (entry) => entry.hasSummary,
+    ),
+    '旧查询不能覆盖查询期间已生成的纪要',
+  );
+  const next = context.refreshBackendMeetings();
+  replies[2]([{ id: 'cached', has_summary: 0 }]);
+  await next;
+  assert.equal(context.uiData.meetings[0].hasSummary, false, '后续新请求仍以后端为准');
+  const same = context.refreshBackendMeetings(false, { skipUnchanged: true });
+  replies[3]([{ id: 'cached', has_summary: 0 }]);
+  await same;
+  assert.equal(draws.length, 2, '导航刷新数据相同时保留会议树和滚动位置');
+  const changed = context.refreshBackendMeetings(false, { skipUnchanged: true });
+  replies[4]([{ id: 'cached', has_summary: 1 }]);
+  await changed;
+  assert.equal(draws.length, 3, '同一会议生成纪要后需重新计算筛选结果');
+  const inFlight = context.refreshBackendMeetings(false, { skipUnchanged: true });
+  context.syncBackendMeeting({ id: 'mobile', status: 'recording' });
+  replies[5]([{ id: 'cached', has_summary: 1 }]);
+  await new Promise(setImmediate);
+  assert.equal(context.uiData.meetings[0].id, 'mobile', '旧列表不能覆盖刚收到的手机录音');
+  replies[6]([
+    { id: 'mobile', status: 'recording' },
+    { id: 'cached', has_summary: 1 },
+  ]);
+  await inFlight;
+  assert.equal(draws.length, 4, '录音事件后补查的结果相同时不重建侧栏');
+}
 const advancedDescription = '调整识别、端点检测、说话人分离和本地模型运行参数。';
 for (const code of ['en', 'es', 'ja', 'ko', 'fr', 'de', 'ru'])
   assert.notEqual(
@@ -1782,9 +1843,13 @@ assert.match(
   text(js),
   /Math\.max\(8, Math\.min\(position\.left, window\.innerWidth - width - 8\)\)/,
 );
-assert.match(text(css), /\.app-shell\{[^}]*grid-template-columns:272px minmax\(0,1fr\)/);
+const shellCss = await readFile('desktop-shell.css', 'utf8');
+assert.match(
+  shellCss,
+  /grid-template-columns: var\(--tool-width\) var\(--desktop-sidebar\) minmax\(0, 1fr\)/,
+);
 assert.match(text(workspaces), /class="new-workspace"/);
-assert.match(text(app), /stackableTaskCardSelector\s+=\s+'[^']*\.mini-meeting[^']*\.mini-playback/);
+assert.match(text(app), /stackableTaskCardSelector\s+=\s+'[^']*\.mini-meeting\):not/);
 assert.match(
   text(app),
   /\[\.\.\.taskCards\.children\]\.filter\(\(card\) => card\.matches\(stackableTaskCardSelector\)\)/,
@@ -1808,12 +1873,21 @@ assert.match(
   /id="import-recording"\s+data-view="prepare"\s+data-prepare-mode="import"/,
 );
 assert.match(text(css), /\.import-recording\{[^}]*border/);
-assert.match(composeCss, /\.compose-workspace\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/);
-assert.match(composeCss, /#meeting-form\.compose-form\s*\{[^}]*max-width:\s*740px/);
+// 录制与导入由同一张网格定位，音源通过浮层而非旧的四列单选卡展示。
 assert.match(
   composeCss,
-  /\.compose-source-switch \.flow-select-options\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/,
+  /\.compose-workspace,[^{}]+\.compose-footer\s*\)\s*\{\s*display: contents/,
 );
+assert.match(composeCss, /#meeting-form\.compose-form\s*\{[^}]*max-width:\s*790px/);
+assert.match(
+  composeCss,
+  /\[data-mode="import"\]\s*\{\s*& #meeting-form\.compose-form\s*\{[^}]*max-width:\s*740px/,
+);
+assert.match(
+  composeCss,
+  /\.compose-source-switch \.flow-select-options\s*\{[^}]*position: fixed;[^}]*grid-template-columns: 1fr;/,
+);
+assert.match(composeCss, /#meeting-form \.compose-essential-fields\s*\{\s*display: contents;/);
 assert.match(text(html), /class="compose-footer"[\s\S]*class="primary-action compose-submit"/);
 assert.doesNotMatch(text(js), /function fitPrepareLayout/);
 assert.match(text(js), /function renderModelDownloadQueue/);
@@ -1867,6 +1941,23 @@ assert.match(modelLibraryRenderer, /data-modal-detail="model-\$\{id\}"/);
 assert.match(modelLibraryRenderer, /languages\.of\(code\)/);
 assert.match(modelLibraryRenderer, /const id = escapeHtml\(model\.id\)/);
 assert.match(modelLibraryRenderer, /\$\{attribute\}="\$\{id\}" aria-label=/);
+// 识别模型按引擎显示稳定符号，清单新增引擎时保留默认语音图形。
+{
+  const symbols = { interfaceIcon: (name) => name };
+  runInNewContext(
+    text(app).slice(
+      text(app).indexOf('function renderModelSymbol('),
+      text(app).indexOf('function prepareModelControl('),
+    ),
+    symbols,
+  );
+  const symbol = (kind, group = 'refined') => symbols.renderModelSymbol({ kind }, group);
+  assert.match(symbol('unknown'), /voice-curve/);
+  assert.notEqual(symbol('whisper'), symbol('qwen3'));
+  assert.notEqual(symbol('vad', 'vad'), symbol('speaker-embedding', 'speaker-embedding'));
+  assert.match(modelLibraryRenderer, /renderModelSymbol\(model, key\)/);
+  assert.match(text(app), /renderModelSymbol\(model, 'refined'\)/);
+}
 // 模型库大小摘要仅显示下载大小。
 assert.match(
   text(js),
@@ -1915,11 +2006,8 @@ assert.match(
   text(css),
   /\.library-toolbar \.search input,.library-toolbar \.flow-select-toggle\{[^}]*height:/,
 );
-assert.match(text(css), /\.window-actions\{[^}]*-webkit-app-region:no-drag/);
-assert.match(
-  text(tailwind),
-  /\.window-actions\s+\{\s+@apply\s+ml-auto\s+flex\s+items-center\s+gap-2;/,
-);
+assert.match(shellCss, /\.window-actions\s*\{[^}]*-webkit-app-region:\s*no-drag/);
+assert.doesNotMatch(text(tailwind), /\.window-actions\b/);
 assert.match(text(js), /showView\('live'\)/);
 assert.match(text(js), /function setLiveTranslationEnabled/);
 assert.match(text(js), /setLiveTranslationEnabled\(Boolean\(payload\.target_language\)\)/);
@@ -2020,9 +2108,34 @@ assert.match(text(app), /refinement\.progress'.*stage.*showRefinementProgress/s)
 assert.equal(localeContext.window.BreviaLocaleData.catalog.en.labels['检查音频'], 'Checking audio');
 assert.doesNotMatch(
   text(i18nData),
-  /Object\.assign|catalog\.[a-z]+\.labels\[[^\]]+\]\s*=/,
+  /Object\.assign|catalog(?:\.[a-z]+|\[[^\]]+\])\.labels\[[^\]]+\]\s*=/,
   'locale tables have no runtime overrides',
 );
+{
+  const { catalog, appCopy, translate } = localeContext.window.BreviaLocaleData;
+  const placeholders = (value) => (value.match(/\{\w+\}/g) || []).sort();
+  for (const [code, { labels }] of Object.entries(catalog)) {
+    for (const key of Object.keys(appCopy.stageLabels))
+      assert.ok(!Object.hasOwn(labels, key), `${code}: duplicate stage label ${key}`);
+    if (code === 'zh') continue;
+    for (const [key, value] of Object.entries(catalog.en.labels))
+      assert.deepEqual(
+        placeholders(labels[key]),
+        placeholders(value),
+        `${code}: placeholders ${key}`,
+      );
+    for (const key of [
+      '没有已删除的会议',
+      '删除的会议会显示在这里。',
+      '用于实时转写与会后精修。',
+      '语音活动检测',
+      '声纹识别',
+      '已启用',
+      '已停用',
+    ])
+      assert.notEqual(translate(key, code), key, `${code}: untranslated ${key}`);
+  }
+}
 for (const locale of ['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
   assert.ok(localeContext.window.BreviaLocaleData.catalog[locale].labels['转写中']);
 }
@@ -2050,7 +2163,7 @@ assert.match(text(js), /function renderPrepareSelects/);
 assert.match(text(js), /function selectCurrentWorkspaceForMeeting/);
 assert.match(
   text(js),
-  /if \(target\.dataset\.view === 'prepare'\) setPrepareMode\(target\.dataset\.prepareMode \|\| 'record'\)/,
+  /if \(target\.dataset\.view === 'prepare'\)\s+return void meetingTabs\.prepare\(\s*target\.dataset\.prepareMode \|\| 'record',\s*target\.dataset\.newInWorkspace,?\s*\)/,
 );
 assert.match(text(js), /__new_workspace__/);
 assert.match(text(js), /showNewWorkspaceDialog\(\s*null,\s*\(workspace\)/);
@@ -2132,10 +2245,10 @@ assert.match(
 assert.match(text(desktopMain), /type: 'startup\.ready'/);
 assert.match(text(html), /id="startup-splash"/);
 assert.doesNotMatch(text(html), /class="(?:startup-credit|app-credit)"/);
-assert.match(text(html), /id="app-version">v—/);
+assert.match(text(html), /class="status-version" data-status-version/);
 assert.match(
   text(html),
-  /window-actions"\s*><small\s+id="app-version">v—<\/small\s*><a\s+class="icon-button"\s+href="https:\/\/github\.com\/zerolovesea\/Brevia"/,
+  /window-actions"\s*><a\s+class="icon-button"\s+href="https:\/\/github\.com\/zerolovesea\/Brevia"/,
 );
 assert.match(text(html), /class="startup-logo"/);
 assert.match(text(js), /brevia\.on\('startup\.ready'/);
@@ -2417,7 +2530,7 @@ assert.match(
 );
 assert.match(
   text(js),
-  /function renderPrepareSelects\(refinedModelOverride\) \{[\s\S]*?prepareView\.dataset\.mode === 'import'/,
+  /function renderPrepareSelects\(\s*refinedModelOverride,\s*values = Object\.fromEntries\(new FormData\(prepareForm\)\),?\s*\) \{[\s\S]*?prepareView\.dataset\.mode === 'import'/,
 );
 assert.match(text(js), /if \(prepareView\.dataset\.mode === 'import'\) \{[\s\S]*?meeting\.import/);
 assert.doesNotMatch(text(components), /查看完整内容/);
@@ -2470,9 +2583,6 @@ assert.deepEqual(
 assert.doesNotMatch(text(html), /id="active-model-name"/);
 assert.doesNotMatch(text(js), /createElement\('select'\)/);
 assert.match(text(logo), /<svg/);
-assert.equal(revealGif.readUInt16LE(6), 2400);
-assert.equal(revealGif.readUInt16LE(8), 1520);
-assert.equal(revealGif.includes(Buffer.from('NETSCAPE2.0')), false);
 assert.match(text(backendClient), /this\.stopPromise/);
 assert.doesNotMatch(text(backendClient), /setTrackEnabled\(/);
 assert.doesNotMatch(text(backendClient), /_gateSystem|alwaysRecordSystem|audioSource/);
@@ -2488,7 +2598,7 @@ const captureSourceContext = {
 };
 const captureSourceCode = text(js).slice(
   text(js).indexOf('const CAPTURE_MODES ='),
-  text(js).indexOf('function selectCurrentWorkspaceForMeeting()'),
+  text(js).indexOf('function selectCurrentWorkspaceForMeeting('),
 );
 runInNewContext(captureSourceCode, captureSourceContext);
 const defaultSource = captureSourceContext.captureModeSelect('both');
@@ -2579,6 +2689,7 @@ assert.equal(captureSourceContext.captureModeInputs('phone').system, false);
     prepareForm: {
       querySelector: (selector) => (selector === '#mic-device-mount' ? mount : currentFlow?.input),
     },
+    updateRouteLabels() {},
     breviaClient: { setMicDevice: (id) => captureRoutes.push(id) },
     document: {
       createElement(tag) {
@@ -2775,6 +2886,32 @@ assert.match(text(app), /bar.setAttribute\('aria-label', label\)/);
 // 「源码里存在这个函数」不说明任何行为，格式化边界才是会出错的地方。
 const utilsContext = { window: {} };
 runInNewContext(text(await readFile('app-utils.js')), utilsContext);
+for (const ranges of [
+  [],
+  [
+    [0, 2],
+    [2, 3],
+    [4, 5],
+  ],
+  [
+    [3, 4],
+    [1, 4],
+    [2, 5],
+  ],
+  [
+    [0, 0],
+    [0, 1],
+    [1, 1],
+  ],
+]) {
+  const lookup = utilsContext.createPlaybackLookup(ranges.map(([start, end]) => ({ start, end })));
+  for (const seconds of [-1, 0, 0.5, 1, 2, 2.3, 3, 3.5, 4, 4.9, 5, 6]) {
+    assert.equal(
+      lookup(seconds),
+      ranges.findIndex(([a, b]) => a <= seconds && seconds < b),
+    );
+  }
+}
 assert.equal(utilsContext.formatBytes(0), '0 KiB');
 assert.equal(utilsContext.formatBytes(512), '1 KiB');
 assert.equal(utilsContext.formatBytes(1024 ** 2 * 1.5), '1.50 MiB');
@@ -3054,7 +3191,7 @@ assert.match(text(app), /data-export-save/);
 assert.doesNotMatch(text(app), /data-export-reveal/);
 assert.match(
   text(js),
-  /closest\('\[data-generate-summary\], \[data-regenerate-summary\]'\)\)\s*void generateMeetingSummary\(currentMeetingDetail\?\.id\)/,
+  /closest\('\[data-generate-summary\], \[data-regenerate-summary\]'\)\)\s*promptSettings.chooseSummary\(currentMeetingDetail\)/,
 );
 assert.match(
   text(tailwind),
@@ -3072,9 +3209,21 @@ const stoppedHandlerSource = text(app).match(
   /window\.brevia\.on\('meeting\.stopped', \(\{ meeting \}\) => \{[\s\S]*?\n  \}\);/,
 )?.[0];
 assert.ok(stoppedHandlerSource);
-const finishRecordingSource = text(app).match(
-  /function finishCurrentRecording\(meeting\) \{[\s\S]*?\n\}/,
-)[0];
+const detailGuardSource = ['detailIsEditing', 'canLeaveDetail']
+  .map((name) => text(app).match(new RegExp(`function ${name}\\([^]*?\\n\\}`))[0])
+  .join('\n');
+const finishRecordingSource = [
+  detailGuardSource,
+  text(app).match(/async function showCompletedMeeting\(meeting\) \{[\s\S]*?\n\}/)[0],
+  text(app).match(/function finishCurrentRecording\(meeting\) \{[\s\S]*?\n\}/)[0],
+].join('\n');
+const completedMeetingContext = {
+  currentMeetingDetail: null,
+  correctionPanelState: null,
+  uiData: { detail: {} },
+  activeView: 'live',
+  meetingTabs: { isRemoving: () => false, remember() {}, releaseIfClosed() {} },
+};
 const summaryConfigFunctions = [
   'configuredSummaryProvider',
   'providerEntry',
@@ -3098,6 +3247,7 @@ for (const scenario of [
   const failures = [];
   const meeting = { id: 'ended', tags: scenario.phone ? ['手机录音'] : [] };
   const context = {
+    ...completedMeetingContext,
     summaryConfig: {
       enabled: scenario.enabled !== false,
       provider: scenario.provider,
@@ -3116,6 +3266,7 @@ for (const scenario of [
     timer: 0,
     clearInterval() {},
     stopAiNoteForMeeting() {},
+    dismissLiveCaptionUnavailable() {},
     resetAiNoteSuggestions() {},
     breviaClient: {
       state: { meeting },
@@ -3193,6 +3344,123 @@ for (const scenario of [
   assert.equal(calls[0].model, 'saved-model');
   assert.equal(calls[0].key_reference, 'saved-key');
   assert.equal(context.summaryRequestConfig(), null);
+  Object.assign(context, {
+    activeView: 'detail',
+    currentMeetingDetail: { id: 'confirmed' },
+    syncSummaryFeedback() {},
+    t: (value) => value,
+  });
+  context.window.brevia.summary.generate = async (payload) => {
+    calls.push(payload);
+    return payload.skip_background
+      ? { cancelled: true }
+      : {
+          context_exceeded: true,
+          context_size: 8192,
+          required_tokens: 9200,
+          can_skip_background: true,
+        };
+  };
+  const selection = { summary_template: 'weekly' };
+  await context.generateMeetingSummary('confirmed', undefined, 'de', selection);
+  assert.match(context.summaryFeedback.detail, /9200.*8192/);
+  await context.summaryFeedback.retry();
+  assert.equal(calls.at(-1).template, 'weekly');
+  assert.equal(calls.at(-1).language, 'de');
+  assert.equal(calls.at(-1).skip_background, true);
+  assert.equal(selection.skip_background, undefined);
+  await context.generateMeetingSummary('confirmed');
+  context.window.brevia.summary.generate = async (payload) => {
+    calls.push(payload);
+    return { context_exceeded: true, can_skip_background: true };
+  };
+  await context.generateMeetingSummary('confirmed');
+  assert.equal(context.summaryFeedback.detail, '', '服务未返回容量时不显示虚构的预算');
+  const staleRetry = context.summaryFeedback.retry;
+  const pending = context.generateMeetingSummary('confirmed');
+  const previousCount = calls.length;
+  context.summaryConfig = { ...config, provider: 'built-in' };
+  await pending;
+  assert.equal(context.summaryFeedback, null, '更换服务后忽略旧请求的预算提示');
+  await staleRetry();
+  assert.equal(calls.length, previousCount, '旧重试不能向已停用的服务发送会议');
+}
+// 切换配置完成之前不能让另一控件把旧模型写回去。
+{
+  const toggle = { checked: true, disabled: false };
+  const writes = [];
+  const context = {
+    summaryConfig: {
+      enabled: true,
+      provider: 'openai',
+      providers: { openai: { model: 'X' } },
+      profiles: [
+        { name: 'other', provider: 'openai', entry: { model: 'Y' } },
+        { name: 'favorite', provider: 'openai', entry: { model: 'Y' } },
+      ],
+    },
+    activeModal: 'summary-model',
+    pendingModelSaves: new Set(),
+    summaryConfigDraft: { provider: 'openai', providers: { openai: { model: 'X' } } },
+    summaryConfigRevision: 0,
+    structuredClone,
+    settingsModal: { querySelector: () => toggle },
+    summaryFeedback: { retry() {} },
+    syncSummaryFeedback() {},
+    renderModal() {},
+    showToast() {},
+    persistSummaryConfig: async (_, value = context.summaryConfig) => {
+      writes.push([value.providers.openai.model, value.enabled]);
+    },
+  };
+  runInNewContext(
+    text(app).slice(
+      text(app).indexOf('function setModelSaving('),
+      text(app).indexOf('let concealServiceKey;'),
+    ),
+    context,
+  );
+  const switching = context.switchServiceProfile(1);
+  assert.equal(toggle.disabled, true);
+  toggle.checked = false;
+  await context.setSummaryEnabled(toggle);
+  await switching;
+  assert.equal(context.summaryFeedback, null);
+  assert.equal(toggle.disabled, false);
+  assert.equal(toggle.checked, true);
+  toggle.checked = false;
+  await context.setSummaryEnabled(toggle);
+  assert.deepEqual(writes, [
+    ['Y', true],
+    ['Y', false],
+  ]);
+  assert.equal(context.summaryConfig.providers.openai.model, 'Y');
+  assert.equal(context.summaryConfig.profiles[0].name, 'favorite');
+  assert.equal(context.summaryConfig.enabled, false);
+  for (const notes of [false, true]) {
+    const kind = notes ? 'ai-assist' : 'summary-model';
+    const key = notes ? 'aiAssistConfig' : 'summaryConfig';
+    const first = { model: 'X', keyReference: 'secret-x' };
+    const second = { model: 'Y', keyReference: 'secret-y' };
+    context[key] = {
+      provider: 'openai',
+      providers: { openai: first },
+      profiles: [
+        { name: 'X', provider: 'openai', entry: first },
+        { name: 'Y', provider: 'openai', entry: second },
+      ],
+    };
+    context[key + 'Draft'] = structuredClone(context[key]);
+    context.activeModal = kind;
+    context.aiAssistConfigRevision = 0;
+    context.persistAiAssistConfig = async () => {};
+    context.syncActiveAiService = () => {};
+    const switchTab = context.switchServiceProfile(1);
+    context.activeModal = notes ? 'summary-model' : 'ai-assist';
+    await switchTab;
+    assert.deepEqual(context[key + 'Draft'].providers.openai, second);
+    assert.notEqual(context[key + 'Draft'].providers.openai, second);
+  }
 }
 assert.doesNotMatch(text(app), /live-more-toggle|live-more-panel/);
 
@@ -3238,12 +3506,21 @@ const fitted = {
   offsetWidth: 320,
   offsetHeight: 360,
 };
-const fitContext = { innerWidth: 880, innerHeight: 800 };
+const fitContext = {
+  innerWidth: 880,
+  innerHeight: 800,
+  BreviaMotion: {
+    enter(element, kind) {
+      assert.equal(element, fitted);
+      assert.equal(kind, 'menu');
+    },
+  },
+};
 runInNewContext(`${fitSource}\nthis.fit = fitFlowSelectOptions`, fitContext);
 fitContext.fit(
   fitted,
   {
-    closest: () => ({ querySelector: () => null }),
+    closest: (selector) => (selector === '.flow-select' ? { querySelector: () => null } : null),
     getBoundingClientRect: () => ({ left: 500, top: 700, bottom: 744, width: 44 }),
   },
   320,
@@ -3789,7 +4066,10 @@ for (const { id } of modelManifest.filter((m) => m.retired)) {
 assert.doesNotMatch(text(js), /reference_text|embeddingModel|embedding_model_id/);
 assert.match(text(js), /data-delete-model/);
 assert.match(text(css), /::-webkit-scrollbar-thumb\{/);
-assert.match(text(css), /:where\(html,body,\*\)\.is-scrolling\{scrollbar-color:#aaa transparent/);
+assert.match(
+  text(css),
+  /:where\(html,body,\*\)\[data-scrolling\]\{scrollbar-color:#aaa transparent/,
+);
 assert.doesNotMatch(text(css), /scrollbar-color:#666 transparent/);
 assert.match(
   text(css),
@@ -3940,7 +4220,6 @@ const DARK_AGNOSTIC = {
   'search-snippet-title': '仅 text-[#767676]，同上',
   'segment-meta': '仅 text-[#767676]，同上',
   'summary-model-hint': '仅 text-[#767676]，同上',
-  'window-actions': '仅 text-[#767676]，同上',
   // 刻意反相：浅色下白底黑字，暗色下依然是"亮底暗字"，对比正确（与 .modal-action 的暗色规则同构）。
   // 纯遮罩，没有前景内容，暗色下不需要调整。
   'modal-backdrop': '纯遮罩层，无前景内容',
@@ -4028,8 +4307,8 @@ assert.doesNotMatch(
   'the unreferenced demo classes must stay deleted',
 );
 assert.match(text(css), /html\[data-theme=dark\] \.processing-bar i\{background-color:#fff/);
-assert.match(text(js), /document\.addEventListener\(\s*'scroll',[\s\S]{0,300}is-scrolling/);
-assert.match(text(js), /setTimeout\(\(\) => scroller\.classList\.remove\('is-scrolling'\), 900\)/);
+assert.match(text(js), /document\.addEventListener\(\s*'scroll',[\s\S]{0,300}data-scrolling/);
+assert.match(text(js), /setTimeout\(\(\) => scroller\.removeAttribute\('data-scrolling'\), 900\)/);
 assert.match(text(js), /meeting\.exampleLocale === locale/);
 assert.match(text(js), /function selectLibraryNav/);
 assert.match(text(js), /await refreshBackendMeetings\(\)/);
@@ -4161,16 +4440,13 @@ assert.match(
 );
 assert.match(text(js), /Promise\.allSettled\(animations\.map/);
 assert.match(text(js), /const preferredModelsForLanguage = \(language\) =>/);
-assert.match(
-  text(js),
-  /onboardingModelIds = checked\.filter\(\(modelId\) => !modelPaths\.has\(modelId\)\)/,
-);
+assert.match(text(js), /onboardingModelIds = selectedOnboardingDownloads\(\);/);
 assert.match(text(js), /const installed = modelPaths\.has\(model\.id\);/);
 assert.match(text(js), /function downloadRequiredModels/);
 assert.match(text(js), /void Promise\.all\(models\.map\(downloadRequiredModel\)\)/);
 assert.match(
   text(js),
-  /if \(meeting\?\.model_required\) \{[\s\S]{0,260}downloadRequiredModels\(meeting\.model_required\);[\s\S]{0,180}showToast\(t\('正在下载会议所需模型，完成后会自动开始录制'\)\)/,
+  /if \(meeting\?\.model_required\) \{[\s\S]{0,260}downloadRequiredModels\(meeting\.model_required\);[\s\S]{0,180}showToast\(t\('正在下载会议所需模型，完成后会自动开始录制'\), undefined, 'pending'\)/,
 );
 assert.match(text(i18nData), /正在下载会议所需模型，完成后会自动开始录制/);
 assert.match(text(js), /function scheduleRequiredModelsCardRender/);
@@ -4189,17 +4465,17 @@ assert.match(
   text(js),
   /function renderRequiredModelsCard\(\) \{[\s\S]{0,240}renderModelDownloadQueue\(\);/,
 );
-assert.match(text(html), /id="mini-playback"/);
+assert.match(text(html), /<footer id="desktop-statusbar"[^]*?id="mini-playback"/);
 assert.match(text(html), /id="mini-playback-close"[^>]*aria-label="关闭播放"/);
 assert.match(text(js), /function renderMiniPlayback/);
 assert.match(
   text(js),
   /miniPlaybackClose\.addEventListener\('click',[\s\S]{0,180}playbackStarted = false;[\s\S]{0,100}playerAudio\.pause\(\);[\s\S]{0,100}playerAudio\.currentTime = 0;/,
 );
-assert.match(text(js), /miniPlayback\.addEventListener\('dblclick'/);
+assert.match(text(js), /miniPlaybackTitle\.addEventListener\('click'/);
 assert.match(text(css), /\.required-models-card li small\{[^}]*overflow-wrap:anywhere/);
 assert.match(text(css), /\.task-card-close\{[^}]*width:calc\(var\(--spacing\) \* 7\)/);
-assert.match(text(css), /\.mini-playback\{/);
+assert.match(await readFile('desktop-shell.css', 'utf8'), /#desktop-statusbar \.mini-playback \{/);
 assert.match(text(js), /function openOnboardingLanguage/);
 assert.match(text(js), /type="radio" name="locale"/);
 assert.match(text(js), /data-language-wheel-value/);
@@ -4342,24 +4618,18 @@ assert.doesNotMatch(
   /data-onboarding-model-selection/,
   'the removed library checkbox must not come back',
 );
-// 首启选型：默认只勾选推荐模型，且任何模型都能取消勾选（已安装的也一样，不得 disabled）。
-assert.match(text(js), /\$\{isRecommended \? ' checked' : ''\} \/>/);
-assert.doesNotMatch(
-  text(js),
-  /name="onboarding-model"[\s\S]{0,200}?disabled/,
-  'no recognition model may be disabled in the onboarding picker',
-);
+// 首启固定勾选声纹，推荐转写模型仍可改选。实际勾选、体积与字幕守卫由桌面 E2E 验证。
+assert.match(text(js), /const onboardingVoiceprintId = 'eres2net-base-3dspeaker-zh'/);
+assert.match(text(js), /const required = model.id === onboardingVoiceprintId;/);
+assert.match(text(js), /required \? ' checked disabled' : isRecommended \? ' checked' : ''/);
 assert.doesNotMatch(text(js), /modelPaths\.has\(modelIds\[sourceIndex\]\) \? '✓'/);
-// 守卫问的是「能不能出字幕」：已装在本地但未勾选的模型照样能出字幕，所以要放行，
-// 否则全装过的用户会被「无法生成字幕」堵住。
-assert.match(text(js), /const missing = checked\.length === 0 && !anyInstalled;/);
 assert.match(text(js), /if \(download && !onboardingModelReady\) return;/);
 assert.doesNotMatch(
   text(js),
   /data-download-onboarding-selected/,
   'the removed library download button must not come back',
 );
-assert.match(text(js), /onboardingModelIds = checked/);
+assert.match(text(js), /onboardingModelIds\.filter\(\(id\) => id !== onboardingVoiceprintId\)/);
 assert.match(text(js), /showOfflineTranscriptionReady/);
 // 会议开始时可按语言挑选识别模型，并能在实时页热切换。
 assert.match(text(js), /modelSelection\.refinedModelsForLanguage/, '语言过滤必须在模块里');
@@ -4501,7 +4771,7 @@ assert.match(
 );
 assert.match(
   text(app),
-  /if \(!meeting\) return;\s*breviaClient\.state\.selectedMeetingId = meeting\.id;[\s\S]{0,300}startRefinement\(\);/,
+  /if \(!meeting\) return;\s*promptSettings\.applyPrepared\(meeting\.id, choices\);[\s\S]{0,300}showCompletedMeeting\(meeting\);\s*startRefinement\(undefined, undefined, meeting\);/,
 );
 assert.doesNotMatch(
   text(app),
@@ -4547,15 +4817,10 @@ for (const code of ['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
   assert.equal(labels['纪要服务暂时不可用，请检查网络或稍后重试。'], undefined);
   assert.equal(labels['会议模式'], undefined);
 }
-// 识别链路不可用必须是**常驻卡片**，不能压成一条一闪而过的 toast：那一场会议全程不会有
-// 字幕，用户需要当场就知道「录音还在、会后能出稿」。
+// 当前录音的字幕警告保留到关闭或录音结束，普通消息只临时替换它。
 assert.match(text(js), /code === 'asr_unavailable'/);
 assert.match(text(js), /function showLiveCaptionUnavailable\(/);
-assert.match(
-  text(js),
-  /class = 'processing-card live-transcription-unavailable'|className = 'processing-card live-transcription-unavailable'/,
-);
-assert.match(text(js), /aria-live', 'polite'\)/);
+assert.match(text(js), /toast\.replaceChildren\(liveCaptionNotice\)/);
 assert.match(text(js), /function dismissLiveCaptionUnavailable\(/);
 assert.match(
   text(js),
@@ -4564,8 +4829,8 @@ assert.match(
 );
 // 卡片归属必须按会议 id 判定：警告在 meeting.start 返回**之前**发出，而 activateMeeting 在其之后，
 // 无条件撤下会把刚建好的提示立刻抹掉。
-assert.match(text(js), /card\.dataset\.meetingId = meetingId \|\| ''/);
-assert.match(text(js), /if \(meetingId && card\.dataset\.meetingId === meetingId\) return;/);
+assert.match(text(js), /card\.dataset\.meetingId = meetingId \|\| active \|\| ''/);
+assert.match(text(js), /meetingId && card\.dataset\.meetingId === meetingId/);
 assert.doesNotMatch(
   text(js),
   /worker\.warning', \(\{ message: warning \}\) => showToast\(warning\)\)/,
@@ -4576,13 +4841,10 @@ assert.match(text(js), /card\.title = detail \|\| ''/);
 for (const code of ['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
   const labels = localeContext.window.BreviaLocaleData.catalog[code].labels;
   assert.ok(
-    labels['本次会议无法生成实时字幕'],
+    labels['实时字幕不可用，录音仍在保存'],
     `${code} needs the live-transcription-unavailable title`,
   );
-  assert.ok(
-    labels['识别模型未能加载，录音仍在正常保存。会议结束后可在详情页生成完整逐字稿。'],
-    `${code} needs the body copy`,
-  );
+  assert.ok(labels['会议结束后，可在会议详情页生成完整逐字稿。'], `${code} needs the body copy`);
 }
 assert.doesNotMatch(text(js), /setTrackEnabled\(/);
 assert.doesNotMatch(text(js), /uiData\.live\.status/);
@@ -4916,7 +5178,8 @@ for (const [kind, anchorState] of [
     settingsLocale = code;
     const labels = localeContext.window.BreviaLocaleData.catalog[code].labels;
     const agentMarkup = context.renderAgentSettings();
-    assert.doesNotMatch(agentMarkup, /role="switch"|data-agent-permission/);
+    assert.doesNotMatch(agentMarkup, /data-agent-permission/);
+    assert.match(agentMarkup, /aria-checked="false" data-agent-glossary/);
     assert.match(agentMarkup, /data-agent-enable/);
     assert.doesNotMatch(agentMarkup, /must-never-render/);
     assert.equal((agentMarkup.match(/data-agent-copy="prompt"/g) || []).length, 3);
@@ -4954,7 +5217,7 @@ for (const [kind, anchorState] of [
       if (code !== 'zh') assert.notEqual(labels[key], key);
     }
   }
-  assert.match(text(app), /await promptSettings.load\(\)/);
+  assert.match(text(app), /await promptSettings.loadTemplates\(\)/);
   assert.match(text(components), /\['prompts',/);
   context.agentSettings.cli_path = '/Applications/<Brevia> "local"/brevia';
   assert.match(context.renderAgentSettings(), /&lt;Brevia> &quot;local&quot;/);
@@ -5032,10 +5295,19 @@ for (const [kind, anchorState] of [
     escapeHtml: String,
     t: String,
   };
+  Object.assign(context, {
+    minutesOnly: false,
+    homeWorkspace: null,
+    renderLibraryHeading() {},
+    meetingDateLabel: runInNewContext(
+      '(' + componentContext.meetingDateLabel.toString() + ')',
+      context,
+    ),
+  });
   runInNewContext(summaryFn('renderHomeMeetings') + '\nrenderHomeMeetings()', context);
   assert.deepEqual(
     [...panel.markup.matchAll(/data-open-recent="([^"]+)"/g)].map((match) => match[1]),
-    ['6', '5', '4', '3', '2'],
+    ['6', '5', '4', '3', '2', '1'],
     'restoring an older meeting cannot displace a recent meeting',
   );
   assert.equal(meetings[0].id, 'legacy', 'the recent list preserves sidebar indices');
@@ -5094,6 +5366,10 @@ for (const [kind, anchorState] of [
   const homeContext = {
     activeView: 'settings',
     activeLibraryNav: 'recently-deleted',
+    homeWorkspace: 'previous',
+    minutesOnly: false,
+    meetingListState: 'ready',
+    meetingOpenRequest: 0,
     pageTransition: null,
     meetingActive: false,
     document: {
@@ -5103,12 +5379,10 @@ for (const [kind, anchorState] of [
       },
     },
     setLibraryVisible: () => calls.push('reveal'),
-    selectLibraryNav(id) {
-      this.activeLibraryNav = id;
-    },
     transitionPage: async (_current, _next, swap) => {
-      await swap();
       homeContext.activeView = 'home';
+      await swap();
+      return true;
     },
     refreshBackendMeetings: async (includeDeleted) => calls.push(['refresh', includeDeleted]),
     showView: (view) => calls.push(['view', view]),
@@ -5140,6 +5414,27 @@ for (const [kind, anchorState] of [
   calls.length = 0;
   homeClick(event);
   assert.deepEqual(calls, [['view', 'home']], '正常列表返回首页不增加后端读取');
+  calls.length = 0;
+  homeContext.renderHomeMeetings = () => calls.push(['render', homeContext.minutesOnly]);
+  await libraryNavigation('all-meetings', { revealLibrary: false, minutes: true });
+  assert.equal(homeContext.meetingOpenRequest, 1, '切换到纪要时取消仍在读取的会议详情');
+  await libraryNavigation('all-meetings', { revealLibrary: false, minutes: true });
+  await libraryNavigation('all-meetings', { revealLibrary: false });
+  assert.deepEqual(calls, [
+    ['render', true],
+    ['render', false],
+  ]);
+  calls.length = 0;
+  homeContext.meetingListState = 'failed';
+  await libraryNavigation('all-meetings', { revealLibrary: false });
+  assert.deepEqual(
+    calls,
+    [
+      ['render', false],
+      ['refresh', false],
+    ],
+    '读取失败可在原入口重试',
+  );
 }
 // 两个任务入口共用真实展开状态；进度、失败和空列表均从现有任务卡读取。
 {
@@ -5202,6 +5497,7 @@ for (const [kind, anchorState] of [
     stackableTaskCardSelector: 'unused',
     miniMeeting: {},
     miniPlayback: {},
+    syncLibraryActivity() {},
     miniTimer: { textContent: '00:00:15' },
     t: (value) => value,
     document: {
@@ -5500,6 +5796,12 @@ for (const [kind, anchorState] of [
     renderNavigationMeeting: componentContext.renderNavigationMeeting,
     localizeMeeting: (meeting) => meeting,
     getWorkspaceName: () => 'Unknown',
+    BreviaMotion: {
+      enter(element, kind) {
+        assert.equal(element.hidden, false);
+        assert.equal(kind, 'disclosure');
+      },
+    },
     renderWorkspaceNav: () => sidebarCalls.push('workspace-nav'),
     updateHomeViewTitle() {},
     syncMeetingSelection: () => sidebarCalls.push('selection'),
@@ -5574,6 +5876,16 @@ const navigationRows = ['current', 'another'].map((meetingId) => ({
   },
 }));
 const meetingNavigationContext = {
+  correctionPanelState: null,
+  activeLibraryNav: 'all-meetings',
+  meetingTabs: {
+    isRemoving: () => false,
+    remember() {},
+    sync() {},
+    restore(mid, section) {
+      meetingNavigationContext.switchDetailDocument(section || 'summary');
+    },
+  },
   switchDetailDocument(target) {
     assert.equal(target, 'summary');
   },
@@ -5582,7 +5894,7 @@ const meetingNavigationContext = {
   uiData: { detail: {} },
   activeView: 'detail',
   meetingActive: false,
-  meetingListRequest: 0,
+  meetingOpenRequest: 0,
   pageTransitionRevision: 0,
   breviaClient: { state: {} },
   t: (value) => value,
@@ -5617,7 +5929,10 @@ const meetingNavigationContext = {
     },
   },
 };
-runInNewContext(`async ${summaryFn('openMeetingRow')}`, meetingNavigationContext);
+runInNewContext(
+  `${detailGuardSource}\nasync ${summaryFn('openMeetingRow')}`,
+  meetingNavigationContext,
+);
 runInNewContext(summaryFn('syncCurrentMeetingNavigation'), meetingNavigationContext);
 const searchClickStart = summaryAppSource.indexOf("searchResultsPanel.addEventListener('click'");
 runInNewContext(
@@ -5675,6 +5990,7 @@ assert.equal(navigationRows[1].attributes['aria-current'], 'page', '详情同页
   assert.equal(meetingNavigationContext.currentMeetingDetail.id, 'another');
   assert.equal(meetingNavigationContext.breviaClient.state.selectedMeetingId, 'another');
   const slow = open('slow');
+  await new Promise(setImmediate);
   const latest = open('latest');
   await new Promise(setImmediate);
   pending.get('latest').resolve({ id: 'latest' });
@@ -5682,6 +5998,17 @@ assert.equal(navigationRows[1].attributes['aria-current'], 'page', '详情同页
   pending.get('slow').resolve({ id: 'slow' });
   await slow;
   assert.equal(meetingNavigationContext.currentMeetingDetail.id, 'latest');
+  assert.equal(meetingNavigationContext.breviaClient.state.selectedMeetingId, 'latest');
+  const loading = open('delayed');
+  await new Promise(setImmediate);
+  meetingNavigationContext.uiData.detail.notesEditing = true;
+  pending.get('delayed').resolve({ id: 'delayed' });
+  await loading;
+  assert.equal(
+    meetingNavigationContext.currentMeetingDetail.id,
+    'latest',
+    '读取中开始的笔记不能被覆盖',
+  );
   assert.equal(meetingNavigationContext.breviaClient.state.selectedMeetingId, 'latest');
 }
 // 快速入口读取真实的上次会议设置，正常启动不经过准备页。
@@ -5708,6 +6035,11 @@ const previousMeeting = {
 const quickStarts = [];
 let previousMeetings = [{ is_example: true, language: 'ja' }, previousMeeting];
 const quickContext = {
+  promptSettings: {
+    defaultId: () => 'general',
+    summaryChoice: (id) => ({ summary_template: id }),
+    preparedChoices: () => ({ translation: { text: 'formal' }, note: { text: 'actions' } }),
+  },
   meetingActive: false,
   quickRecordingBusy: false,
   desktopPreferences: { lastCaptureMode: 'both' },
@@ -5732,9 +6064,15 @@ const quickContext = {
   defaultRefinedModelId: () => 'mixed-model',
   modelSelection: MS,
   preferredModelsForLanguage: () => ({ segmentation: 'default-segmentation' }),
-  startConfiguredRecording: async (payload, mode) =>
-    quickStarts.push({ payload: JSON.parse(JSON.stringify(payload)), mode }),
-  setPrepareMode() {},
+  startConfiguredRecording: async (payload, mode, agenda, choices) =>
+    quickStarts.push({ payload: JSON.parse(JSON.stringify(payload)), mode, choices }),
+  meetingTabs: {
+    prepare: async () => {
+      quickContext.view = 'prepare';
+      return true;
+    },
+    sync() {},
+  },
   renderPrepareSelects: (model) => {
     quickContext.selectedModel = model;
   },
@@ -5750,8 +6088,9 @@ runInNewContext(`async ${summaryFn('startQuickRecording')}`, quickContext);
 await quickContext.startQuickRecording();
 assert.equal(quickStarts.length, 1);
 assert.deepEqual(quickStarts[0], {
-  payload: { title: '快速会议', ...previousMeeting },
+  payload: { title: '快速会议', ...previousMeeting, summary_template: 'general' },
   mode: 'both',
+  choices: quickContext.promptSettings.preparedChoices(),
 });
 assert.equal(quickContext.view, undefined, '正常快速启动不显示设置页');
 assert.equal(
@@ -5774,7 +6113,7 @@ await quickContext.startQuickRecording();
 assert.equal(quickStarts.length, 2, '缺模型时不启动采集');
 assert.equal(quickContext.view, 'prepare');
 assert.equal(quickContext.selectedModel, 'last-model');
-assert.equal(quickInputs.get('summary-template').value, 'interview');
+assert.equal(quickInputs.get('summary-template').value, 'general');
 assert.equal(quickContext.captureMode, 'both');
 assert.equal(quickContext.prepareForm.dataset.segmentationModel, 'last-segmentation');
 assert.equal(quickError.hidden, false);
@@ -5897,14 +6236,20 @@ const configuredContext = {
       return { id: 'new-recording' };
     },
   },
+  promptSettings: { applyPrepared: (mid, choices) => recordingCalls.push({ mid, choices }) },
   activateMeeting: (meeting) => recordingCalls.push(meeting.id),
-  queueModelTask: (task, payload) => recordingCalls.push(task),
+  queueModelTask: (task, payload, models, choices) => recordingCalls.push({ task, choices }),
   downloadRequiredModels: () => {},
   activateTaskCard: () => {},
   document: { querySelector: () => ({}) },
   showToast: () => {},
 };
-runInNewContext(`async ${summaryFn('startConfiguredRecording')}`, configuredContext);
+configuredContext.agendaField = { value: '  Project Mercury  ' };
+runInNewContext(
+  `${summaryFn('clearSubmittedContext')}
+async ${summaryFn('startConfiguredRecording')}`,
+  configuredContext,
+);
 await configuredContext.startConfiguredRecording({ language: 'zh' }, 'both');
 assert.deepEqual(JSON.parse(JSON.stringify(recordingCalls[0])), {
   payload: { language: 'zh' },
@@ -5912,10 +6257,25 @@ assert.deepEqual(JSON.parse(JSON.stringify(recordingCalls[0])), {
   mic: 'selected-mic',
 });
 assert.equal(recordingCalls[1], 'new-recording');
+assert.equal(configuredContext.agendaField.value, '  Project Mercury  ');
+await configuredContext.startConfiguredRecording({}, 'both', configuredContext.agendaField.value);
+assert.equal(recordingCalls[2].payload.meeting_context, 'Project Mercury');
+assert.equal(configuredContext.agendaField.value, '');
+configuredContext.agendaField.value = 'Different meeting';
+await configuredContext.startConfiguredRecording({}, 'both', 'Previous draft');
+assert.equal(configuredContext.agendaField.value, 'Different meeting');
 await assert.rejects(configuredContext.startConfiguredRecording({}, 'phone'), /手机端未就绪/);
+const prepared = { note: { id: 'actions' }, translation: 'formal' };
+await configuredContext.startConfiguredRecording({}, 'both', '', prepared);
+assert.deepEqual(recordingCalls.at(-2), { mid: 'new-recording', choices: prepared });
+assert.equal(recordingCalls.at(-1), 'new-recording');
 configuredContext.breviaClient.start = async () => ({ model_required: ['missing-model'] });
-assert.equal(await configuredContext.startConfiguredRecording({}, 'both'), null);
-assert.equal(recordingCalls.at(-1), 'meeting.start', '缺模型仍进入既有下载队列');
+assert.equal(await configuredContext.startConfiguredRecording({}, 'both', '', prepared), null);
+assert.deepEqual(
+  recordingCalls.at(-1),
+  { task: 'meeting.start', choices: prepared },
+  '等待模型下载时保留本场提示词选择',
+);
 // 手机独立录音没有桌面采集源，接管显示不能覆盖上次桌面采集配置。
 const activationSource = summaryFn('activateMeeting');
 const rememberCaptureSource = activationSource.slice(
@@ -6016,6 +6376,8 @@ assert.equal(
 const refinementHandlers = {},
   refinementActions = [];
 const refinementEventsContext = {
+  currentMeetingDetail: { id: 'none' },
+  promptSettings: { scenario: () => undefined },
   window: {
     brevia: {
       on: (type, handler) => {
@@ -6267,6 +6629,7 @@ const summaryNodes = {
   '.modal-body': { innerHTML: '' },
 };
 const summaryContext = {
+  pendingModelSaves: new Set(),
   BreviaI18n: meetingLanguages.window.BreviaI18n,
   document: { addEventListener() {} },
   locale: 'zh',
@@ -6401,6 +6764,9 @@ assert.equal(
     style: {},
     offsetWidth: 460,
     offsetHeight: 480,
+    replaceChildren() {
+      this.innerHTML = '';
+    },
     matches: () => panel.open,
     showPopover() {
       this.open = true;
@@ -6414,6 +6780,9 @@ assert.equal(
   };
   const scheduled = new Set();
   const searchContext = {
+    homeResults: { hidden: true },
+    activeLibraryNav: 'all-meetings',
+    activeView: 'detail',
     searchRequestId: 0,
     meetingSearch: { value: 'old', closest: () => searchAnchor },
     meetingSearchClear: {},
@@ -6523,29 +6892,16 @@ assert.equal(
     assert.equal(pop, null);
   }
 }
-// cleanSummaryMarkdown 决定纪要开头是否露出模型的寒暄：首个标题之前的内容会被丢掉。
-assert.equal(
-  summaryContext.cleanSummaryMarkdown('  ## 议题\n内容  '),
-  '## 议题\n内容',
-  '首个标题前的内容必须被裁掉，首尾空白要修剪',
+// 自定义纪要可以只有正文，也可以在标题前放置带依据的概述。
+assert.match(summaryContext.renderSummaryDocument('没有标题的正文'), /没有标题的正文/);
+assert.match(
+  summaryContext.renderSummaryDocument('开头结论\n# 标题\n正文'),
+  /开头结论.*<h1>标题<\/h1>/s,
 );
-assert.equal(
-  summaryContext.cleanSummaryMarkdown('好的，以下是纪要：\n# 标题\n正文'),
-  '# 标题\n正文',
-  '模型前言必须被丢弃',
-);
-assert.equal(summaryContext.cleanSummaryMarkdown('# 标题'), '# 标题', '标题在开头时原样保留');
-assert.equal(
-  summaryContext.cleanSummaryMarkdown('没有标题的正文'),
-  '没有标题的正文',
-  '无标题时不裁剪内容',
-);
-assert.equal(summaryContext.cleanSummaryMarkdown(''), '');
-assert.equal(summaryContext.cleanSummaryMarkdown(null), '');
-assert.equal(
-  summaryContext.cleanSummaryMarkdown('正文 # 不是标题'),
-  '正文 # 不是标题',
-  '行内 # 不是标题行',
+assert.equal(summaryContext.renderSummaryDocument(null), '');
+assert.match(
+  summaryContext.renderSummaryDocument('~~~sh\n# 保留脚本注释\necho ok\n~~~\n## 结果'),
+  /<pre><code># 保留脚本注释\necho ok<\/code><\/pre>.*<h2>结果<\/h2>/s,
 );
 assert.doesNotMatch(
   summaryContext.renderMeetingSummary({ generating: true }),
@@ -6578,17 +6934,11 @@ for (const markdown of ['', '# 已有纪要']) {
     detailTabbarContext.renderDetailTabbar() +
     summaryContext.renderMeetingSummary({ markdown, generating: true });
   assert.equal((generating.match(/正在生成会议纪要/g) || []).length, 1);
-  assert.equal(
-    (generating.match(/class="summary-generating-icon" aria-hidden="true"/g) || []).length,
-    1,
-  );
+  assert.equal((generating.match(/class="loading-spinner" aria-hidden="true"/g) || []).length, 1);
   assert.equal((generating.match(/disabled aria-busy="true"/g) || []).length, 1);
-  assert.ok(generating.includes(componentContext.interfaceIcon('ai')), '生成中使用现有星星图标');
+  assert.ok(!generating.includes(componentContext.interfaceIcon('ai')), '生成中使用共用进度环');
   detailTabbarContext.uiData.detail.summary.generating = false;
-  assert.doesNotMatch(
-    detailTabbarContext.renderDetailTabbar(),
-    /summary-generating-icon|aria-busy="true"/,
-  );
+  assert.doesNotMatch(detailTabbarContext.renderDetailTabbar(), /loading-spinner|aria-busy="true"/);
 }
 // 三个页面只保留一套公共操作；隐藏页面的草稿不改变当前页的按钮。
 for (const scope of ['notes', 'transcript', 'summary']) {
@@ -6634,7 +6984,7 @@ assert.match(
 );
 
 runInNewContext(
-  `${summaryFn('onlineProvider')}${summaryConst('const summaryProviderPresets = ', true)}${summaryConst('const summaryProviders = ')}\n${summaryFn('summaryProviderLabel')}${summaryFn('providerEntry')}${summaryFn('builtinModelDownloadState')}${summaryFn('builtinModelPicker')}${summaryFn('builtinModelEmptyState')}${summaryConst('const RECOMMENDED_BUILTIN_MODEL_ID = ')}${summaryFn('renderModelConfigFields')}${summaryFn('renderModelConfigForm')}${summaryFn('renderSummaryModelForm')}${summaryFn('renderAiSettingsExample')}${summaryFn('advanceAiSettingsExample')}${summaryFn('operateAiSettingsExample')}${summaryFn('renderAiSettingsTabs')}${summaryFn('renderAiServiceChoice')}${summaryFn('renderSummaryModelModal')}`,
+  `${summaryFn('onlineProvider')}${summaryConst('const summaryProviderPresets = ', true)}${summaryConst('const summaryProviders = ')}\n${summaryFn('summaryProviderLabel')}${summaryFn('providerEntry')}${summaryFn('builtinModelDownloadState')}${summaryFn('builtinModelPicker')}${summaryFn('builtinModelEmptyState')}${summaryConst('const RECOMMENDED_BUILTIN_MODEL_ID = ')}${summaryFn('renderModelConfigFields')}${summaryFn('renderModelConfigForm')}${summaryFn('renderSummaryModelForm')}${summaryFn('renderAiSettingsExample')}${summaryFn('advanceAiSettingsExample')}${summaryFn('operateAiSettingsExample')}${summaryFn('renderAiSettingsTabs')}${summaryFn('currentProfile')}${summaryFn('profilePicker')}${summaryFn('renderAiServiceChoice')}${summaryFn('renderSummaryModelModal')}`,
   summaryContext,
 );
 // 设置预览使用固定会议数据，循环与手动采纳都只影响当前示例。
@@ -6843,9 +7193,25 @@ for (const provider of ['custom-openai', 'custom-claude']) {
     assert.equal(draft.providers[provider].keyReference, prefix + '-fresh');
     assert.equal(
       context.saveModelConfig(form, draft, prefix, { ...values, endpoint: before.endpoint }),
+      false,
+      '不同草稿不能借用当前配置的密钥',
+    );
+    const current = structuredClone(saved);
+    assert.equal(
+      context.saveModelConfig(form, current, prefix, { ...values, endpoint: before.endpoint }),
       true,
     );
-    assert.equal(draft.providers[provider].keyReference, 'old-key');
+    assert.equal(current.providers[provider].keyReference, 'old-key');
+    assert.equal(current.providers[provider].keyLength, 8);
+    delete before.keyLength;
+    const legacy = structuredClone(saved);
+    assert.equal(
+      context.saveModelConfig(form, legacy, prefix, { ...values, endpoint: before.endpoint }),
+      true,
+      '已有密钥引用不依赖占位长度',
+    );
+    assert.equal(legacy.providers[provider].keyReference, 'old-key');
+    assert.equal(legacy.providers[provider].keyLength, undefined);
     assert.equal(
       context.saveModelConfig(form, draft, prefix, {
         ...values,
@@ -6927,26 +7293,29 @@ assert.match(text(tailwind), /\.ai-assist-toggle/);
 assert.match(text(tailwind), /\.ai-assist-popover/);
 assert.match(text(i18nData), /aiAssistCopy/);
 assert.equal(Object.keys(localeContext.window.BreviaLocaleData.appCopy.aiAssistCopy).length, 8);
-assert.ok(
-  localeContext.window.BreviaLocaleData.aiNotePromptCopy.en.instructions.includes(
-    'Return at most one suggestion.',
-  ),
-);
 assert.equal(localeContext.window.BreviaLocaleData.appCopy.aiAssistCopy.zh.toggleOn, 'AI 笔记 开');
-assert.deepEqual(Object.keys(localeContext.window.BreviaLocaleData.aiNotePromptCopy), [
-  'zh',
-  'en',
-  'es',
-  'ja',
-  'ko',
-  'fr',
-  'de',
-  'ru',
-]);
-Object.values(localeContext.window.BreviaLocaleData.aiNotePromptCopy).forEach((copy) => {
-  assert.ok(copy.instructions.length > 0);
-  assert.equal(copy.state_labels.length, 5);
-});
+runInNewContext(await readFile('prompt-library.js', 'utf8'), localeContext);
+const promptLibrary = localeContext.window.BreviaPromptLibrary;
+for (const [task, ids] of Object.entries({
+  summary: ['general', 'weekly', 'interview', 'review'],
+  ai_note: ['general', 'actions', 'decisions'],
+  translation: ['general', 'formal', 'casual'],
+})) {
+  assert.deepEqual(Object.keys(promptLibrary.templates[task]), ids);
+  for (const id of ids) {
+    const row = promptLibrary.templates[task][id];
+    assert.ok(row.label);
+    for (const language of ['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
+      assert.ok(
+        localeContext.window.BreviaLocaleData.catalog[language].labels[row.label],
+        row.label + ' / ' + language,
+      );
+      assert.ok(row[language]?.trim(), task + '/' + id + '/' + language);
+      assert.equal(promptLibrary.text(task, id, language), row[language]);
+      assert.doesNotMatch(row[language], /\[\[|JSON|topic_id|speaker_id|recent_transcript/);
+    }
+  }
+}
 // AI 辅助笔记（阶段 2 无需 AI 本地规则）：加入笔记 / 信号检测。
 assert.match(text(components), /appendMarkdown\(markdown\)/);
 assert.match(text(components), /\^\[-\*\]\\s\$/);
@@ -6963,11 +7332,10 @@ assert.match(text(desktopMain), /handleIpc\('ai-note\.start'/);
 assert.match(text(preload), /aiNote:\s+\{\s+start:\s+invoke\('ai-note\.start'\)/);
 assert.match(text(preload), /request: invoke\('ai-note\.request'\)/);
 assert.match(text(app), /function startAiNoteForMeeting/);
-assert.match(text(app), /prompt: aiNotePromptCopy\[locale\] \|\| aiNotePromptCopy\.en/);
+assert.match(text(app), /scenario: promptSettings\.scenario\('ai_note', meetingId\)/);
 assert.match(text(app), /function signalAiNoteTyping/);
 assert.match(text(app), /function requestAiSuggestion/);
 assert.match(text(app), /function appendAiSuggestion\(suggestion\)/);
-assert.match(text(app), /suggestion\.type === 'topic' \? '##' : '-'/);
 assert.match(text(app), /function flushAutoSuggestions\(\)/);
 assert.match(
   text(app),
@@ -6986,10 +7354,8 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     aiAssistConfig: { proactivity: 'auto' },
     aiNoteUserTyping: true,
     currentNotesMarkdown: () => markdown,
-    liveNotesEditor: {
-      appendMarkdown(line) {
-        markdown += line + '\n';
-      },
+    replaceLiveNotes(text) {
+      markdown = text;
     },
     scheduleNotesSave() {},
     liveNotesSaveTimer: {},
@@ -7018,11 +7384,17 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
   send('c', 'number', '在鹤岗花5万元买房');
   send('d', 'number', '在鹤岗花5万元买房');
   send('e', 'number', '在鹤岗花5.5万元买房');
-  assert.equal(markdown, '## 普工培训创业项目\n- 在鹤岗花5万元买房\n- 在鹤岗花5.5万元买房\n');
+  send('f', 'action', '- 测试\n- 验收');
+  send('g', 'action', '- 测试\n- 验收');
+  assert.equal(
+    markdown,
+    '普工培训创业项目\n\n在鹤岗花5万元买房\n\n在鹤岗花5.5万元买房\n\n- 测试\n- 验收',
+  );
   assert.deepEqual(Array.from(runInNewContext("pendingNoteSources.get('live')", context)), [
     'a',
     'c',
     'e',
+    'f',
   ]);
 }
 // 树的主题来自原小节，只连接该节明确标记的原因；决定、已采纳笔记和缺少原因的会议独立展示。
@@ -7111,7 +7483,7 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
   assert.equal(chapters.length, 4);
   assert.deepEqual(
     Array.from(chapters, (group) => group.section),
-    ['1', '2', '3', undefined],
+    ['2', '3', '4', undefined],
   );
   assert.deepEqual(
     Array.from(chapters[0].items, (item) => item.id),
@@ -7170,10 +7542,10 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
   assert.equal((rail.match(/data-summary-section-link=/g) || []).length, 3);
   assert.doesNotMatch(rail, /data-evidence-id="detached"/);
   const rendered = summaryContext.renderSummaryDocument(markdown);
-  assert.equal((rendered.match(/data-summary-section=/g) || []).length, 4);
+  assert.equal((rendered.match(/data-summary-section=/g) || []).length, 5);
   assert.match(rendered, /保留正文/);
   assert.match(rendered, /<h3>细节<\/h3>/);
-  assert.doesNotMatch(rendered, /模型前言/);
+  assert.match(rendered, /模型前言/);
   const notebook = renderEvidenceNotebook(
     linked.map((claim) => ({ ...claim, kind: 'decision' })),
     markdown,
@@ -7185,8 +7557,8 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     text: 'cause: 等待验收',
     suffix: '',
   };
-  assert.doesNotMatch(renderEvidenceNotebook([oldCause], oldCause.line), /cause:/);
-  assert.doesNotMatch(renderDetailCauseRail([oldCause], oldCause.line, 'm'), /cause:/);
+  assert.match(renderEvidenceNotebook([oldCause], oldCause.line), /cause:/);
+  assert.match(renderDetailCauseRail([oldCause], oldCause.line, 'm'), /cause:/);
   const [body, history] = notebook.split('<details class="evidence-document">');
   assert.match(body, /<li>已完成设计<details[^>]*data-evidence-id="first"/);
   assert.match(body, /<li>等待验收<details[^>]*data-evidence-id="subheading"/);
@@ -7324,14 +7696,13 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(text(html), /data-ai-actions|data-ai-action/);
 assert.match(text(html), /class="brand-mark"[^>]*><img src="\.\/assets\/brevia-mark\.svg"/);
-assert.match(text(html), /class="new-meeting-label">开始录音/);
+assert.match(text(html), /class="new-meeting-label">新建会议/);
 assert.match(
   text(app),
-  /classList\.toggle\(\s*'is-live-meeting',\s+activeView\s+===\s+'live'\s+&&\s+meetingActive,?\s*\)/,
+  /const live = activeView === 'live' && meetingActive;[\s\S]*?classList\.toggle\('is-live-meeting', live\)/,
 );
-assert.match(text(tailwind), /\.app-shell\.is-live-meeting:has\(\.sidebar:hover\)/);
-assert.match(text(tailwind), /\.sidebar:has\(\.task-cards > :not\(\[hidden\]\)\)::after/);
-assert.match(text(tailwind), /--task-progress/);
+assert.doesNotMatch(text(tailwind), /\.app-shell\.is-live-meeting/);
+assert.match(shellCss, /#desktop-statusbar \.task-summary/);
 assert.doesNotMatch(text(tailwind), /task-working/);
 assert.match(text(tailwind), /conic-gradient/);
 assert.doesNotMatch(text(tailwind), /live-note-reference/);
@@ -7342,10 +7713,6 @@ assert.doesNotMatch(
 assert.doesNotMatch(text(app), /renderLiveNoteReference|liveNoteReference/);
 assert.match(text(meetingDetail), /summaryGeneratingMeetingId === meeting\.id/);
 assert.match(text(components), /const editing = Boolean\(d\[`\$\{scope\}Editing`\]\)/);
-assert.match(
-  text(app),
-  /if\s+\(window\.brevia\)\s+await\s+refreshBackendMeetings\(includeDeleted\)/,
-);
 // AI 辅助笔记（阶段 6 Onboarding AI 配置页）。
 assert.match(text(app), /function openOnboardingAi/);
 assert.match(text(app), /function finishAiOnboarding/);
@@ -7671,12 +8038,6 @@ assert.match(text(components), /d\.refinedMode === 'fulltext'/);
   assert.equal(detailTabbarContext.detailTranscriptEntries(original), originalTranscript);
   assert.match(detailTabbarContext.renderTranscriptSpeakerFilter(original), /Original/);
 }
-assert.match(
-  text(app),
-  /language: uiData\.detail\.language \|\| 'auto',\n\s+\.\.\.\(numSpeakers/,
-  'refinement sends its own settings without a translation target',
-);
-
 // 设置可下载模型与已安装模型共同展示；默认值优先已安装，切换服务不会丢失密钥草稿。
 summaryContext.locale = 'zh';
 summaryContext.settingsModal.classList.contains = () => true;
@@ -7950,6 +8311,7 @@ const viewA = viewNode('a-view'),
   viewC = viewNode('c-view');
 let visibleView = viewA;
 const navigationContext = {
+  meetingTabs: { remember() {}, sync() {} },
   closeSegmentContextMenu() {},
   closeSearchPopup() {},
   closeMeetingPopovers() {},
@@ -8042,6 +8404,23 @@ const latestNavigation = navigationContext.transitionPage(viewA, viewA, () =>
 finishNavigation();
 await Promise.all([heldNavigation, skippedNavigation, latestNavigation]);
 assert.deepEqual(appliedNavigation, ['latest']);
+{
+  const cancelled = {
+    ...navigationContext,
+    activeView: 'live',
+    meetingActive: true,
+    correctionDraft: {},
+    settleCorrectionDraft: async () => false,
+    minimizeMeeting: () => assert.fail('取消离开时不应最小化会议'),
+    setLibraryVisible: () => assert.fail('取消离开时不应改变侧栏状态'),
+  };
+  runInNewContext(
+    `async ${summaryFn('transitionPage')}\nasync ${summaryFn('showLibraryNav')}`,
+    cancelled,
+  );
+  await cancelled.showLibraryNav('all-meetings');
+  assert.equal(cancelled.activeView, 'live');
+}
 
 const liveElement = () => ({
   classList: { add() {}, remove() {} },
@@ -8257,6 +8636,17 @@ clientStopContext.window.brevia.meeting.stop = async () => ({ id: 'retryable' })
 await stoppingClient.stop(100);
 assert.equal(stoppingClient.state.meeting, null);
 const batchContext = {
+  activeLibraryNav: 'all-meetings',
+  currentMeetingDetail: null,
+  desktopSavedMeeting: null,
+  appActions: {
+    renderMeetingList: () => batchContext.cacheMeetingList(),
+    showToast: (message) => assert.fail(message),
+  },
+  localStorage: meetingCacheContext.localStorage,
+  meetingTabs: { forgetMeetings() {} },
+  finalTranscript: {},
+  t: (key) => key,
   selectedMeetingKeys: new Set(),
   meetingSelectionMode: false,
   window: { brevia: { meeting: {} } },
@@ -8267,7 +8657,14 @@ const batchContext = {
   clearMeetingSelection() {},
   renderMeetingList() {},
 };
-runInNewContext(`async ${summaryFn('mutateMeetings')}`, batchContext);
+runInNewContext(
+  `${text(meetings).split('let libraryMetrics;')[0]}
+  let removing;
+  ${text(app).match(/async function removeData\([^]*?\n  \}/)[0]}
+  meetingTabs.removeData = removeData;
+  async ${summaryFn('mutateMeetings')}`,
+  batchContext,
+);
 let runningMutations = 0;
 let batchRefreshes = 0;
 const deletedMeetings = [];
@@ -8296,6 +8693,40 @@ assert.equal(
 );
 assert.equal([...batchContext.selectedMeetingKeys].join(','), 'failed');
 assert.ok(batchContext.meetingSelectionMode);
+{
+  const api = batchContext.window.brevia.meeting;
+  const deleted = new Set();
+  api.list = async ({ include_deleted }) =>
+    ['a', 'b']
+      .filter((id) => deleted.has(id) === include_deleted)
+      .map((id) => ({ id, deleted_at: deleted.has(id) ? 'today' : null }));
+  for (const action of ['delete', 'restore']) {
+    await batchContext.refreshBackendMeetings();
+    let resume;
+    api[action] = async ({ meeting_id: id }) => {
+      if (id === 'b') await new Promise((resolve) => (resume = resolve));
+      if (action === 'delete') deleted.add(id);
+      else deleted.delete(id);
+    };
+    const mutation = batchContext.mutateMeetings(action, batchContext.uiData.meetings);
+    await new Promise(setImmediate);
+    batchContext.activeLibraryNav = action === 'delete' ? 'recently-deleted' : 'all-meetings';
+    await batchContext.refreshBackendMeetings();
+    assert.equal(batchContext.uiData.meetings.length, 1);
+    const inverse = action === 'delete' ? 'restore' : 'delete';
+    await assert.rejects(
+      batchContext.mutateMeetings(inverse, batchContext.uiData.meetings),
+      /error.tasks.running/,
+      '批处理中切到目标列表不能反向操作刚处理的第一条',
+    );
+    resume();
+    await mutation;
+    assert.equal(batchContext.uiData.meetings.length, 2, '跨列表后要看到两条成功记录');
+    const cache = meetingCacheStorage.get('brevia-meetings-v1');
+    if (action === 'delete') assert.equal(cache, undefined);
+    else assert.equal(JSON.parse(cache).meetings.length, 2);
+  }
+}
 const captureMessages = [
   ...(await readFile('../macos/audio/BreviaAudio.swift', 'utf8')).matchAll(
     /CaptureError\((.+?)\)/g,
@@ -8417,6 +8848,8 @@ const refineRequests = [];
 let finishRefinement;
 const refineRequestContext = {
   refinementBusyMeetingId: null,
+  currentMeetingDetail: { id: 'first' },
+  meetingTabs: { releaseIfClosed() {} },
   renderMeetingDetail() {},
   resumeReadyModelTasks() {},
   t: (key) => key,
@@ -8453,6 +8886,7 @@ const refinementFailureActions = [];
 let rejectRefinement;
 const startRefinementContext = {
   window: { brevia: { meeting: { refine() {} } } },
+  currentMeetingDetail: { id: 'first' },
   breviaClient: { state: { selectedMeetingId: 'first' } },
   refinementBusyMeetingId: null,
   uiData: { detail: { language: 'zh', refineState: 'idle' } },
@@ -8474,6 +8908,7 @@ const startRefinementSource = summaryAppSource.slice(
 );
 runInNewContext(startRefinementSource + '\nstartRefinement();', startRefinementContext);
 startRefinementContext.breviaClient.state.selectedMeetingId = 'second';
+startRefinementContext.currentMeetingDetail = { id: 'second' };
 rejectRefinement(new Error('busy'));
 await Promise.resolve();
 assert.deepEqual(
@@ -8485,6 +8920,20 @@ assert.equal(
   startRefinementContext.uiData.detail.refineState,
   'refining',
   'a late failure cannot reset another meeting’s state',
+);
+const refinePayloads = [];
+startRefinementContext.requestRefinement = async (payload) => refinePayloads.push({ ...payload });
+runInNewContext(
+  "startRefinement(2); startRefinement(undefined, undefined, {id: 'imported', language: 'en'});",
+  startRefinementContext,
+);
+assert.deepEqual(
+  refinePayloads,
+  [
+    { meeting_id: 'second', language: 'zh', num_speakers: 2 },
+    { meeting_id: 'imported', language: 'en' },
+  ],
+  '导入后台精修必须使用导入会议 ID 和语言，不能带上当前页的翻译目标',
 );
 
 const mobileRow = componentContext.renderNavigationMeeting(
@@ -8704,12 +9153,19 @@ const storageSizeLabels = [{ textContent: '' }, { textContent: '' }];
 const storageClearCalls = [];
 const storagePlaybackEvents = [];
 const storageClearToasts = [];
-let storageClearAction;
 let storageClearFailure = false;
 let storageFolderRefreshes = 0;
 const storageClearContext = {
-  currentMeetingDetail: { id: 'cleared' },
-  breviaClient: { state: { selectedMeetingId: 'cleared' } },
+  uiData: { meetings: [{ id: 'cleared' }] },
+  meetingTabs: {
+    removeData: (_ids, operation) => operation(),
+    forgetMeetings(ids) {
+      assert.equal(ids, undefined);
+      storagePlaybackEvents.push('forgetAll');
+    },
+  },
+  clearMeetingSelection() {},
+  renderMeetingList() {},
   meetingCacheKey: 'brevia-meetings-v1',
   localStorage: { removeItem: (key) => storagePlaybackEvents.push(`forget:${key}`) },
   playbackStarted: true,
@@ -8718,6 +9174,10 @@ const storageClearContext = {
     removeAttribute: (name) => storagePlaybackEvents.push(`remove:${name}`),
     load: () => storagePlaybackEvents.push('load'),
   },
+  floatingCaptionMode: 'playback',
+  playbackCaptionSegmentId: 'last',
+  renderPlaybackFloatingCaptionToggle() {},
+  scheduleDesktopRecording() {},
   renderMiniPlayback: () => storagePlaybackEvents.push('mini'),
   scheduleLibraryMetrics: () => storagePlaybackEvents.push('metrics'),
   refreshBackendMeetings: async () => storagePlaybackEvents.push('refresh'),
@@ -8737,12 +9197,16 @@ const storageClearContext = {
   document: { querySelector: () => storageUsageLabels },
   settingsFolders: { querySelectorAll: () => storageSizeLabels },
   t: (value) => value,
-  openConfirmation: (_title, _detail, action) => (storageClearAction = action),
   renderModal: () => assert.fail('清空不能重建存储页'),
   refreshSettingsFolderRows: () => storageFolderRefreshes++,
   showToast: (message) => storageClearToasts.push(message),
   window: {
     brevia: {
+      floatingCaption: {
+        close() {
+          storagePlaybackEvents.push('closeCaptions');
+        },
+      },
       storage: {
         clear: async ({ partition }) => {
           storagePlaybackEvents.push(`clear:${partition}`);
@@ -8762,14 +9226,13 @@ const storageClickEnd = summaryAppSource.indexOf(
   storageClickStart,
 );
 runInNewContext(
-  `${summaryFn('updateStorageUsage')}\nasync function clearStorageClick(event) {${summaryAppSource.slice(storageClickStart, storageClickEnd)}}`,
+  `${summaryFn('closePlaybackFloatingCaption')}\n${summaryFn('releaseMeetingPlayback')}\n${summaryFn('updateStorageUsage')}\nasync function clearStorageClick(event) {${summaryAppSource.slice(storageClickStart, storageClickEnd)}}`,
   storageClearContext,
 );
 for (const partition of ['meetings', 'models']) {
   await storageClearContext.clearStorageClick({
     target: { closest: () => ({ dataset: { clearStorage: partition } }) },
   });
-  await storageClearAction();
   assert.equal(storageClearContext.storageUsage[partition], 0);
 }
 assert.deepEqual(storageClearCalls, ['meetings', 'models']);
@@ -8777,16 +9240,17 @@ assert.deepEqual(storagePlaybackEvents, [
   'pause',
   'remove:src',
   'load',
+  'closeCaptions',
   'mini',
   'clear:meetings',
   'metrics',
+  'forgetAll',
   'forget:brevia-meetings-v1',
   'refresh',
   'clear:models',
 ]);
 assert.equal(storageClearContext.playbackStarted, false);
-assert.equal(storageClearContext.currentMeetingDetail, null);
-assert.equal(storageClearContext.breviaClient.state.selectedMeetingId, null);
+assert.equal(storageClearContext.uiData.meetings.length, 0);
 assert.equal(storageUsageLabels.children[0].textContent, 'Brevia · 0 B');
 assert.equal(storageUsageLabels.children[1].textContent, '会议 · 0 B　模型 · 0 B');
 assert.deepEqual(
@@ -8795,7 +9259,9 @@ assert.deepEqual(
 );
 assert.equal(storageFolderRefreshes, 2);
 storageClearFailure = true;
-await storageClearAction();
+await storageClearContext.clearStorageClick({
+  target: { closest: () => ({ dataset: { clearStorage: 'models' } }) },
+});
 assert.equal(storageFolderRefreshes, 2, '失败不刷新或重建当前页');
 assert.equal(storageClearToasts.at(-1), '清空失败');
 
@@ -9025,7 +9491,14 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
 {
   const calls = [],
     applied = [];
-  const live = { id: 'live', segments: [{ id: 'line', text: 'live text' }] };
+  let reads = 0;
+  const live = {
+    id: 'live',
+    segments: [
+      { id: 'line', text: 'live text' },
+      { id: 'two', text: 'second' },
+    ],
+  };
   const context = {
     currentMeetingDetail: { id: 'previous' },
     transcriptTranslationRequests: new Set(),
@@ -9037,7 +9510,9 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
     renderMeetingDetail: () => assert.fail('实时翻译不能重建上一场详情'),
     mapWithConcurrency: async (items, _limit, fn) =>
       Promise.all(items.map(async (item) => ({ status: 'fulfilled', value: await fn(item) }))),
-    generateSegmentTranslation: async (segment, target) => calls.push([segment.id, target]),
+    promptSettings: { scenario: (task, mid) => [task, mid, ++reads].join('/') },
+    generateSegmentTranslation: async (segment, target, scenario) =>
+      calls.push([segment.id, target, scenario]),
     showTranslationProgress() {},
     showToast() {},
     t: (key) => key,
@@ -9048,7 +9523,10 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   };
   runInNewContext('async ' + summaryFn('translateLatestTranscript'), context);
   await context.translateLatestTranscript('en', live);
-  assert.deepEqual(calls, [['line', 'en']]);
+  assert.deepEqual(calls, [
+    ['line', 'en', 'translation/live/1'],
+    ['two', 'en', 'translation/live/1'],
+  ]);
   assert.deepEqual(applied, ['live']);
   assert.equal(context.uiData.detail.translationPending, undefined);
 }
@@ -9230,7 +9708,12 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   let visibleCopy;
   const context = {
     currentMeetingDetail: detail,
-    uiData: { detail: { transcript: rendered } },
+    uiData: { detail: { transcript: rendered, transcriptSearch: 'test' } },
+    detailActiveTab: 'transcript',
+    filterDetailTranscript() {
+      context.searchRefreshes++;
+    },
+    searchRefreshes: 0,
     segmentTranslationRequests: new Map(),
     transcriptTranslationRequests: new Set(),
     liveTranslationRequests: new Map(),
@@ -9244,6 +9727,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
       createElement: () => ({ className: '', textContent: '' }),
     },
     window: { brevia: { translation: {} } },
+    promptSettings: { scenario: () => undefined },
     generateSegmentTranslation: (snapshot, target) =>
       new Promise((resolve, reject) => calls.push({ snapshot, target, resolve, reject })),
     showToast: (message) => messages.push(message),
@@ -9292,6 +9776,8 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   assert.equal(context.uiData.detail.translationPending, true, '其余单句仍在途时不能提前开放全文');
   assert.equal(first.translation, undefined);
   assert.equal(second.translation, 'second translated');
+  assert.equal(context.searchRefreshes, 1, '单句翻译完成时刷新打开的搜索结果');
+  context.uiData.detail.transcriptSearch = '';
   visibleCopy = {
     querySelector: (selector) =>
       selector === 'p:not(.translation)' ? { textContent: first.text } : null,
@@ -9383,6 +9869,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
     CSS: { escape: (value) => value },
     renderMeetingDetail() {},
     showTranslationProgress() {},
+    promptSettings: { scenario: () => undefined },
     generateSegmentTranslation: (snapshot, target) =>
       new Promise((resolve) => calls.push({ snapshot, target, resolve })),
     applyCorrectionMeeting() {},
@@ -9488,8 +9975,9 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
     CSS: { escape: (value) => value },
     renderMeetingDetail() {},
     showTranslationProgress() {},
-    generateSegmentTranslation: (snapshot, target) =>
-      new Promise((resolve) => calls.push({ snapshot, target, resolve })),
+    promptSettings: { scenario: () => undefined },
+    generateSegmentTranslation: (snapshot, target, scenario) =>
+      new Promise((resolve) => calls.push({ snapshot, target, scenario, resolve })),
     applyCorrectionMeeting: (meeting) => applied.push(meeting.id),
     window: {
       brevia: {
@@ -9583,10 +10071,12 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   await afterLive;
 
   const full = context.translateLatestTranscript('en');
+  context.promptSettings.scenario = () => 'Selected before waiting';
   const queuedLive = context.translateSettledTranscriptSegment(
     { ...segment('stale event'), segment_id: 'line' },
     'ja',
   );
+  context.promptSettings.scenario = () => 'Changed after close';
   const removedLive = context.translateSettledTranscriptSegment(
     { ...segment('removed'), segment_id: 'removed' },
     'ja',
@@ -9599,6 +10089,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   assert.equal(calls.length, 7, '排队的实时事件按当前稿串行执行');
   assert.equal(calls[6].target, 'zh', '排队的旧实时事件不能把目标语言改回日文');
   assert.equal(calls[6].snapshot.text, 'latest current');
+  assert.equal(calls[6].scenario, 'Selected before waiting', '排队字幕保留触发时的模板');
   calls[6].resolve({});
   await Promise.all([queuedLive, removedLive]);
   assert.equal(calls.length, 7, '精修后不存在的旧段落不能由实时 fallback 重新创建');
@@ -9647,7 +10138,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
     summaryAppSource.indexOf("window.brevia.on('transcript.settled',"),
     summaryAppSource.indexOf("window.brevia.on('translation.ready',"),
   );
-  assert.ok(refinedHandler.includes('await translateRefinedTranscript(meeting_id)'));
+  assert.ok(refinedHandler.includes('await translateRefinedTranscript(meeting_id, scenario)'));
   assert.ok(
     settledHandler.includes(
       'await translateSettledTranscriptSegment(payload, liveConfig.target_language)',
@@ -9723,6 +10214,9 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   const context = {
     input,
     mode: 'markdown',
+    findMatchIndex: -1,
+    textMatchOffsets: utilsContext.textMatchOffsets,
+    clearFindRange() {},
     findInput: { value: 'brevia' },
     replaceInput: { value: 'NEW' },
     editor: { innerHTML: '' },
@@ -10101,8 +10595,10 @@ for (const failure of ['notes', 'request', null]) {
     },
   };
   const listener = text(app).match(/window\.brevia\.on\(\s*'desktop.action',[\s\S]*?\n  \);/)[0];
+  context.playbackCapsuleId = 'playback';
   runInNewContext(summaryFn('desktopRecordingSnapshot') + '\n' + listener, context);
   let snapshot = context.desktopRecordingSnapshot();
+  assert.equal(snapshot.playbackCapsule, true);
   assert.equal(snapshot.phase, 'playing');
   assert.equal(snapshot.elapsed, 12);
   assert.equal(snapshot.captions[0].text, '当前段落');
@@ -10149,6 +10645,26 @@ for (const failure of ['notes', 'request', null]) {
   assert.equal(closes, 0);
   await handler({ action: 'playback-stop', meetingId: 'playback' });
   assert.equal(closes, 1);
+  Object.assign(context, {
+    desktopSavedMeeting: null,
+    screenProbe: true,
+    seconds: 90,
+    liveInputLabel: () => '',
+    aiAssistEnabled: () => false,
+    aiAssistToggleButton: () => null,
+    latestAiSuggestion: { id: 'old', text: '旧建议' },
+    desktopSaveError: 'old',
+  });
+  context.document.querySelector = () => ({ getAttribute: () => null });
+  context.document.querySelectorAll = () => assert.fail('空闲状态不读取旧字幕');
+  context.currentNotesMarkdown = () => assert.fail('空闲状态不读取旧笔记');
+  const idle = context.desktopRecordingSnapshot();
+  assert.equal(idle.phase, 'idle');
+  assert.equal(idle.captions.length, 0);
+  assert.equal(idle.notes, '');
+  assert.equal(idle.suggestion, null);
+  assert.equal(idle.elapsed, 0);
+  assert.equal(idle.error, '');
 }
 
 // 胶囊必须等待共享采纳结果；一次动作只保存一次，失败后原建议仍可重试。
@@ -10323,6 +10839,7 @@ for (const eventFirst of [false, true]) {
     removeAttribute() {},
   };
   const context = {
+    ...completedMeetingContext,
     meetingActive: true,
     desktopSaveError: '',
     desktopSavedMeeting: null,
@@ -10349,6 +10866,7 @@ for (const eventFirst of [false, true]) {
       persisted++;
     },
     stopAiNoteForMeeting() {},
+    dismissLiveCaptionUnavailable() {},
     resetAiNoteSuggestions() {},
     applyBackendDetail() {},
     showView() {

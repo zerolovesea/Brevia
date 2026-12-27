@@ -54,3 +54,23 @@ function* textMatchOffsets(text, query) {
   )
     yield offset;
 }
+
+// 已按时间排列的逐字稿用二分定位。旧稿可能交叠或乱序，仍按原顺序取首个匹配段。
+/** @param {{start: number, end: number}[]} ranges */
+function createPlaybackLookup(ranges) {
+  const ordered = ranges.every(
+    ({ start, end }, index) => start <= end && (index === 0 || ranges[index - 1].end <= start),
+  );
+  /** @param {number} seconds */
+  return function findSegment(seconds) {
+    if (!ordered) return ranges.findIndex(({ start, end }) => start <= seconds && seconds < end);
+    let low = 0;
+    let high = ranges.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (ranges[mid].end <= seconds) low = mid + 1;
+      else high = mid;
+    }
+    return low < ranges.length && ranges[low].start <= seconds ? low : -1;
+  };
+}

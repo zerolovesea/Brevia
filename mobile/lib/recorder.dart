@@ -32,6 +32,32 @@ double pcmLevel(Uint8List bytes) {
   return min(1, sqrt(power / samples) * 8);
 }
 
+// 旧录音中未上传的重点没有 synced。明确拒收时标为 false，保留全文待用户编辑后重试。
+List<Map> pendingMarks(Map meta) => [
+  for (final mark in (meta['marks'] as List? ?? const []).whereType<Map>())
+    if (mark['synced'] == null) mark,
+];
+
+Future<void> sendMarks(
+  DesktopConnection connection,
+  String id,
+  List<Map> marks,
+) async {
+  for (final mark in marks) {
+    try {
+      await connection.call('POST', '/meetings/$id/marks', {
+        'id': mark['id'],
+        'sample': mark['sample'],
+        'note': mark['note'],
+      });
+      mark['synced'] = true;
+    } on DesktopHttpException catch (e) {
+      if (e.status != 400 && e.status != 413) rethrow;
+      mark['synced'] = false;
+    }
+  }
+}
+
 class RecordingEngine {
   static const maximumQueuedAudioBytes = 16000 * 2 * 15;
   final RecordingStore store;
@@ -144,9 +170,7 @@ class RecordingEngine {
 
   Future<void> initialize({bool capture = true}) async {
     final cached = File('${store.directory.path}/snapshot.json');
-    if (await cached.exists()) {
-      snapshot = jsonDecode(await cached.readAsString());
-    }
+    snapshot = await readCachedSnapshot(cached);
     if (capture) {
       states = recorder.onStateChanged().listen((state) {
         if (!closing &&
@@ -462,15 +486,6 @@ class RecordingEngine {
         snapshot['ended'] = false;
         snapshot['finished'] = false;
       }
-      final marks = List<dynamic>.from(store.meta['marks'] ?? []);
-      for (final mark in marks.where((m) => m['synced'] != true)) {
-        await connection!.call('POST', '/meetings/$id/marks', {
-          'id': mark['id'],
-          'sample': mark['sample'],
-          'note': mark['note'],
-        });
-        mark['synced'] = true;
-      }
       if (store.meta['state'] == 'ended' &&
           next == store.count &&
           snapshot['ended'] != true) {
@@ -495,6 +510,15 @@ class RecordingEngine {
           snapshot,
         );
       });
+      // 音频回执先落盘。重点可独立重试，不能阻塞录音收尾。
+      final marks = pendingMarks(store.meta);
+      if (marks.isNotEmpty) {
+        try {
+          await sendMarks(connection!, id, marks);
+        } finally {
+          await write(store.save);
+        }
+      }
       connected = true;
       failures = 0;
       if (store.meta['finished'] == true) timer?.cancel();

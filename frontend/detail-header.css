@@ -34,23 +34,23 @@
 }
 
 /* —— 收起态：收紧行间距 —— */
-#detail-view.is-header-collapsed {
+#detail-view[data-header-collapsed] {
   gap: calc(var(--spacing) * 3);
 }
 
 /* 标题区压扁：隐藏眉题，保留会议元信息，标题字号收窄，操作按钮垂直居中 */
-#detail-view.is-header-collapsed .detail-head {
+#detail-view[data-header-collapsed] .detail-head {
   padding-block: 0;
 }
-#detail-view.is-header-collapsed .detail-head .eyebrow {
+#detail-view[data-header-collapsed] .detail-head .eyebrow {
   max-height: 0;
   margin: 0;
   opacity: 0;
 }
-#detail-view.is-header-collapsed .detail-head h1 {
+#detail-view[data-header-collapsed] .detail-head h1 {
   font-size: clamp(20px, 2vw, 28px);
   line-height: 1.2;
 }
-#detail-view.is-header-collapsed .detail-actions {
+#detail-view[data-header-collapsed] .detail-actions {
   align-self: center;
 }

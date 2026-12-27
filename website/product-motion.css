@@ -1,3 +1,451 @@
+/* 旧版录屏画布独有的导航和文档排版，桌面窗口不加载。 */
+.window-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.window-actions .icon-button {
+  font-size: 13px;
+  font-weight: 500;
+}
+.window-actions #app-version {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #767676;
+}
+.window-wordmark {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+.window-bar #crumb {
+  visibility: hidden;
+}
+.sidebar :is(.mobile-sidebar-card, .sidebar-settings) {
+  order: 2;
+  flex: none;
+}
+.sidebar .sidebar-settings {
+  margin-top: 4px;
+}
+
+/* 画布不可交互，会中场景直接显示窄栏。 */
+.app-shell {
+  display: grid;
+  height: 100dvh;
+  min-height: 0;
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+@media (max-width: 850px) {
+  .sidebar {
+    display: none;
+  }
+}
+.app-shell:not(.is-live-meeting) {
+  transition:
+    opacity 260ms ease,
+    background-color 300ms ease,
+    color 300ms ease;
+}
+.app-shell.is-live-meeting {
+  grid-template-columns: 72px minmax(0, 1fr);
+  transition:
+    grid-template-columns 220ms ease-out,
+    opacity 260ms ease,
+    background-color 300ms ease,
+    color 300ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.is-live-meeting {
+    transition: none;
+  }
+}
+.app-shell.is-live-meeting .sidebar {
+  padding-bottom: 8px;
+  padding-inline: 10px;
+  & nav {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  & .brand {
+    justify-content: center;
+  }
+  & .brand-mark {
+    background: transparent;
+    color: var(--color-text);
+    font-size: 36px;
+    width: 44px;
+    height: 44px;
+    border-radius: 0;
+  }
+  & .nav-item {
+    font-size: 0;
+    text-align: center;
+  }
+  & .nav-item span {
+    width: auto;
+    margin: 0;
+    font-size: 18px;
+  }
+  & :is(.new-meeting, .import-recording) {
+    background: transparent;
+    color: var(--color-text);
+  }
+  & :is(.mobile-sidebar-card, .sidebar-settings) {
+    min-height: 44px;
+    height: 44px;
+  }
+  & :is(.nav-item, .new-meeting, .import-recording, .mobile-sidebar-card) {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+  }
+  & .sidebar-settings {
+    padding-block: 8px;
+    margin-top: 0;
+  }
+  & .mobile-sidebar-card {
+    padding-block: 10px;
+    margin-top: auto;
+    border-color: transparent;
+  }
+  &:has(.task-summary:not([hidden])) .mobile-sidebar-card {
+    margin-top: 0;
+  }
+  & .mobile-sidebar-heading {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: auto;
+    flex: none;
+    gap: 0;
+  }
+  &
+    :is(
+      .workspace-container,
+      .task-stack-toggle,
+      .task-cards,
+      .mobile-sidebar-card strong,
+      #mobile-sidebar-status,
+      #mobile-nav-dot
+    ) {
+    display: none;
+  }
+  & .task-summary:not([hidden]) {
+    display: grid;
+    gap: 2px;
+    width: 52px;
+    height: 44px;
+    flex: none;
+    order: 0;
+    margin: auto auto 14px;
+    padding: 5px;
+    max-width: 100%;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-surface);
+    text-align: left;
+    font-size: 12px;
+    line-height: 16px;
+  }
+}
+
+/* 宣传画面沿用录制时的控件尺寸。 */
+:root {
+  --control-height: 44px;
+  --control-radius: 8px;
+  --menu-row-height: 48px;
+}
+body {
+  color: var(--color-text);
+}
+html,
+body {
+  font-size: 16px;
+}
+::selection {
+  background: var(--color-selected);
+  color: var(--color-text);
+}
+* {
+  scrollbar-color: var(--color-text-subtle) transparent;
+  scrollbar-width: thin;
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.interface-icon {
+  width: 24px;
+  height: 24px;
+}
+.primary-action,
+.modal-action,
+.secondary {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 16px;
+  padding: 10px 18px;
+  line-height: 1.4;
+  font-weight: 400;
+}
+.back {
+  gap: 8px;
+}
+
+.primary-action:hover:not(:disabled),
+.modal-action:not(.modal-danger):hover:not(:disabled) {
+  background: #3a3a3a;
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
+textarea,
+.flow-select-toggle {
+  min-height: 44px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+.meeting-menu,
+.segment-context-menu {
+  border-radius: 8px;
+  padding: 8px;
+  border-color: var(--color-line);
+  background: var(--color-overlay);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+}
+.flow-select-options button {
+  min-height: var(--menu-row-height);
+  padding: 10px 12px;
+  font-size: 16px;
+}
+.meeting-menu button,
+.segment-context-menu > button {
+  gap: 16px;
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 16px;
+}
+.flow-select-options button {
+  gap: 8px;
+}
+#live-view.active {
+  gap: 0;
+  padding: 24px 24px 0;
+}
+#live-view .live-header {
+  padding: 0 16px 16px;
+  min-height: 84px;
+}
+#live-view .live-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px;
+}
+#live-view :is(.live-notes, .live-captions) {
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  padding: 18px 16px 0;
+}
+#live-view .live-section-head {
+  min-height: 42px;
+  gap: 8px;
+}
+#live-view .transcript-scroll {
+  padding: 18px 0 24px;
+}
+#live-view .notes-editor :is(p, li) {
+  font-size: 16px;
+  line-height: 1.65;
+}
+#live-view [data-live-notes-root] > .ai-suggestion {
+  padding: 12px 14px;
+  margin: 12px 0 16px;
+}
+#live-view .ai-suggestion-card .ai-suggestion-text {
+  font-size: 14px;
+}
+#live-view .live-control-bar {
+  width: 100%;
+  gap: 16px;
+  padding: 12px 16px;
+  border-inline: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  min-height: 72px;
+  background: var(--color-surface);
+}
+#detail-view.active {
+  --detail-inset: 32px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  padding: 12px var(--detail-inset, 32px) 0;
+}
+#detail-view .detail-head h1 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+#detail-view .detail-meta,
+#detail-view .detail-actions > button {
+  font-size: 14px;
+}
+#detail-view .detail-actions > button {
+  min-height: 40px;
+  padding: 8px 18px;
+}
+#detail-view .detail-layout {
+  gap: 24px;
+}
+
+#detail-view .final-transcript {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 0;
+}
+
+#detail-view .detail-layout.is-summary-mode .final-transcript {
+  border: 0;
+  padding: 0;
+}
+#detail-view .detail-content-header {
+  flex: none;
+  min-width: 0;
+}
+#detail-view .detail-content-toolbar {
+  gap: 8px 16px;
+  min-height: 48px;
+  padding: 8px 0;
+}
+#detail-view .detail-content-toolbar :is(.tabbar-action, .detail-icon-action) {
+  padding: 6px 8px;
+}
+#detail-view .detail-content-toolbar :is(.tabbar-action, .detail-icon-action) svg {
+  width: 18px;
+  height: 18px;
+}
+#detail-view .detail-content-status,
+#detail-view .detail-content-status :is(.save-state, .refine-state) {
+  font-size: 14px;
+}
+#detail-view .detail-content-status {
+  margin-left: auto;
+  max-width: 45%;
+}
+#detail-view :is(.detail-content-actions, .detail-content-context) {
+  gap: 8px;
+}
+#detail-view .detail-content-context {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+#detail-view .detail-content-context .search {
+  flex: 1;
+  max-width: 192px;
+}
+#detail-view :is(.detail-notes-panel, .transcript-body, .summary-body, .summary-inline-edit),
+#detail-view .detail-notes-panel:has(.detail-notes-edit) {
+  padding: 16px 16px 24px 0;
+}
+#detail-view .detail-notes-content :is(p, li),
+#detail-view .notes-editor :is(p, li, td, th),
+#detail-view .summary-body :is(p, li) {
+  font-size: 16px;
+  line-height: 1.65;
+}
+#detail-view :is(.detail-notes-content, .summary-body, .notes-editor) h1 {
+  font-size: 32px;
+  line-height: 1.25;
+  font-weight: 700;
+  margin: 0 0 24px;
+}
+#detail-view .summary-body .summary-reading-section {
+  display: grid;
+  padding: 24px 0;
+}
+#detail-view .summary-body .summary-reading-section > :is(h1, h2) {
+  font-size: 20px;
+  margin: 0;
+}
+#detail-view .transcript-body .segment {
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+#detail-view .player.floating-control-bar {
+  width: calc(100% + 2 * var(--detail-inset, 32px));
+  grid-template-columns: auto auto minmax(100px, 1fr) auto;
+  padding: 12px var(--detail-inset, 32px);
+}
+#detail-view .player-actions {
+  grid-column: 1;
+  grid-row: 1;
+  gap: 4px;
+}
+#detail-view .player-source {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 13px;
+}
+
+#detail-view .player-track {
+  grid-column: 3;
+  grid-row: 1;
+}
+#detail-view .player-meta {
+  grid-column: 4;
+  grid-row: 1;
+  gap: 8px;
+}
+#detail-view .player .play {
+  width: 36px;
+  height: 36px;
+}
+#detail-view .detail-translation-menu button {
+  min-height: var(--menu-row-height);
+  padding: 10px 12px;
+  font-size: 16px;
+}
+#mobile-pair-dialog {
+  width: 620px;
+  max-width: calc(100vw - 48px);
+  padding: 24px 24px 0;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  max-height: calc(100dvh - 48px);
+  background: var(--color-overlay);
+}
+#mobile-pair-dialog #mobile-pairing:not([hidden]) {
+  padding: 0;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 24px;
+  margin: 16px 0;
+}
+#mobile-pair-dialog .mobile-pair-code {
+  padding-left: 32px;
+}
+#mobile-pair-dialog .mobile-pin-field {
+  background: var(--color-selected);
+  border: 0;
+  border-radius: 8px;
+  min-height: 56px;
+}
+#mobile-pair-dialog .mobile-pair-actions {
+  padding: 16px 24px 16px 0;
+  border-top: 1px solid var(--color-line);
+  margin: 0 -24px;
+}
+#home-view.active {
+  height: 100%;
+  padding: 56px 32px 32px 48px;
+}
 html,
 body {
   margin: 0;
@@ -197,17 +645,18 @@ body.is-phone {
   color: #777;
   margin-top: 5px;
 }
-.motion-phone-controls {
+.motion-phone-controls,
+.motion-phone-controls button {
   display: flex;
   justify-content: center;
+}
+.motion-phone-controls {
   gap: 28px;
   padding-top: 20px;
   border-top: 1px solid #e5e5e5;
 }
 .motion-phone-controls button {
-  display: flex;
   align-items: center;
-  justify-content: center;
   width: 68px;
   height: 68px;
   padding: 20px;
@@ -343,10 +792,7 @@ body[data-focus]:not([data-focus=""]) .ai-suggestion-accept {
 body[data-focus]:not([data-focus=""]) .live-notes .notes-editor li:last-child {
   animation: accepted-highlight 800ms ease-out both;
 }
-body[data-focus]:not([data-focus=""]) .summary-body {
-  font-size: 20px;
-  line-height: 1.7;
-}
+body[data-focus]:not([data-focus=""]) .summary-body,
 body[data-focus]:not([data-focus=""]) .summary-body p,
 body[data-focus]:not([data-focus=""]) .summary-body li {
   font-size: 20px;
@@ -424,9 +870,7 @@ body.is-compact #live-view .live-control-bar {
   gap: 10px;
   min-height: 60px;
 }
-body.is-compact #live-view .control-secondary {
-  display: none;
-}
+body.is-compact #live-view .control-secondary,
 body.is-compact #live-view .control-primary .mark-button,
 body.is-compact #live-view .control-primary .end-button {
   display: none;
@@ -524,4 +968,69 @@ body.is-compact .meeting-menu {
 }
 #motion-stage[data-scene="tour"] .library-group {
   padding: 8px 0 0;
+}
+
+/* 录屏保留双栏设备和输入状态，桌面端由录音编辑器控制。 */
+@media (width > 850px) {
+  #mic-device-setting[hidden] {
+    display: flex !important;
+    visibility: hidden;
+  }
+}
+#prepare-view .capture-status {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin: 0;
+  border-top: 1px solid var(--color-line);
+  padding-top: 12px;
+  font-size: 13px;
+}
+#prepare-view .capture-status > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  white-space: normal;
+}
+#prepare-view .capture-status strong {
+  display: flex;
+  gap: 12px;
+}
+#meeting-form :is(input, .flow-select-toggle, .flow-select-options button) {
+  font-size: 16px;
+  font-weight: 400;
+}
+#detail-view .detail-summary-panel .summary-reading-section :is(p, li) {
+  font-size: 16px;
+  line-height: 1.6;
+}
+@media (max-width: 850px) {
+  .live-header #timer {
+    display: none;
+  }
+  .workspace:has(#home-view.active),
+  .workspace:has(#live-view.active),
+  .workspace:has(#prepare-view.active),
+  .workspace:has(#detail-view.active),
+  .workspace:has(#settings-view.active) {
+    height: auto;
+    overflow: visible;
+    padding-bottom: 48px;
+  }
+  .floating-control-bar {
+    position: fixed;
+    right: 24px;
+    bottom: 16px;
+    left: 24px;
+    width: auto;
+    transform: none;
+  }
+  #detail-view .player.floating-control-bar {
+    position: fixed;
+    right: 24px;
+    bottom: 16px;
+    left: 24px;
+    width: auto;
+  }
 }

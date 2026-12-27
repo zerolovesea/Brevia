@@ -25,6 +25,70 @@ import 'package:brevia_mobile/mobile_errors.dart';
 void main() {
   setUp(() => uiLanguage = 'zh');
 
+  testWidgets('rejected highlights stay intact until edited to fit', (
+    tester,
+  ) async {
+    final original = 'a' * 201;
+    final model = AppModel()
+      ..meetings = [
+        {
+          'id': 'test',
+          'title': '本地会议',
+          'state': 'ended',
+          'finished': true,
+          'samples': 16000,
+          'snapshot': {'segments': []},
+          'marks': [
+            {'note': original, 'sample': 0, 'synced': false},
+          ],
+        },
+      ];
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: breviaTheme(Brightness.light),
+        home: MeetingPage(model: model, id: 'test', initialTab: 2),
+      ),
+    );
+    final retry = find.byTooltip('编辑并重试');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    final input = find.byType(TextFormField);
+    expect(tester.widget<TextFormField>(input).initialValue, original);
+    final save = find.widgetWithText(FilledButton, '编辑并重试');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    for (final grapheme in ['e\u0301', '👨‍👩‍👧‍👦']) {
+      await tester.enterText(input, '${'a' * 199}$grapheme');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+    }
+    await tester.tap(find.byTooltip('取消'));
+    await tester.pumpAndSettle();
+    expect(model.meetings.single['marks'][0]['note'], original);
+  });
+
+  testWidgets(
+    'permission and storage recovery localize their fallback button',
+    (tester) async {
+      for (final language in languageNames.keys.where((l) => l != 'zh')) {
+        uiLanguage = language;
+        for (final kind in [
+          MobileErrorKind.microphone,
+          MobileErrorKind.storageFull,
+        ]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: MobileRecoveryPage(kind: kind, onPrimary: () {}),
+            ),
+          );
+          expect(find.text('返回'), findsNothing, reason: language);
+          expect(find.text(tr('返回')), findsOneWidget);
+        }
+      }
+    },
+  );
+
   test(
     'dynamic desktop errors preserve actionable messages in every language',
     () {
@@ -1234,6 +1298,18 @@ void main() {
         expect(bytes.sublist(44), [1, 0, 2, 0, 3, 0]);
         expect(ByteData.sublistView(bytes).getUint32(40, Endian.little), 6);
         await expectLater(recovered.append(Uint8List(1)), throwsArgumentError);
+        await recovered.chunk(1).delete();
+        await expectLater(
+          recovered.wav(dir),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await wav.readAsBytes(), bytes);
+        expect(
+          await dir.list().any(
+            (entry) => entry.path.startsWith('${wav.path}.'),
+          ),
+          isFalse,
+        );
       } finally {
         await dir.delete(recursive: true);
       }

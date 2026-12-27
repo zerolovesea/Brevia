@@ -241,6 +241,45 @@ const { MobileServer } = require('./mobile-server');
     );
     assert.equal(server.sessions.get(id).ended, false); // Phone must flush and acknowledge first.
     const chunk = { seq: 0, start_sample: 0, pcm: Buffer.from([1, 0, 2, 0]).toString('base64') };
+    async function acceptLateFirstChunk(meetingId, activeId) {
+      const url = `/meetings/${meetingId}/chunks`;
+      assert.equal((await call('PUT', url, chunk, second.body.token)).status, 404);
+      assert.equal((await call('PUT', url, { ...chunk, seq: 1 }, token)).status, 409);
+      for (let i = 0; i < 2; i++) {
+        assert.deepEqual((await call('PUT', url, chunk, token)).body, { next: 1, samples: 2 });
+      }
+      const current = server.sessions.get(meetingId);
+      assert.equal(current.stopRequested, true);
+      assert.equal(current.finished, false);
+      assert.equal((await call('POST', '/capture', { available: true }, token)).body.request, null);
+      await call('POST', `/meetings/${meetingId}/end`, { count: 1, samples: 2 }, token);
+      if (activeId) {
+        server.active = () => ({ meeting_id: activeId });
+        await server.drain();
+        await server.drain();
+        assert.equal(server.sessions.get(activeId).finished, true);
+        assert.equal(current.processed, 0);
+        server.active = options.active;
+      }
+      await server.drain();
+      await server.drain();
+      assert.equal(current.finished, true);
+      assert.equal(current.processed, 1);
+      assert.equal(
+        (await call('PUT', url, { ...chunk, seq: 1, start_sample: 2 }, token)).status,
+        409,
+      );
+    }
+    for (const character of ['é', 'e\u0301', '👨‍👩‍👧‍👦']) {
+      const note = 'a'.repeat(199) + character;
+      const mark = { id: randomUUID(), sample: 0, note };
+      assert.equal((await call('POST', `/meetings/${id}/marks`, mark, token)).status, 200);
+      assert.deepEqual(server.sessions.get(id).marks.at(-1), mark);
+      assert.equal(
+        (await call('POST', `/meetings/${id}/marks`, { ...mark, note: note + 'x' }, token)).status,
+        400,
+      );
+    }
     assert.equal(
       (await call('PUT', `/meetings/${id}/chunks`, { ...chunk, seq: 1 }, token)).status,
       409,
@@ -434,6 +473,40 @@ const { MobileServer } = require('./mobile-server');
     await server.drain();
     assert.equal(server.sessions.get(expired.id).finished, true);
     assert.equal(server.sessions.get(expired.id).stopRequested, true);
+    // A 在开始确认前超时。B 已占用录音线程时 A 才带着音频回来，B 应先收尾。
+    const newer = await server.startCapture(linked.body.deviceId, session);
+    await call('POST', `/meetings/${newer.id}/state`, { state: 'recording' }, token);
+    await call('PUT', `/meetings/${newer.id}/chunks`, chunk, token);
+    await call('POST', `/meetings/${newer.id}/end`, { count: 1, samples: 2 }, token);
+    await acceptLateFirstChunk(expired.id, newer.id);
+    // 首条 recording 状态丢失后，手机可能先发来系统中断，再补传已有录音。
+    async function interruptBeforeConfirmation() {
+      const { id } = await server.startCapture(linked.body.deviceId, session);
+      const response = await call('POST', `/meetings/${id}/state`, { state: 'interrupted' }, token);
+      assert.equal(response.status, 200);
+      await server.drain();
+      const { body } = await call('GET', `/meetings/${id}/snapshot`, null, token);
+      assert.equal(body.stopRequested, true);
+      assert.equal(body.received, false);
+      assert.equal(body.finished, true);
+      await call('POST', `/meetings/${id}/state`, { state: 'ended' }, token);
+      return id;
+    }
+    await acceptLateFirstChunk(await interruptBeforeConfirmation());
+    const interruptedId = await interruptBeforeConfirmation();
+    async function reportLateFailure(id) {
+      await call(
+        'POST',
+        `/meetings/${id}/state`,
+        { state: 'interrupted', error: 'microphone denied' },
+        token,
+      );
+      assert.equal((await call('PUT', `/meetings/${id}/chunks`, chunk, token)).status, 409);
+    }
+    const lateFailure = await server.startCapture(linked.body.deviceId, session);
+    server.sessions.get(lateFailure.id).captureExpires = Date.now() - 1;
+    await server.drain();
+    await reportLateFailure(lateFailure.id);
     const failedCapture = await server.startCapture(linked.body.deviceId, session);
     await call(
       'POST',
@@ -443,11 +516,17 @@ const { MobileServer } = require('./mobile-server');
     );
     await server.drain();
     assert.equal(server.sessions.get(failedCapture.id).finished, true);
+    // 即使未先收到 /state，手机主动确认的 /end 也不能在重启后重新开放。
+    const acknowledged = await server.startCapture(linked.body.deviceId, session);
+    await call('POST', `/meetings/${acknowledged.id}/end`, { count: 0, samples: 0 }, token);
+    await server.drain();
     const cancelled = await server.startCapture(linked.body.deviceId, session);
     await server.requestStop(cancelled.id);
     assert.equal((await call('POST', '/capture', { available: true }, token)).body.request, null);
     await server.finishReceived(cancelled.id);
     await server.drain();
+    // 旧版超时清单缺少 closedOnDesktop，与手机明确提交 /end 的空会话区分。
+    await server.save({ ...server.sessions.get(cancelled.id), closedOnDesktop: undefined });
     await call('POST', '/capture', { available: false }, token);
     await assert.rejects(server.startCapture(linked.body.deviceId, session), /打开 Brevia/);
     await call('POST', '/capture', { available: true }, token);
@@ -460,6 +539,31 @@ const { MobileServer } = require('./mobile-server');
     assert.equal((await call('POST', '/capture', { available: true }, token)).body.request, null);
     await server.drain();
     assert.equal(server.sessions.get(interruptedStart.id).finished, true);
+    await call('POST', `/meetings/${interruptedStart.id}/state`, { state: 'interrupted' }, token);
+    await acceptLateFirstChunk(interruptedStart.id);
+    await acceptLateFirstChunk(interruptedId);
+    await acceptLateFirstChunk(cancelled.id);
+    assert.equal(
+      (await call('PUT', `/meetings/${failedCapture.id}/chunks`, chunk, token)).status,
+      409,
+    );
+    assert.equal(
+      (await call('PUT', `/meetings/${lateFailure.id}/chunks`, chunk, token)).status,
+      409,
+    );
+    await call('POST', '/capture', { available: true }, token);
+    const restartFailure = await server.startCapture(linked.body.deviceId, session);
+    await server.disable();
+    server = new MobileServer(options);
+    await server.init();
+    await server.enable();
+    clearInterval(server.timer);
+    await server.drain();
+    await reportLateFailure(restartFailure.id);
+    assert.equal(
+      (await call('PUT', `/meetings/${acknowledged.id}/chunks`, chunk, token)).status,
+      409,
+    );
     const resumedId = randomUUID();
     await call('POST', '/meetings', { ...session, id: resumedId }, token);
     await call('PUT', `/meetings/${resumedId}/chunks`, chunk, token);

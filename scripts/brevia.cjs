@@ -11,11 +11,14 @@ async function mcp(request = call, input = process.stdin, output = process.stdou
   let initialized = false;
   const tools = Object.entries(schemas).map(([name, schema]) => ({
     name: name.replaceAll('.', '_'),
-    description: `Brevia ${name} (${scopeFor(name)} permission). Long inference returns task_id; poll task_get. Recording requires explicit user intent and a stable request_id.`,
+    description:
+      name === 'glossary.import'
+        ? 'Preview workspace terms ({name, meaning}). Set preview=false to apply. Existing definitions are kept unless overwrite=true. Requires glossary permission.'
+        : `Brevia ${name} (${scopeFor(name)} permission). Long inference returns task_id; poll task_get. Recording requires explicit user intent and a stable request_id.`,
     inputSchema: z.toJSONSchema(schema, { unrepresentable: 'any' }),
     annotations: {
       readOnlyHint: scopeFor(name) === 'read',
-      destructiveHint: false,
+      destructiveHint: name === 'glossary.import',
       openWorldHint: false,
     },
   }));
@@ -94,15 +97,16 @@ async function main(args = process.argv.slice(2)) {
   if (args[0] === 'help' || !args.length) {
     console.log(
       JSON.stringify({
-        usage: 'brevia METHOD [JSON] [--no-start] | brevia mcp | brevia token read|infer|record',
+        usage:
+          'brevia METHOD [JSON] [--no-start] | brevia mcp | brevia token read|infer|record|glossary',
         methods: Object.keys(schemas),
       }),
     );
     return;
   }
   if (args[0] === 'token') {
-    if (!['read', 'infer', 'record'].includes(args[1]))
-      throw new Error('Choose read, infer or record');
+    if (!['read', 'infer', 'record', 'glossary'].includes(args[1]))
+      throw new Error('Choose read, infer, record or glossary');
     console.log(
       JSON.stringify(
         credentials(process.env.BREVIA_DATA_DIR || path.join(os.homedir(), 'brevia'), args[1]),

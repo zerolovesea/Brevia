@@ -3,10 +3,44 @@ const path = require('node:path');
 const absolute = z.string().min(1).max(4096).refine(path.isAbsolute, 'Use an absolute local path');
 const language = z.string().min(2).max(32);
 const task = z.object({ task_id: z.string().uuid() }).strict();
+const glossaryScope = z
+  .object({ workspace_id: z.union([z.literal(''), z.literal('public'), z.string().uuid()]) })
+  .strict();
+const glossaryLimit = 2000;
+const glossaryFileBytes = 8 * 1024 * 1024;
+// 按实际写出的 UTF-8 字节数复核。控制字符转义后可能比原文大数倍。
+function glossaryFiles(entries) {
+  const files = [];
+  for (let start = 0; start < entries.length; ) {
+    let count = Math.min(glossaryLimit, entries.length - start);
+    while (count) {
+      const text = JSON.stringify({ entries: entries.slice(start, start + count) }, null, 2) + '\n';
+      if (Buffer.byteLength(text) <= glossaryFileBytes) {
+        files.push({ text, count });
+        break;
+      }
+      count = Math.floor(count / 2);
+    }
+    if (!count) throw new Error('Glossary entry exceeds the file limit');
+    start += count;
+  }
+  return files;
+}
 const schemas = {
   'app.status': z.object({}).strict(),
   'models.list': z.object({}).strict(),
   'devices.list': z.object({}).strict(),
+  'workspace.list': z.object({}).strict(),
+  'glossary.export': glossaryScope,
+  'glossary.import': glossaryScope.extend({
+    entries: z.array(z.unknown()).min(1).max(glossaryLimit).describe('JSON rows {name, meaning}'),
+    preview: z.boolean().default(true),
+    preview_token: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    overwrite: z.boolean().default(false),
+  }),
   'meeting.search': z.object({ query: z.string().max(120) }).strict(),
   'meeting.get': z.object({ meeting_id: z.string().uuid() }).strict(),
   'speaker-profile.list': z.object({}).strict(),
@@ -61,10 +95,12 @@ const schemas = {
     .strict(),
 };
 const scopeFor = (method) =>
-  method === 'recording.control'
-    ? 'record'
-    : ['inference.run', 'task.cancel'].includes(method)
-      ? 'infer'
-      : 'read';
+  method === 'glossary.import'
+    ? 'glossary'
+    : method === 'recording.control'
+      ? 'record'
+      : ['inference.run', 'task.cancel'].includes(method)
+        ? 'infer'
+        : 'read';
 const failure = (code, message) => Object.assign(new Error(message), { code });
-module.exports = { schemas, scopeFor, failure };
+module.exports = { schemas, scopeFor, failure, glossaryFiles, glossaryFileBytes };

@@ -21,6 +21,7 @@ import 'package:uuid/uuid.dart';
 import 'app_model.dart';
 import 'collaboration.dart';
 import 'meeting_artifacts.dart';
+import 'meeting_transcript.dart';
 import 'app_update.dart';
 import 'connection.dart';
 import 'recorder.dart';
@@ -33,6 +34,7 @@ import 'device_link.dart';
 import 'onboarding.dart';
 import 'mobile_errors.dart';
 export 'design_system.dart' show breviaTheme;
+export 'meeting_transcript.dart' show mobileSpeakerName;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -216,10 +218,15 @@ Future<bool> deleteLocalMeeting(
   AppModel model,
   String id,
 ) async {
+  final record = model.meeting(id);
   if (!await confirmMobileAction(
         context,
         tr('删除本机记录？'),
-        '${model.meeting(id)?['title'] ?? ''}\n\n${tr('这会删除手机上的录音与本机记录，不会删除电脑上的副本。')}',
+        [
+          record?['title'] ?? '',
+          if (record != null && hasUnsyncedHighlights(record)) tr('重点未同步'),
+          tr('这会删除手机上的录音与本机记录，不会删除电脑上的副本。'),
+        ].join('\n\n'),
         tr('删除本机记录'),
         danger: true,
       ) ||
@@ -233,6 +240,13 @@ Future<bool> deleteLocalMeeting(
   });
   return deleted;
 }
+
+bool hasUnsyncedHighlights(Map record) =>
+    record['finished'] == true &&
+    record['remoteDeleted'] != true &&
+    (record['marks'] as List? ?? const []).any(
+      (mark) => mark['synced'] != true,
+    );
 
 Future<void> uploadRecording(BuildContext context, AppModel model, String id) =>
     report(context, () async {
@@ -696,80 +710,104 @@ class _HomeState extends State<Home> {
 
   Widget notesLibrary() {
     final records = model.meetings
-        .where(
-          (m) => (m['snapshot']?['notes'] ?? '').toString().trim().isNotEmpty,
-        )
+        .where((m) => model.notesFor(m).trim().isNotEmpty)
         .toList();
-    return ListView(
+    return ListView.builder(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      children: [
-        Text(tr('笔记'), style: Theme.of(context).textTheme.headlineLarge),
-        const SizedBox(height: 24),
-        if (records.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 72),
-            child: Column(
-              children: [
-                const BreviaIcon(Icons.note_outlined, size: 32),
-                const SizedBox(height: 16),
-                Text(tr('暂无笔记'), style: Theme.of(context).textTheme.bodySmall),
-              ],
-            ),
-          ),
-        for (final meeting in records) ...[
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: records.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr('笔记'), style: Theme.of(context).textTheme.headlineLarge),
+              const SizedBox(height: 24),
+              if (records.isEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 72),
+                    child: Column(
+                      children: [
+                        const BreviaIcon(Icons.note_outlined, size: 32),
+                        const SizedBox(height: 16),
+                        Text(
+                          tr('暂无笔记'),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
+        final meeting = records[index - 1];
+        return Column(
+          children: [
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
 
-            title: Text(meeting['title']?.toString() ?? tr('会议')),
-            subtitle: ClipRect(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 72),
-                child: MarkdownBody(
-                  data: meeting['snapshot']['notes'].toString(),
-                  sizedImageBuilder: (img) => Text(img.alt ?? tr('图片')),
+              title: Text(meeting['title']?.toString() ?? tr('会议')),
+              subtitle: ClipRect(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 72),
+                  child: MarkdownBody(
+                    data: model.notesFor(meeting),
+                    sizedImageBuilder: (img) => Text(img.alt ?? tr('图片')),
+                  ),
+                ),
+              ),
+              trailing: const BreviaIcon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => MeetingPage(
+                    model: model,
+                    id: meeting['id'] as String,
+                    initialTab: 1,
+                  ),
                 ),
               ),
             ),
-            trailing: const BreviaIcon(Icons.chevron_right),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => MeetingPage(
-                  model: model,
-                  id: meeting['id'] as String,
-                  initialTab: 1,
-                ),
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-        ],
-      ],
+            const Divider(height: 1),
+          ],
+        );
+      },
     );
   }
 
   Widget library() {
     final theme = Theme.of(context);
     final computer = model.desktop;
-    final local = model.meetings
-        .where(
-          (m) => "${m['title']} ${m['snapshot']?['notes'] ?? ''}"
-              .toLowerCase()
-              .contains(query.trim().toLowerCase()),
-        )
-        .toList();
-    final remote = model.desktopMeetings
-        .where(
-          (m) => "${m['title'] ?? ''}".toLowerCase().contains(
-            query.trim().toLowerCase(),
-          ),
-        )
-        .toList();
-    bool isLive(Map m) => m['state'] == 'recording' || m['state'] == 'paused';
-    final ongoing = remote.where((m) => model.connected && isLive(m)).toList();
-    final archive = remote.where((m) => !isLive(m)).toList();
+    final filter = query.trim().toLowerCase();
     final onComputer = desktopLibrary && computer != null;
-    final records = onComputer ? archive : local;
+    final ongoing = <Map<String, dynamic>>[];
+    final archive = <Map<String, dynamic>>[];
+    if (onComputer || model.connected) {
+      for (final m in model.desktopMeetings) {
+        if (filter.isNotEmpty &&
+            !"${m['title'] ?? ''}".toLowerCase().contains(filter)) {
+          continue;
+        }
+        if (m['state'] == 'recording' || m['state'] == 'paused') {
+          if (model.connected) ongoing.add(m);
+        } else if (onComputer) {
+          archive.add(m);
+        }
+      }
+    }
+    // 普通浏览不必为每场会议读取笔记并拼接搜索文本。
+    final records = onComputer
+        ? archive
+        : filter.isEmpty
+        ? model.meetings
+        : model.meetings
+              .where(
+                (m) => "${m['title']} ${model.notesFor(m)}"
+                    .toLowerCase()
+                    .contains(filter),
+              )
+              .toList();
     void openRemote(Map m) => Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -808,63 +846,69 @@ class _HomeState extends State<Home> {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
             sliver: SliverList.list(
               children: [
-                Row(
+                OverflowBar(
+                  alignment: computer == null
+                      ? MainAxisAlignment.end
+                      : MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  overflowSpacing: 8,
                   children: [
-                    if (computer != null) ...[
-                      for (final (selected, icon, label) in [
-                        (false, Icons.phone_iphone_outlined, '本机会议'),
-                        (true, Icons.laptop_outlined, '电脑会议'),
-                      ])
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 4),
-                          child: IconButton.filledTonal(
-                            tooltip: tr(label),
-                            isSelected: onComputer == selected,
-                            style: IconButton.styleFrom(
-                              backgroundColor: onComputer == selected
-                                  ? theme.colorScheme.inverseSurface
-                                  : theme.colorScheme.surfaceContainerLow,
-                              foregroundColor: onComputer == selected
-                                  ? theme.colorScheme.onInverseSurface
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                            icon: Icon(icon, size: 20),
-                            onPressed: () =>
-                                setState(() => desktopLibrary = selected),
-                          ),
-                        ),
-                    ],
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
+                    if (computer != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconButton(
-                            tooltip: tr(searching ? '关闭' : '搜索会议'),
-                            icon: BreviaIcon(
-                              searching ? Icons.close : Icons.search,
-                            ),
-                            onPressed: () => setState(() {
-                              searching = !searching;
-                              if (!searching) query = '';
-                            }),
-                          ),
-                          if (!searching &&
-                              (model.live == null ||
-                                  model.live?['state'] == 'ended'))
-                            Flexible(
-                              flex: 3,
-                              child: FilledButton.icon(
-                                onPressed: model.busy ? null : prepare,
-                                icon: const Icon(Icons.mic_none, size: 18),
-                                label: Text(
-                                  model.busy ? tr('正在准备…') : tr('新建录音'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                          for (final (selected, icon, label) in [
+                            (false, Icons.phone_iphone_outlined, '本机会议'),
+                            (true, Icons.laptop_outlined, '电脑会议'),
+                          ])
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 4),
+                              child: IconButton.filledTonal(
+                                tooltip: tr(label),
+                                isSelected: onComputer == selected,
+                                style: IconButton.styleFrom(
+                                  backgroundColor: onComputer == selected
+                                      ? theme.colorScheme.inverseSurface
+                                      : theme.colorScheme.surfaceContainerLow,
+                                  foregroundColor: onComputer == selected
+                                      ? theme.colorScheme.onInverseSurface
+                                      : theme.colorScheme.onSurfaceVariant,
                                 ),
+                                icon: Icon(icon, size: 20),
+                                onPressed: () =>
+                                    setState(() => desktopLibrary = selected),
                               ),
                             ),
                         ],
                       ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: tr(searching ? '关闭' : '搜索会议'),
+                          icon: BreviaIcon(
+                            searching ? Icons.close : Icons.search,
+                          ),
+                          onPressed: () => setState(() {
+                            searching = !searching;
+                            if (!searching) query = '';
+                          }),
+                        ),
+                        if (!searching &&
+                            (model.live == null ||
+                                model.live?['state'] == 'ended'))
+                          Flexible(
+                            child: FilledButton.icon(
+                              onPressed: model.busy ? null : prepare,
+                              icon: const Icon(Icons.mic_none, size: 18),
+                              label: Text(
+                                model.busy ? tr('正在准备…') : tr('新建录音'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -931,7 +975,7 @@ class _HomeState extends State<Home> {
                 ),
                 child: Text(
                   tr(
-                    query.isNotEmpty
+                    filter.isNotEmpty
                         ? '没有找到会议'
                         : onComputer
                         ? '暂无共享会议'
@@ -966,6 +1010,8 @@ class _HomeState extends State<Home> {
                       ? tr('未完成 · 点此恢复')
                       : m['localOnly'] == true
                       ? tr('仅保存在手机')
+                      : hasUnsyncedHighlights(m)
+                      ? tr('重点未同步')
                       : m['finished'] == true
                       ? tr('已同步')
                       : tr('等待补传或电脑处理');
@@ -1115,15 +1161,19 @@ class _HomeState extends State<Home> {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Text(
-                          tr(
-                            model.desktop == null
-                                ? '连接电脑'
-                                : model.connected
-                                ? '已连接'
-                                : '离线',
+                        Flexible(
+                          child: Text(
+                            tr(
+                              model.desktop == null
+                                  ? '连接电脑'
+                                  : model.connected
+                                  ? '已连接'
+                                  : '离线',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(width: 4),
                         const Icon(Icons.chevron_right, size: 14),
@@ -1220,6 +1270,8 @@ class _HomeState extends State<Home> {
                                           const SizedBox(height: 3),
                                           Text(
                                             tr(label),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: const TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w600,
@@ -2158,7 +2210,7 @@ class _MeetingPageState extends State<MeetingPage> {
           HapticFeedback.selectionClick();
           tab = next;
           compactNavigation = false;
-          following = false;
+          readingLimit = null;
         });
       }
     });
@@ -2167,7 +2219,8 @@ class _MeetingPageState extends State<MeetingPage> {
   String query = '';
   final scroll = ScrollController();
   final searchFocus = FocusNode();
-  bool following = true;
+  // 回看时锁定倒序列表的末段，避免新字幕把正在阅读的文字推离屏幕。
+  int? readingLimit;
   bool waveformCollapsed = false;
   bool compactNavigation = false;
   AudioPlayer? _player;
@@ -2200,9 +2253,18 @@ class _MeetingPageState extends State<MeetingPage> {
           setState(() => waveformCollapsed = collapsed);
         }
       }
-      following =
+      if (tab != 0 ||
           scroll.positions.length != 1 ||
-          scroll.position.maxScrollExtent - scroll.offset < 80;
+          widget.model.live?['id'] != widget.id ||
+          widget.model.live?['state'] == 'ended') {
+        return;
+      }
+      if (readingLimit == null && scroll.position.extentBefore >= 80) {
+        final segments = meeting['snapshot']?['segments'] as List?;
+        if (segments != null) setState(() => readingLimit = segments.length);
+      } else if (readingLimit != null && scroll.position.extentBefore <= 1) {
+        setState(() => readingLimit = null);
+      }
     });
   }
 
@@ -2274,66 +2336,85 @@ class _MeetingPageState extends State<MeetingPage> {
     }
   }
 
-  Future<void> mark() async {
+  Future<void> mark([Map? previous]) async {
     final sample =
-        (widget.model.meeting(widget.id)?['samples'] as num?)?.toInt() ?? 0;
-    var text = '';
+        (previous?['sample'] as int?) ??
+        (widget.model.meeting(widget.id)?['samples'] as num?)?.toInt() ??
+        0;
+    var text = previous?['note'] as String? ?? '';
     final note = await showModalBottomSheet<String>(
       requestFocus: false,
       context: context,
       sheetAnimationStyle: BreviaMotion.sheet(context),
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (ctx) => SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          16,
-          24,
-          MediaQuery.viewInsetsOf(ctx).bottom + 24,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    tr("记录重点 · {0}", [durationText(sample)]),
-                    style: Theme.of(ctx).textTheme.titleLarge,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            24,
+            16,
+            24,
+            MediaQuery.viewInsetsOf(ctx).bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      tr("记录重点 · {0}", [durationText(sample)]),
+                      style: Theme.of(ctx).textTheme.titleLarge,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: tr('取消'),
-                  onPressed: () => Navigator.pop(ctx),
-                  icon: const BreviaIcon(Icons.close, size: 20),
-                ),
-              ],
-            ),
-            SizedBox(height: 24),
-            Text(tr("备注（选填）")),
-            SizedBox(height: 8),
-            TextField(
-              onChanged: (value) => text = value,
-              maxLength: 200,
-              minLines: 4,
-              maxLines: 6,
-              decoration: InputDecoration(
-                hintText: tr("记录这一刻的重要信息"),
-                fillColor: Theme.of(ctx).colorScheme.surface,
+                  IconButton(
+                    tooltip: tr('取消'),
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const BreviaIcon(Icons.close, size: 20),
+                  ),
+                ],
               ),
-            ),
-            SizedBox(height: 16),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, text),
-              child: Text(tr("保存重点")),
-            ),
-          ],
+              SizedBox(height: 24),
+              Text(tr("备注（选填）")),
+              SizedBox(height: 8),
+              TextFormField(
+                initialValue: text,
+                onChanged: (value) => update(() => text = value),
+                maxLength: 200,
+                maxLengthEnforcement: previous == null
+                    ? null
+                    : MaxLengthEnforcement.none,
+                minLines: 4,
+                maxLines: 6,
+                decoration: InputDecoration(
+                  hintText: tr("记录这一刻的重要信息"),
+                  fillColor: Theme.of(ctx).colorScheme.surface,
+                ),
+              ),
+              SizedBox(height: 16),
+              FilledButton(
+                onPressed: text.characters.length > 200
+                    ? null
+                    : () => Navigator.pop(ctx, text),
+                child: Text(tr(previous == null ? '保存重点' : '编辑并重试')),
+              ),
+            ],
+          ),
         ),
       ),
     );
     if (mounted && note != null) {
-      await widget.model.command(widget.id, 'mark', note: note, sample: sample);
+      if (previous == null) {
+        await widget.model.command(
+          widget.id,
+          'mark',
+          note: note,
+          sample: sample,
+        );
+      } else {
+        await widget.model.retryMark(widget.id, previous['id'], note);
+      }
       HapticFeedback.selectionClick();
     }
   }
@@ -2373,102 +2454,6 @@ class _MeetingPageState extends State<MeetingPage> {
     return store.wav(await getTemporaryDirectory());
   }
 
-  Widget transcript(List<dynamic> segments, bool ended) {
-    final list = segments
-        .where((s) => (s['text'] ?? '').toString().contains(query))
-        .toList();
-    if (list.isEmpty) {
-      return Padding(
-        padding: EdgeInsets.only(top: 48),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (query.isEmpty && waitingForComputer(meeting, widget.model))
-              TranscriptionActivity(meeting: meeting, model: widget.model)
-            else
-              Text(tr("暂无转写。电脑处理后的文字会显示在这里。")),
-          ],
-        ),
-      );
-    }
-    final speakers = mobileSpeakerPalette(segments);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ...list.map((s) {
-          final name = mobileSpeakerName(s['speaker_name'] ?? s['speaker']);
-          final body = Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  MobileSpeakerAvatar(
-                    color: speakers[mobileSpeakerIdentity(s)],
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium,
-                    ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: Size(48, ended ? 44 : 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      padding: EdgeInsets.zero,
-                      disabledForegroundColor: Theme.of(
-                        context,
-                      ).colorScheme.onSurfaceVariant,
-                    ),
-                    onPressed: ended
-                        ? () => play(
-                            milliseconds: (s['start_ms'] as num? ?? 0).toInt(),
-                          )
-                        : null,
-                    child: Text(
-                      durationText((s['start_ms'] as num? ?? 0) * 16),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              SelectableText(
-                (s['text'] ?? '').toString(),
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.6),
-              ),
-              if ((s['translation'] ?? '').toString().isNotEmpty)
-                Padding(
-                  padding: EdgeInsets.only(top: 6),
-                  child: SelectableText(
-                    s['translation'],
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-            ],
-          );
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 20),
-            child: body,
-          );
-        }),
-        if (query.isEmpty)
-          SizedBox(
-            height: 34,
-            child: TranscriptionActivity(meeting: meeting, model: widget.model),
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.model,
@@ -2476,9 +2461,13 @@ class _MeetingPageState extends State<MeetingPage> {
       final m = meeting;
       final snapshot = Map<String, dynamic>.from(m['snapshot'] as Map? ?? {});
       final desktopMicrophone = m['desktopCapture'] == true;
+      final editingNotes = phoneNoteDirty
+          ? phoneNotes.currentState?.editor
+          : null;
       final artifacts = <String, dynamic>{
         if (!desktopMicrophone) ...m,
         if (!desktopMicrophone) ...snapshot,
+        if (!desktopMicrophone) 'notes': widget.model.notesFor(m),
         'id': widget.id,
         'title': m['title'],
       };
@@ -2586,13 +2575,29 @@ class _MeetingPageState extends State<MeetingPage> {
           : state == 'starting' && live
           ? tr("正在开始")
           : tr("录音已暂停");
-      if (!recordingFocus && !ended && following && tab == 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && tab == 0 && scroll.positions.length == 1) {
-            scroll.jumpTo(scroll.position.maxScrollExtent);
-          }
-        });
+      Widget meetingDocument({required List<Widget> children}) {
+        if (!recordingFocus && tab == 0) {
+          return MeetingTranscript(
+            key: ValueKey(tab),
+            segments: snapshot['segments'] as List? ?? const [],
+            readingLimit: ended ? null : readingLimit,
+            ended: ended,
+            query: query,
+            controller: scroll,
+            onSeek: (ms) => play(milliseconds: ms),
+            activity: waitingForComputer(m, widget.model)
+                ? TranscriptionActivity(meeting: m, model: widget.model)
+                : null,
+          );
+        }
+        return ListView(
+          key: ValueKey(tab),
+          primary: false,
+          padding: const EdgeInsets.all(20),
+          children: children,
+        );
       }
+
       const toolbarHeight = kToolbarHeight;
       final contentHeight =
           (MediaQuery.sizeOf(context).height -
@@ -2600,6 +2605,9 @@ class _MeetingPageState extends State<MeetingPage> {
                   MediaQuery.viewInsetsOf(context).bottom -
                   toolbarHeight)
               .clamp(0.0, double.infinity);
+      // 软键盘挤占高度时优先保留编辑区和录音控制，收起后恢复导航及播放器。
+      final compactInput =
+          MediaQuery.viewInsetsOf(context).bottom > 0 && contentHeight < 360;
       return PopScope(
         canPop: !phoneNoteDirty,
         onPopInvokedWithResult: (didPop, _) {
@@ -2631,6 +2639,8 @@ class _MeetingPageState extends State<MeetingPage> {
                         ? tr('会议已在电脑永久删除')
                         : m["localOnly"] == true
                         ? tr("仅保存在手机")
+                        : hasUnsyncedHighlights(m)
+                        ? tr('重点未同步')
                         : m["finished"] == true
                         ? tr("已同步")
                         : tr("待补传")}',
@@ -2749,14 +2759,27 @@ class _MeetingPageState extends State<MeetingPage> {
                 ],
               ),
               if (ended)
-                MeetingExportButton(
-                  snapshot: artifacts,
-                  imageBytes: readImage,
-                  documentFile: ownsRecording && widget.model.connected
-                      ? (content, format) =>
-                            desktop.document(widget.id, content, format)
-                      : null,
-                  audioFile: (m['samples'] as num? ?? 0) > 0 ? audioFile : null,
+                ListenableBuilder(
+                  // 保存前的最后一次输入也可导出，无需每次按键重建整页。
+                  listenable:
+                      editingNotes ?? const AlwaysStoppedAnimation(null),
+                  builder: (_, _) {
+                    final data = editingNotes == null
+                        ? artifacts
+                        : {...artifacts, 'notes': editingNotes.text};
+                    return MeetingExportButton(
+                      snapshot: data,
+                      imageBytes: readImage,
+                      documentNotesCurrent: data['notes'] == snapshot['notes'],
+                      documentFile: ownsRecording && widget.model.connected
+                          ? (content, format) =>
+                                desktop.document(widget.id, content, format)
+                          : null,
+                      audioFile: (m['samples'] as num? ?? 0) > 0
+                          ? audioFile
+                          : null,
+                    );
+                  },
                 ),
             ],
           ),
@@ -2774,7 +2797,9 @@ class _MeetingPageState extends State<MeetingPage> {
                   )
                 : Column(
                     children: [
-                      if (!recordingFocus && (ended || m['localOnly'] != true))
+                      if (!compactInput &&
+                          !recordingFocus &&
+                          (ended || m['localOnly'] != true))
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                           child: MeetingDestinations(
@@ -2794,6 +2819,7 @@ class _MeetingPageState extends State<MeetingPage> {
                         ),
                       if (ended && tab == 0)
                         AnimatedSize(
+                          key: const ValueKey('transcript-search'),
                           duration: BreviaMotion.duration(
                             context,
                             BreviaMotion.spatial,
@@ -2807,9 +2833,13 @@ class _MeetingPageState extends State<MeetingPage> {
                               20,
                               6,
                             ),
-                            child: TextField(
+                            child: TextFormField(
+                              initialValue: query,
                               focusNode: searchFocus,
-                              onChanged: (v) => setState(() => query = v),
+                              onChanged: (v) {
+                                if (scroll.hasClients) scroll.jumpTo(0);
+                                setState(() => query = v);
+                              },
                               style: Theme.of(context).textTheme.bodySmall,
                               decoration: InputDecoration(
                                 hintText: tr('搜索转写'),
@@ -2830,6 +2860,7 @@ class _MeetingPageState extends State<MeetingPage> {
                           ),
                         ),
                       Expanded(
+                        key: const ValueKey('meeting-document'),
                         child: NotificationListener<ScrollUpdateNotification>(
                           onNotification: (event) {
                             if (event.depth == 0 &&
@@ -2855,11 +2886,7 @@ class _MeetingPageState extends State<MeetingPage> {
                             ),
                             switchInCurve: BreviaMotion.out,
                             layoutBuilder: breviaPageLayout,
-                            child: ListView(
-                              key: ValueKey(tab),
-                              controller: tab == 0 ? scroll : null,
-                              primary: false,
-                              padding: EdgeInsets.all(20),
+                            child: meetingDocument(
                               children: [
                                 if (recordingFocus) ...[
                                   if (m['desktopCapture'] == true) ...[
@@ -3100,11 +3127,6 @@ class _MeetingPageState extends State<MeetingPage> {
                                         ? (ms) => play(milliseconds: ms)
                                         : null,
                                   ),
-                                if (!recordingFocus && tab == 0)
-                                  transcript(
-                                    snapshot['segments'] as List? ?? [],
-                                    ended,
-                                  ),
                                 if (!recordingFocus &&
                                     tab == 1 &&
                                     RegExp(
@@ -3183,23 +3205,47 @@ class _MeetingPageState extends State<MeetingPage> {
                                     meeting: m,
                                     model: widget.model,
                                   ),
-                                if (!recordingFocus && tab == 2) ...[
-                                  for (final mark
+                                if ((!recordingFocus && tab == 2) ||
+                                    (desktopMicrophone &&
+                                        ended &&
+                                        (m['marks'] as List? ?? [])
+                                            .isNotEmpty)) ...[
+                                  for (final highlight
                                       in (m['marks'] as List? ?? []))
                                     ListTile(
                                       contentPadding: EdgeInsets.zero,
                                       title: Text(
-                                        mark['note'].toString().isEmpty
+                                        highlight['note'].toString().isEmpty
                                             ? tr("重点")
-                                            : mark['note'],
+                                            : highlight['note'],
                                       ),
                                       subtitle: Text(
-                                        durationText(mark['sample']),
+                                        durationText(highlight['sample']),
                                       ),
+                                      trailing:
+                                          highlight['synced'] == false &&
+                                              m['finished'] == true &&
+                                              m['remoteDeleted'] != true
+                                          ? IconButton(
+                                              tooltip: tr('编辑并重试'),
+                                              onPressed:
+                                                  widget.model.busy || live
+                                                  ? null
+                                                  : () => report(
+                                                      context,
+                                                      () => mark(highlight),
+                                                    ),
+                                              icon: const BreviaIcon(
+                                                Icons.edit_outlined,
+                                              ),
+                                            )
+                                          : null,
                                       onTap: ended
                                           ? () => play(
                                               milliseconds:
-                                                  ((mark['sample'] as num) / 16)
+                                                  ((highlight['sample']
+                                                              as num) /
+                                                          16)
                                                       .round(),
                                             )
                                           : null,
@@ -3212,139 +3258,147 @@ class _MeetingPageState extends State<MeetingPage> {
                           ),
                         ),
                       ),
-                      if (!ended && !recordingFocus && tab == 0 && !following)
+                      if (!ended &&
+                          !recordingFocus &&
+                          tab == 0 &&
+                          readingLimit != null)
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
                             onPressed: () {
-                              setState(() => following = true);
+                              setState(() => readingLimit = null);
+                              if (scroll.hasClients) scroll.jumpTo(0);
                             },
                             child: Text(tr("回到最新")),
                           ),
                         ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-                        child: Material(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerLow,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: const BorderRadius.vertical(
-                              top: Radius.circular(26),
-                              bottom: Radius.circular(26),
-                            ),
-                            side: BorderSide(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.outlineVariant,
-                            ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxHeight: contentHeight * .32,
-                                ),
-                                child: SingleChildScrollView(
-                                  primary: false,
-                                  child: Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: 20,
-                                      vertical: ended ? 0 : 6,
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        if (!ended)
-                                          RecordingSignal(
-                                            status: label,
-                                            time: durationText(
-                                              m['samples'] ?? 0,
-                                            ),
-                                            recording:
-                                                state == 'recording' && live,
-                                            connection: MeetingConnectionStatus(
-                                              meeting: m,
-                                            ),
-                                          ),
-                                        if (ended && m['localOnly'] == true)
-                                          Padding(
-                                            padding: EdgeInsets.only(top: 16),
-                                            child: FilledButton.icon(
-                                              onPressed: widget.model.busy
-                                                  ? null
-                                                  : () => uploadRecording(
-                                                      context,
-                                                      widget.model,
-                                                      widget.id,
-                                                    ),
-                                              icon: BreviaIcon(
-                                                Icons.upload_outlined,
-                                              ),
-                                              label: Text(tr('上传到电脑')),
-                                            ),
-                                          ),
-
-                                        if (ended &&
-                                            m['localOnly'] != true &&
-                                            m['finished'] != true &&
-                                            m['remoteDeleted'] != true &&
-                                            m['connected'] == false)
-                                          const ConnectionRecoveryNotice(),
-                                        if (m['remoteDeleted'] == true ||
-                                            m['error'] != null ||
-                                            snapshot['error'] != null)
-                                          Padding(
-                                            padding: EdgeInsets.only(top: 16),
-                                            child: Text(
-                                              m['remoteDeleted'] == true
-                                                  ? tr('会议已在电脑永久删除')
-                                                  : m['error']?.toString() ??
-                                                        remoteError(
-                                                          snapshot['error']
-                                                              .toString(),
-                                                        ),
-                                              maxLines: 3,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        if ((m['gaps'] as List? ?? [])
-                                            .isNotEmpty)
-                                          Text(
-                                            tr("本次录音包含中断缺口"),
-                                            style: TextStyle(fontSize: 13),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
+                      if (!compactInput || !ended)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                          child: Material(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLow,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(26),
+                                bottom: Radius.circular(26),
                               ),
-                              if (!ended)
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
+                              side: BorderSide(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.outlineVariant,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: compactInput
+                                        ? 0
+                                        : contentHeight * .32,
                                   ),
-                                  child: RecordingControls(
-                                    paused: state != 'recording' || !live,
-                                    pending: recordingCommandPending || ending,
-                                    onPause: toggleRecording,
-                                    onEnd: end,
-                                    onMark: live
-                                        ? () => report(context, mark)
-                                        : null,
+                                  child: SingleChildScrollView(
+                                    primary: false,
+                                    child: Container(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 20,
+                                        vertical: ended ? 0 : 6,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          if (!ended)
+                                            RecordingSignal(
+                                              status: label,
+                                              time: durationText(
+                                                m['samples'] ?? 0,
+                                              ),
+                                              recording:
+                                                  state == 'recording' && live,
+                                              connection:
+                                                  MeetingConnectionStatus(
+                                                    meeting: m,
+                                                  ),
+                                            ),
+                                          if (ended && m['localOnly'] == true)
+                                            Padding(
+                                              padding: EdgeInsets.only(top: 16),
+                                              child: FilledButton.icon(
+                                                onPressed: widget.model.busy
+                                                    ? null
+                                                    : () => uploadRecording(
+                                                        context,
+                                                        widget.model,
+                                                        widget.id,
+                                                      ),
+                                                icon: BreviaIcon(
+                                                  Icons.upload_outlined,
+                                                ),
+                                                label: Text(tr('上传到电脑')),
+                                              ),
+                                            ),
+
+                                          if (ended &&
+                                              m['localOnly'] != true &&
+                                              m['finished'] != true &&
+                                              m['remoteDeleted'] != true &&
+                                              m['connected'] == false)
+                                            const ConnectionRecoveryNotice(),
+                                          if (m['remoteDeleted'] == true ||
+                                              m['error'] != null ||
+                                              snapshot['error'] != null)
+                                            Padding(
+                                              padding: EdgeInsets.only(top: 16),
+                                              child: Text(
+                                                m['remoteDeleted'] == true
+                                                    ? tr('会议已在电脑永久删除')
+                                                    : m['error']?.toString() ??
+                                                          remoteError(
+                                                            snapshot['error']
+                                                                .toString(),
+                                                          ),
+                                                maxLines: 3,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          if ((m['gaps'] as List? ?? [])
+                                              .isNotEmpty)
+                                            Text(
+                                              tr("本次录音包含中断缺口"),
+                                              style: TextStyle(fontSize: 13),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
-                            ],
+                                if (!ended)
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                    ),
+                                    child: RecordingControls(
+                                      paused: state != 'recording' || !live,
+                                      pending:
+                                          recordingCommandPending || ending,
+                                      onPause: toggleRecording,
+                                      onEnd: end,
+                                      onMark: live
+                                          ? () => report(context, mark)
+                                          : null,
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      if (ended)
+                      if (ended && !compactInput)
                         Container(
-                          margin: EdgeInsets.zero,
-                          padding: EdgeInsets.symmetric(
+                          padding: const EdgeInsets.symmetric(
                             horizontal: 20,
                             vertical: 8,
                           ),
@@ -3440,7 +3494,15 @@ class _MeetingPageState extends State<MeetingPage> {
                                             return Column(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.stretch,
-                                              children: [time, track],
+                                              children: [
+                                                FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  alignment:
+                                                      Alignment.centerLeft,
+                                                  child: time,
+                                                ),
+                                                track,
+                                              ],
                                             );
                                           }
                                           return Row(
@@ -3472,13 +3534,23 @@ class _MeetingPageState extends State<MeetingPage> {
                                 meeting: m,
                                 model: widget.model,
                               ),
-                              Text(
-                                m['finished'] == true
-                                    ? tr("电脑已完成处理")
-                                    : m['localOnly'] == true
-                                    ? tr("仅保存在手机")
-                                    : tr("待补传或等待电脑处理，音频保留在手机"),
-                                style: Theme.of(context).textTheme.bodySmall,
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxHeight: contentHeight * .12,
+                                ),
+                                child: SingleChildScrollView(
+                                  primary: false,
+                                  child: Text(
+                                    m['finished'] == true
+                                        ? tr("电脑已完成处理")
+                                        : m['localOnly'] == true
+                                        ? tr("仅保存在手机")
+                                        : tr("待补传或等待电脑处理，音频保留在手机"),
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -3545,18 +3617,15 @@ class _PhoneMeetingNotesState extends State<_PhoneMeetingNotes> {
       if (!mounted) return;
       final root = await recordingsRoot();
       final target = File('${root.path}/${widget.id}/phone-notes.json');
-      final data = await target.exists()
-          ? jsonDecode(await target.readAsString())
-          : '';
+      final data = await readPhoneDraft(target);
       if (!mounted) return;
       setState(() {
-        saved = data is Map ? data['text'] as String : data as String;
-        if (data == '') {
+        if (data == null) {
           final meeting = widget.model.meeting(widget.id);
           base = (meeting?['snapshot']?['notes'] as String?) ?? '';
           saved = base;
-        }
-        if (data is Map) {
+        } else {
+          saved = data['text'];
           base = data['base'] as String? ?? '';
           revision = data['revision'] as String?;
           computer = data['computer'] as String?;
@@ -3566,6 +3635,7 @@ class _PhoneMeetingNotesState extends State<_PhoneMeetingNotes> {
         file = target;
         failed = false;
       });
+      if (data != null) widget.model.savedPhoneNotes(widget.id, saved);
       unawaited(sync());
     } catch (_) {
       if (mounted) setState(() => failed = true);
@@ -3577,6 +3647,8 @@ class _PhoneMeetingNotesState extends State<_PhoneMeetingNotes> {
     final target = file;
     if (target == null) return;
     final text = editor.text;
+    final model = widget.model;
+    final id = widget.id;
     final data = {
       'text': text,
       'base': base,
@@ -3585,6 +3657,7 @@ class _PhoneMeetingNotesState extends State<_PhoneMeetingNotes> {
     };
     writes = writes.catchError((_) {}).then((_) => writeJson(target, data));
     await writes;
+    model.savedPhoneNotes(id, text);
     if (!mounted) return;
     setState(() => saved = text);
     widget.onDirty(editor.text != saved);
@@ -4606,18 +4679,6 @@ bool waitingForComputer(Map<String, dynamic> meeting, AppModel? model) {
                   (snapshot['next'] as num? ?? 0)));
 }
 
-String mobileSpeakerName(dynamic name) {
-  final value = name?.toString() ?? '';
-  if ([
-    'local-user',
-    'local user',
-    'local_user',
-  ].contains(value.toLowerCase())) {
-    return tr('说话人');
-  }
-  return value.isEmpty ? tr('说话人') : value;
-}
-
 class TranscriptionActivity extends StatelessWidget {
   final Map<String, dynamic> meeting;
   final AppModel? model;
@@ -4840,6 +4901,7 @@ class SavedMeetingPage extends StatelessWidget {
                   m['remoteDeleted'] != true &&
                   m['connected'] == false)
                 const ConnectionRecoveryNotice(),
+              if (hasUnsyncedHighlights(m)) Text(tr('重点未同步')),
               if (m['remoteDeleted'] == true ||
                   m['error'] != null ||
                   snapshot['error'] != null)

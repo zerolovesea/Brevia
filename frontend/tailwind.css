@@ -1,4 +1,11 @@
 @import "tailwindcss";
+@plugin "daisyui" {
+  themes: false;
+  prefix: "bv-";
+  include: radialprogress, tab, button, menu, checkbox, radio, progress;
+  logs: false;
+}
+@source not "./assets/vendor/";
 /* 测试脚本里散落着 `w-52 p-3`、`col-span-12` 这类字面量（它们是在断言字符串里，
    不是真的类名）。Tailwind 的扫描器照样会把它们当成用到的工具类，于是每次构建都
    往 styles.css 里塞几十条谁也命中不了的工具类。把测试脚本排除在扫描之外。 */
@@ -94,25 +101,6 @@
 
 @layer components {
   /* Application shell: persistent navigation and the content workspace. */
-  .app-shell {
-    @apply grid min-h-dvh bg-white;
-    grid-template-columns: 272px minmax(0, 1fr);
-    transition:
-      grid-template-columns 0.22s ease,
-      opacity 260ms ease,
-      background-color 0.3s ease,
-      color 0.3s ease;
-  }
-  .app-shell.is-live-meeting {
-    grid-template-columns: 64px minmax(0, 1fr);
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover),
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) {
-    grid-template-columns: 272px minmax(0, 1fr);
-  }
-  .window-actions #app-version {
-    @apply font-mono text-[10px] tracking-[.08em] text-[#767676];
-  }
   .sidebar {
     @apply sticky top-0 flex h-dvh self-start flex-col border-r px-6 pt-16 pb-6;
     background: var(--color-navigation);
@@ -177,127 +165,6 @@
   }
   .nav-item span {
     @apply inline-flex w-6 shrink-0 items-center text-[20px] leading-none;
-  }
-  .app-shell.is-live-meeting .sidebar {
-    padding-inline: 12px;
-  }
-  .app-shell.is-live-meeting .brand {
-    justify-content: center;
-  }
-  .app-shell.is-live-meeting .new-meeting {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .app-shell.is-live-meeting .new-meeting-icon {
-    margin: 0;
-    font-size: 20px;
-    line-height: 1;
-  }
-  .app-shell.is-live-meeting .new-meeting-label {
-    max-width: 0;
-    opacity: 0;
-  }
-  .app-shell.is-live-meeting .import-recording {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .app-shell.is-live-meeting .import-recording-icon {
-    margin: 0;
-    font-size: 20px;
-    line-height: 1;
-  }
-  .app-shell.is-live-meeting .new-meeting,
-  .app-shell.is-live-meeting .import-recording {
-    min-height: 52px;
-  }
-  .app-shell.is-live-meeting .import-recording-label {
-    max-width: 0;
-    opacity: 0;
-  }
-  .app-shell.is-live-meeting .workspace-container,
-  .app-shell.is-live-meeting .task-cards {
-    display: none;
-  }
-  .app-shell.is-live-meeting .sidebar:has(.task-cards > :not([hidden]))::after {
-    content: "";
-    width: 18px;
-    height: 18px;
-    margin: auto auto 2px;
-    border-radius: 999px;
-    background: conic-gradient(#222222 calc(var(--task-progress, 0) * 1turn), #d6d6d6 0);
-    mask: radial-gradient(transparent 0 48%, #000 51%);
-    transition: background 0.25s ease;
-  }
-  .app-shell.is-live-meeting .nav-item {
-    padding-inline: 0;
-    text-align: center;
-    font-size: 0;
-  }
-  .app-shell.is-live-meeting .nav-item span {
-    width: auto;
-    margin: 0;
-    font-size: 18px;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .sidebar,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .sidebar {
-    padding-inline: 24px;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .brand,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .brand {
-    justify-content: flex-start;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .new-meeting,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .new-meeting {
-    justify-content: flex-start;
-    padding-inline: 16px;
-    text-align: left;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .new-meeting-icon,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .new-meeting-icon {
-    margin-right: 8px;
-    font-size: 18px;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .new-meeting-label,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .new-meeting-label {
-    max-width: 120px;
-    opacity: 1;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .import-recording,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .import-recording {
-    justify-content: flex-start;
-    padding-inline: 16px;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .import-recording-icon,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .import-recording-icon {
-    margin-right: 8px;
-    font-size: 18px;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .import-recording-label,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .import-recording-label {
-    max-width: 120px;
-    opacity: 1;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .workspace-container,
-  .app-shell.is-live-meeting:has(.sidebar:hover) .task-cards,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .workspace-container,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .task-cards {
-    display: block;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .sidebar::after,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .sidebar::after {
-    display: none;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .nav-item,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .nav-item {
-    padding-inline: 12px;
-    text-align: left;
-    font-size: 14px;
-  }
-  .app-shell.is-live-meeting:has(.sidebar:hover) .nav-item span,
-  .app-shell.is-live-meeting:has(.sidebar:focus-within) .nav-item span {
-    width: 20px;
-    margin-right: 0;
-    font-size: inherit;
   }
   .task-cards {
     @apply relative z-10 grid min-w-0 gap-3 overflow-auto;
@@ -415,13 +282,6 @@
   .required-models-card.is-minimized {
     @apply p-3;
   }
-  /* 识别链路不可用的常驻提示卡：文案比普通任务卡长，标题不截断、正文可换行。 */
-  .live-transcription-unavailable header p {
-    @apply whitespace-normal;
-  }
-  .live-transcription-unavailable .live-transcription-unavailable-body {
-    @apply mt-2 text-[12px] leading-5 text-[#444444];
-  }
   /* Expanded: show only the per-item bars inside the list. Minimized: the list is hidden (rule below) and only this
      aggregate bar remains. So hide the top-level aggregate bar while expanded to avoid two bars at once. */
   .required-models-card:not(.is-minimized) > .processing-bar {
@@ -492,22 +352,9 @@
     @apply sticky top-0 z-30 flex h-12 select-none items-center border-b border-(--color-line) bg-white text-[12px] text-(--color-text-muted);
     -webkit-app-region: drag;
   }
-  .traffic {
-    @apply hidden;
-  }
-  .window-bar > span {
-    @apply text-[13px] font-semibold;
-  }
   .icon-button {
     @apply grid size-8 place-items-center rounded-lg bg-transparent text-(--color-text-muted) hover:bg-(--color-selected);
     border: 0;
-  }
-  .window-actions {
-    @apply ml-auto flex items-center gap-2;
-    -webkit-app-region: no-drag;
-  }
-  .window-actions .icon-button {
-    @apply text-[13px] font-medium;
   }
   .view {
     @apply hidden py-16 opacity-0;
@@ -931,20 +778,16 @@
     flex-direction: column;
     min-height: 0;
     min-width: 0;
+    width: calc(50% - 12px);
     padding: 24px;
     border: 1px solid var(--color-line);
     border-radius: 8px;
   }
   .live-notes {
     left: 0;
-    width: calc(50% - 12px);
-    padding: 24px;
-    border: 1px solid var(--color-line);
-    border-radius: 8px;
   }
   .live-captions {
     left: calc(50% + 12px);
-    width: calc(50% - 12px);
   }
   .live-section-head {
     @apply flex items-center justify-between gap-3 py-1;
@@ -1066,14 +909,6 @@
   }
   .ai-suggestion {
     margin: 0 0 10px;
-  }
-  .ai-assist-toggle.is-analyzing .ai-assist-toggle-star {
-    animation: ai-assist-sparkle 0.8s ease-in-out infinite alternate;
-  }
-  @keyframes ai-assist-sparkle {
-    to {
-      transform: translateY(-3px) scale(1.2);
-    }
   }
   .ai-suggestion-card {
     border: 1px solid #ececec;
@@ -1562,10 +1397,10 @@
     border-radius: 999px;
     transition: background-color 220ms ease;
   }
-  :where(html, body, *).is-scrolling {
+  :where(html, body, *)[data-scrolling] {
     scrollbar-color: #aaa transparent;
   }
-  :where(html, body, *).is-scrolling::-webkit-scrollbar-thumb {
+  :where(html, body, *)[data-scrolling]::-webkit-scrollbar-thumb {
     background-color: #aaa;
   }
   .segment {
@@ -1907,7 +1742,6 @@
   .detail-layout > .notes {
     position: absolute;
     inset-block: 0;
-    min-width: 0;
     transition:
       left 420ms cubic-bezier(0.22, 1, 0.36, 1),
       width 420ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -1915,6 +1749,7 @@
       border-color 420ms cubic-bezier(0.22, 1, 0.36, 1);
   }
   .detail-layout > .final-transcript {
+    min-width: 0;
     left: 0;
     width: calc(100% - 340px);
   }
@@ -3163,18 +2998,6 @@
   .markdown-content code {
     @apply bg-[#f2f2f2] px-1 font-mono text-[12px];
   }
-  .toast {
-    @apply fixed right-8 bottom-8 z-[90] border border-black bg-white px-4 py-3 text-[13px] text-black opacity-0 transition-opacity duration-300 pointer-events-none;
-  }
-  .toast.visible {
-    @apply opacity-100;
-  }
-  .toast.has-action {
-    @apply flex items-center gap-4 pointer-events-auto;
-  }
-  .toast button {
-    @apply shrink-0 border border-black bg-black px-3 py-1.5 text-[12px] text-white transition-opacity duration-300 hover:opacity-70;
-  }
   .mini-meeting {
     @apply grid min-h-32 min-w-0 gap-1 border border-black bg-white p-4 text-left text-[13px] text-black shadow-none;
     animation: mini-in 260ms ease forwards;
@@ -3203,39 +3026,10 @@
   .mini-resume {
     @apply mt-3 text-[12px] text-(--color-link);
   }
-  .mini-playback {
-    @apply grid min-h-32 min-w-0 gap-2 border border-black bg-white p-4 text-left text-black;
-    animation: mini-in 260ms ease forwards;
-  }
-  .mini-playback > span {
-    @apply text-[11px] text-[#666666];
-  }
-  .mini-playback strong {
-    @apply truncate text-[13px] font-medium;
-  }
-  .mini-playback p {
-    @apply m-0 line-clamp-2 text-[12px] leading-5 text-[#666666];
-  }
-  .mini-playback-controls {
-    @apply flex items-center gap-3;
-  }
-  .mini-playback-seek {
-    @apply mt-0 min-w-0 flex-1 cursor-pointer;
-  }
-  .mini-playback-controls button {
-    @apply text-[16px] text-[#666666];
-  }
 }
 
 /* Small-screen layout: collapse side-by-side panels without changing component markup. */
 @media (max-width: 850px) {
-  .app-shell,
-  .app-shell.is-live-meeting {
-    grid-template-columns: 1fr;
-  }
-  .sidebar {
-    display: none;
-  }
   .workspace {
     padding: 0 24px 48px;
   }
@@ -3245,7 +3039,6 @@
   .page-head,
   .detail-head,
   .prepare-layout,
-  .live-layout,
   .detail-layout {
     grid-template-columns: 1fr;
   }
@@ -3305,18 +3098,11 @@
   .live-header {
     gap: 12px;
   }
-  .live-header #timer {
-    display: none;
-  }
   .transcript-scroll {
     max-height: none;
   }
   .player {
     gap: 12px;
-  }
-  .player .skip,
-  .player-speed {
-    display: none;
   }
 
   .config-fields {
@@ -3329,7 +3115,6 @@
   #live-view.active {
     height: auto;
     overflow: visible;
-    padding: 48px 0;
   }
   .live-layout {
     grid-template-columns: 1fr;
@@ -3372,21 +3157,15 @@
     display: none;
   }
   #home-view.active,
-  #prepare-view.active,
-  #detail-view.active,
   #settings-view.active {
     height: auto;
     overflow: visible;
     padding: 48px 0;
   }
-  .workspace:has(#home-view.active),
-  .workspace:has(#live-view.active),
-  .workspace:has(#prepare-view.active),
-  .workspace:has(#detail-view.active),
-  .workspace:has(#settings-view.active) {
+  #prepare-view.active,
+  #detail-view.active {
     height: auto;
     overflow: visible;
-    padding-bottom: 48px;
   }
   .transcript-scroll {
     height: auto;
@@ -3419,21 +3198,6 @@
   }
   #detail-view.active {
     padding-bottom: 120px;
-  }
-  .floating-control-bar {
-    position: fixed;
-    right: 24px;
-    bottom: 16px;
-    left: 24px;
-    width: auto;
-    transform: none;
-  }
-  #detail-view .player.floating-control-bar {
-    position: fixed;
-    right: 24px;
-    bottom: 16px;
-    left: 24px;
-    width: auto;
   }
   .player-speed {
     display: grid;
@@ -3571,27 +3335,42 @@
 .primary-action.is-pending {
   @apply cursor-wait;
 }
-.button-spinner {
-  @apply inline-block size-3 animate-[button-spin_.7s_linear_infinite] rounded-full border border-current border-r-transparent;
+/* 圆头弧线沿淡色轨道旋转，图标尺寸随所在控件变化。 */
+.button-spinner,
+.loading-spinner,
+.ai-assist-toggle.is-analyzing .ai-assist-toggle-star,
+.save-state[data-save-state="saving"] .save-state-mark,
+:is([data-list-models], [data-cloud-share], .release-actions button)[aria-busy="true"]::before {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle closest-side, currentColor 95%, transparent) 50% 0 / 14% 14% no-repeat,
+    radial-gradient(circle closest-side, currentColor 95%, transparent) 100% 50% / 14% 14% no-repeat,
+    conic-gradient(currentColor 90deg, color-mix(in srgb, currentColor 20%, transparent) 90deg);
+  mask: radial-gradient(closest-side, transparent 69%, black 73% 94%, transparent);
+  animation: button-spin 0.9s linear infinite;
 }
-.summary-generating-icon {
-  @apply inline-flex animate-[button-spin_1.6s_linear_infinite];
+:is([data-list-models], [data-cloud-share], .release-actions button)[aria-busy="true"]::before {
+  content: "";
+}
+:is([data-cloud-share], .release-actions button)[aria-busy="true"] svg,
+.ai-assist-toggle.is-analyzing .ai-assist-toggle-star svg {
+  display: none;
 }
 
 /* Soften the harsh right angles: a restrained, consistent radius across interactive surfaces.
    Tighter on small controls/inner elements, softer on cards and containers. */
 .new-meeting,
 .import-recording,
-.primary-action,
-.modal-action,
 .export-actions .modal-action,
 .update-button,
-.end-button,
 .batch-actions > button,
 .play {
   border-radius: 8px;
 }
-.icon-button,
 .brand-mark,
 .task-card-close {
   border-radius: 8px;
@@ -3608,19 +3387,13 @@ select,
 }
 .processing-card,
 .mini-meeting,
-.mini-playback,
-.toast,
-.modal-panel,
 .ai-assist-popover,
 .refine-menu,
-.meeting-menu,
-.segment-context-menu,
 .notes-url-pop,
 .notes-table-pop,
 .back-to-latest,
 .onboarding-ai-feature,
 .share-platform,
-.ai-assist-level,
 .onboarding-ai-ways label,
 .meeting-workspace-menu,
 .notes-url-ok {
@@ -3628,12 +3401,9 @@ select,
 }
 /* Keep hover backgrounds and inner borders clipped inside the rounded corners. */
 .meeting-menu,
-.meeting-workspace-menu,
 .modal-panel,
 .segment-context-menu,
-.toast,
-.mini-meeting,
-.mini-playback {
+.mini-meeting {
   overflow: hidden;
 }
 /* .refine-menu 需要让内部下拉浮出面板，因此不能裁剪；用内边距圆角代替裁剪。 */
@@ -3641,18 +3411,105 @@ select,
   border-radius: 8px;
 }
 
+/* 旧版暗色默认值保持在组件层，桌面与分享页按各自语义色接管。 */
+@layer components {
+  html[data-theme="dark"] .icon-button,
+  html[data-theme="dark"] input:not([type="checkbox"], [type="range"], [type="radio"]),
+  html[data-theme="dark"] select {
+    border-color: #666666;
+    background: #191919;
+    color: #eee;
+  }
+  html[data-theme="dark"] .primary-action,
+  html[data-theme="dark"] .play {
+    border-color: #fff;
+    background: #fff;
+    color: #191919;
+  }
+  html[data-theme="dark"] .model-library-headline,
+  html[data-theme="dark"] .model-library-rating b {
+    color: #fff;
+  }
+  html[data-theme="dark"] .modal-body p {
+    color: #b0b0b0;
+  }
+  html[data-theme="dark"] .modal-action {
+    border-color: #fff;
+    background: #fff;
+    color: #191919;
+  }
+  html[data-theme="dark"] .config-fields input,
+  html[data-theme="dark"] .config-fields select {
+    border-color: #666666;
+    background: #191919;
+    color: #fff;
+  }
+  html[data-theme="dark"] .flow-select-toggle,
+  html[data-theme="dark"] .flow-select-options {
+    border-color: #666666;
+    background: #191919;
+    color: #fff;
+  }
+  html[data-theme="dark"] .flow-select-options button {
+    color: #ddd;
+  }
+  html[data-theme="dark"] .flow-select-options button:hover {
+    background: #363636;
+    color: #fff;
+  }
+  html[data-theme="dark"] .secondary {
+    border-color: #eee;
+    color: #eee;
+  }
+  html[data-theme="dark"] .modal-panel {
+    border-color: var(--color-line);
+    background: #242424;
+    color: #fff;
+  }
+
+  html[data-theme="dark"] .onboarding-page h1,
+  html[data-theme="dark"] .onboarding-page p {
+    color: #fff;
+  }
+
+  html[data-theme="dark"] .brand,
+  html[data-theme="dark"] .nav-item.active,
+  html[data-theme="dark"] .page-head h1,
+  html[data-theme="dark"] .prepare-layout h1,
+  html[data-theme="dark"] .detail-head h1,
+  html[data-theme="dark"] #settings-view > h1,
+  html[data-theme="dark"] .meeting-main h2,
+  html[data-theme="dark"] .segment p,
+  html[data-theme="dark"] .live-title strong,
+  html[data-theme="dark"] dd {
+    color: #fff;
+  }
+
+  html[data-theme="dark"] .page-head p:not(.eyebrow),
+  html[data-theme="dark"] .intro,
+  html[data-theme="dark"] .detail-head p:not(.eyebrow),
+  html[data-theme="dark"] .meeting-main p,
+  html[data-theme="dark"] .segment .translation,
+  html[data-theme="dark"] .notes p,
+  html[data-theme="dark"] .notes label,
+  html[data-theme="dark"] dt {
+    color: #b0b0b0;
+  }
+
+  html[data-theme="dark"] label,
+  html[data-theme="dark"] legend {
+    color: #b0b0b0;
+  }
+}
 /* Dark theme only changes color tokens and borders, preserving the shared layout. */
 html[data-theme="dark"] {
   color-scheme: dark;
-  background: #191919;
-  color: #f2f2f2;
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 html[data-theme="dark"] .app-shell,
-html[data-theme="dark"] .sidebar,
 html[data-theme="dark"] .workspace,
-html[data-theme="dark"] .window-bar,
-html[data-theme="dark"] input:not([type="checkbox"]):not([type="range"]),
-html[data-theme="dark"] select {
+html[data-theme="dark"] .window-bar {
   background: #191919;
 }
 html[data-theme="dark"] .sidebar,
@@ -3688,39 +3545,6 @@ html[data-theme="dark"] .selection-marquee {
   border-color: #fff;
   background: #ffffff0d;
 }
-html[data-theme="dark"] .brand,
-html[data-theme="dark"] .nav-item.active,
-html[data-theme="dark"] .page-head h1,
-html[data-theme="dark"] .prepare-layout h1,
-html[data-theme="dark"] .detail-head h1,
-html[data-theme="dark"] #settings-view > h1,
-html[data-theme="dark"] .meeting-main h2,
-html[data-theme="dark"] .segment p,
-html[data-theme="dark"] .live-title strong,
-html[data-theme="dark"] dd {
-  color: #fff;
-}
-html[data-theme="dark"] .page-head p:not(.eyebrow),
-html[data-theme="dark"] .intro,
-html[data-theme="dark"] .detail-head p:not(.eyebrow),
-html[data-theme="dark"] .meeting-main p,
-html[data-theme="dark"] .segment .translation,
-html[data-theme="dark"] .notes p,
-html[data-theme="dark"] .notes label,
-html[data-theme="dark"] dt {
-  color: #b0b0b0;
-}
-html[data-theme="dark"] label,
-html[data-theme="dark"] legend {
-  color: #b0b0b0;
-}
-html[data-theme="dark"] .icon-button,
-html[data-theme="dark"] input:not([type="checkbox"]):not([type="range"]),
-html[data-theme="dark"] select {
-  border-color: #666666;
-  background: #191919;
-  color: #eee;
-}
 html[data-theme="dark"] input[type="checkbox"] {
   border-color: #eee;
   background-color: #191919;
@@ -3735,12 +3559,6 @@ html[data-theme="dark"] .onboarding-ai-switch input[type="checkbox"]:checked {
 }
 html[data-theme="dark"] .onboarding-ai-switch input[type="checkbox"]:checked::after {
   background: var(--color-text-inverse);
-}
-html[data-theme="dark"] .primary-action,
-html[data-theme="dark"] .play {
-  border-color: #fff;
-  background: #fff;
-  color: #191919;
 }
 html[data-theme="dark"] .new-meeting {
   background: transparent;
@@ -3915,10 +3733,6 @@ html[data-theme="dark"] .update-notes {
 html[data-theme="dark"] .model-library-readonly {
   color: #767676;
 }
-html[data-theme="dark"] .model-library-headline,
-html[data-theme="dark"] .model-library-rating b {
-  color: #fff;
-}
 /* 模型库 / 首启选型卡片：新增的手写组件类必须有暗色规则（DEVELOPMENT.md 正式发布第 3 节）。
    这些类在浅色下用 text-black / #444444，而暗色页面底色是 #191919——不补规则就是
    1.0:1 与 1.7:1，模型名、定位短句和刻度值直接看不见。*/
@@ -3964,14 +3778,6 @@ html[data-theme="dark"]
 html[data-theme="dark"] .rating-scale i {
   background: var(--color-text);
 }
-html[data-theme="dark"] .live-transcription-unavailable .live-transcription-unavailable-body {
-  color: #b0b0b0;
-}
-html[data-theme="dark"] .modal-panel {
-  border-color: #eee;
-  background: #242424;
-  color: #fff;
-}
 html[data-theme="dark"] .modal-head,
 html[data-theme="dark"] .modal-list,
 html[data-theme="dark"] .modal-list > div {
@@ -3981,28 +3787,11 @@ html[data-theme="dark"] .modal-close {
   border-color: #666666;
   color: #eee;
 }
-html[data-theme="dark"] .modal-body p {
-  color: #b0b0b0;
-}
 html[data-theme="dark"] .modal-list b {
-  color: #fff;
-}
-html[data-theme="dark"] .modal-action {
-  border-color: #fff;
-  background: #fff;
-  color: #191919;
-}
-html[data-theme="dark"] .modal-danger {
-  border-color: var(--color-danger);
-  background: var(--color-danger);
   color: #fff;
 }
 html[data-theme="dark"] .onboarding-page {
   background: #191919;
-}
-html[data-theme="dark"] .onboarding-page h1,
-html[data-theme="dark"] .onboarding-page p {
-  color: #fff;
 }
 html[data-theme="dark"] .onboarding-section,
 html[data-theme="dark"] .onboarding-model-summary {
@@ -4049,25 +3838,6 @@ html[data-theme="dark"] .app-demo-summary-body .markdown-content li {
 html[data-theme="dark"] .config-fields label {
   color: #b0b0b0;
 }
-html[data-theme="dark"] .config-fields input,
-html[data-theme="dark"] .config-fields select {
-  border-color: #666666;
-  background: #191919;
-  color: #fff;
-}
-html[data-theme="dark"] .flow-select-toggle,
-html[data-theme="dark"] .flow-select-options {
-  border-color: #666666;
-  background: #191919;
-  color: #fff;
-}
-html[data-theme="dark"] .flow-select-options button {
-  color: #ddd;
-}
-html[data-theme="dark"] .flow-select-options button:hover {
-  background: #363636;
-  color: #fff;
-}
 html[data-theme="dark"] .search-results {
   background: #242424;
   border-color: #666666;
@@ -4107,27 +3877,13 @@ html[data-theme="dark"] .search-results-empty {
 html[data-theme="dark"] .modal-head p {
   color: #767676;
 }
-html[data-theme="dark"] .toast {
+html[data-theme="dark"] .mini-meeting {
   border-color: #666666;
   background: #242424;
   color: #fff;
 }
-html[data-theme="dark"] .mini-meeting,
-html[data-theme="dark"] .mini-playback {
-  border-color: #666666;
-  background: #242424;
-  color: #fff;
-}
-html[data-theme="dark"] .mini-meeting time,
-html[data-theme="dark"] .mini-playback > span,
-html[data-theme="dark"] .mini-playback p {
+html[data-theme="dark"] .mini-meeting time {
   color: #b0b0b0;
-}
-html[data-theme="dark"] .mini-playback > i {
-  background: #333333;
-}
-html[data-theme="dark"] .mini-playback > i b {
-  background: #fff;
 }
 /* Explicit foreground overrides for components that use light-theme utility colors. */
 html[data-theme="dark"] .brand img,
@@ -4179,17 +3935,12 @@ html[data-theme="dark"] .more,
 html[data-theme="dark"] .segment-speaker {
   color: #b0b0b0;
 }
-html[data-theme="dark"] .secondary {
-  border-color: #eee;
-  color: #eee;
-}
 html[data-theme="dark"] .meeting-status small,
 html[data-theme="dark"] .tag,
 html[data-theme="dark"] .speaker-profile-list small,
 html[data-theme="dark"] .storage-list small,
 html[data-theme="dark"] .advanced-settings-form > p,
-html[data-theme="dark"] .advanced-settings-section small,
-html[data-theme="dark"] .required-models-card small {
+html[data-theme="dark"] .advanced-settings-section small {
   color: #767676;
 }
 html[data-theme="dark"] .storage-list section,
@@ -4249,8 +4000,6 @@ body.modal-open {
   background: #ffffff;
   opacity: 1;
   transition: opacity 0.36s ease;
-}
-.startup-splash {
   display: grid;
   place-items: center;
 }
@@ -4263,22 +4012,16 @@ body.modal-open {
   opacity: 0;
   pointer-events: none;
 }
-.task-card-enter,
-.modal-backdrop.modal-enter .modal-panel,
-#mobile-pair-dialog.modal-enter {
+.task-card-enter {
   animation: surface-in 200ms ease-out both;
 }
-.task-card-leave,
-.modal-backdrop.modal-leave .modal-panel,
-#mobile-pair-dialog.modal-leave {
+.task-card-leave {
   animation: surface-out 200ms ease-in both;
 }
-.modal-backdrop.modal-enter,
-#mobile-pair-dialog.modal-enter::backdrop {
+.modal-backdrop.modal-enter {
   animation: overlay-in 200ms ease-out both;
 }
-.modal-backdrop.modal-leave,
-#mobile-pair-dialog.modal-leave::backdrop {
+.modal-backdrop.modal-leave {
   animation: overlay-out 200ms ease-in both;
 }
 @keyframes surface-in {
@@ -4328,9 +4071,7 @@ body.modal-open {
   padding-top: 0;
 }
 .speaker-profile-form {
-  display: flex;
   align-items: end;
-  gap: 12px;
   padding-bottom: 24px;
   border-bottom: 1px solid var(--color-line);
 }
@@ -4374,21 +4115,14 @@ body.modal-open {
   display: grid;
 }
 .storage-list section {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
   border-bottom: 1px solid var(--color-line);
-  padding: 1.25rem 0;
 }
-.storage-list b,
-.storage-list small {
+.storage-list b {
   display: block;
 }
 .storage-list small {
-  margin-top: 0.35rem;
   color: #767676;
-  font-size: 11px;
 }
 .storage-list section > span:last-child {
   display: flex;
@@ -4399,9 +4133,7 @@ body.modal-open {
   margin-top: 0;
 }
 .confirmation-actions {
-  display: flex;
   align-items: center;
-  gap: 1rem;
 }
 .confirmation-actions p {
   flex: 1;
@@ -4421,7 +4153,6 @@ body.modal-open {
   font-size: 12px;
 }
 .advanced-settings-section {
-  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem 1rem;
   border-top: 1px solid var(--color-line);
@@ -4434,10 +4165,6 @@ body.modal-open {
 }
 /* 两层配置（vad.default / vad.zh）的子分组标题，占满字段网格的一行。 */
 .advanced-settings-subgroup {
-  grid-column: 1 / -1;
-  margin: 4px 0 -4px;
-  color: #767676;
-  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.04em;
 }
@@ -4484,12 +4211,7 @@ body.modal-open {
   border-top: 1px solid var(--color-line);
 }
 .speaker-sample-list article {
-  display: grid;
   grid-template-columns: 32px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--color-line);
 }
 .speaker-sample-list article:last-child {
   border-bottom: 0;
@@ -4556,36 +4278,37 @@ html[data-theme="dark"] .sample-play {
   background: #fff;
 }
 
-/* 角色色令牌的暗色取值：只在这一处。 */
-html[data-theme="dark"] {
-  --color-link: #f2f2f2;
-  --color-danger: #ed9494;
-  --color-warning: #e2b875;
-  --color-success: #80c99a;
-  --color-success-border: #3da866;
-  --color-success-indicator: #4dc365;
-  --color-recording: #ff6b6b;
-  --color-recording-border: #ff5d5d;
-  --color-surface: #191919;
-  --color-overlay: #242424;
-  --color-navigation: #151515;
-  --color-line: #4a4a4a;
-  --color-selected: #303030;
-  --color-text: #f2f2f2;
-  --color-text-muted: #b0b0b0;
-  --color-text-subtle: #b0b0b0;
-  --color-text-body: #d6d6d6;
-  --color-text-strong: #f2f2f2;
-  --color-text-inverse: #191919;
-  --color-text-faint: #b0b0b0;
+/* 辅助窗口也使用这些基础令牌。桌面与分享页各自在入口设置主题。 */
+@layer base {
+  html[data-theme="dark"] {
+    --color-link: #f2f2f2;
+    --color-danger: #ed9494;
+    --color-warning: #e2b875;
+    --color-success: #80c99a;
+    --color-success-border: #3da866;
+    --color-success-indicator: #4dc365;
+    --color-recording: #ff6b6b;
+    --color-recording-border: #ff5d5d;
+    --color-surface: #191919;
+    --color-overlay: #242424;
+    --color-navigation: #151515;
+    --color-line: #4a4a4a;
+    --color-selected: #303030;
+    --color-text: #f2f2f2;
+    --color-text-muted: #b0b0b0;
+    --color-text-subtle: #b0b0b0;
+    --color-text-body: #d6d6d6;
+    --color-text-strong: #f2f2f2;
+    --color-text-inverse: #191919;
+    --color-text-faint: #b0b0b0;
+  }
 }
 /* ── 暗色覆盖补齐：这些组件类在浅色下用了黑/深灰文字或浅色分隔线，暗色页底 #191919 上
    要么 1.0:1 不可见、要么与同类控件取值不一致。它们不能被祖先规则覆盖：祖先只设了背景
    与容器边框，具体文字色仍由这些类自己决定。
    判定清单与「暗色无关」白名单由 frontend/test-ui.mjs 的门禁守护。 ── */
 html[data-theme="dark"] .capture-mode-select,
-html[data-theme="dark"] .model-actions,
-html[data-theme="dark"] .meeting-title-rename {
+html[data-theme="dark"] .model-actions {
   color: #fff;
 }
 html[data-theme="dark"] .model-actions {
@@ -4626,8 +4349,7 @@ html[data-theme="dark"] .player-speed .flow-select-toggle {
 }
 html[data-theme="dark"] .tab,
 html[data-theme="dark"] .task-card-close,
-html[data-theme="dark"] .search,
-html[data-theme="dark"] .mini-playback-controls {
+html[data-theme="dark"] .search {
   color: #b0b0b0;
 }
 html[data-theme="dark"] .onboarding-model-selection,
@@ -4656,8 +4378,7 @@ html[data-theme="dark"] .performance-weak-note {
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after,
-  #mobile-pair-dialog::backdrop {
+  *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
@@ -4691,10 +4412,6 @@ html[data-theme="dark"] .segment.is-draft {
 }
 .ai-features-modal .modal-body {
   padding-right: 0;
-}
-.ai-features-content {
-  display: grid;
-  gap: 18px;
 }
 .ai-features-content .onboarding-ai-feature-head h2 {
   margin: 0;
@@ -4734,20 +4451,14 @@ html[data-theme="dark"] .segment.is-draft {
   border-top: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
 }
 .mobile-device small {
-  display: block;
-  margin-top: 6px;
   opacity: 0.7;
 }
 #mobile-address {
   overflow-wrap: anywhere;
-  font-size: 13px;
   line-height: 1.7;
   margin: 16px 0;
 }
 .mobile-sidebar-card {
-  margin-top: 20px;
-  padding: 16px;
-  border: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
   border-radius: 12px;
   text-align: left;
   color: var(--color-text);
@@ -4759,14 +4470,11 @@ html[data-theme="dark"] .segment.is-draft {
 .mobile-sidebar-heading {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
 }
 .mobile-sidebar-heading strong {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
   line-height: 1.5;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -4789,33 +4497,9 @@ html[data-theme="dark"] .segment.is-draft {
 .mobile-sidebar-card.is-connected {
   background: color-mix(in srgb, var(--color-success) 6%, transparent);
 }
-.app-shell.is-live-meeting:not(:has(.sidebar:hover)):not(:has(.sidebar:focus-within))
-  .mobile-sidebar-card {
-  padding: 10px 0;
-  border-color: transparent;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover)):not(:has(.sidebar:focus-within))
-  .mobile-sidebar-heading {
-  justify-content: center;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover)):not(:has(.sidebar:focus-within))
-  .mobile-sidebar-card
-  strong,
-.app-shell.is-live-meeting:not(:has(.sidebar:hover)):not(:has(.sidebar:focus-within))
-  #mobile-sidebar-status,
-.app-shell.is-live-meeting:not(:has(.sidebar:hover)):not(:has(.sidebar:focus-within))
-  #mobile-nav-dot {
-  display: none;
-}
 
 #mobile-dialog .mobile-device {
   font-size: 14px;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: center;
-  padding: 16px 0;
-  margin: 0;
-  gap: 8px 12px;
 }
 #mobile-dialog .mobile-device > div {
   min-width: 0;
@@ -4831,29 +4515,11 @@ html[data-theme="dark"] .segment.is-draft {
   font-size: 14px;
 }
 #mobile-dialog .mobile-device-facts {
-  display: flex;
   flex-wrap: wrap;
   grid-column: 2 / -1;
   grid-row: 2;
-  gap: 8px 16px;
-  margin: 0;
-}
-#mobile-dialog .mobile-device-facts dt {
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-#mobile-dialog .mobile-device-facts dd {
-  font-size: 12px;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.mobile-device-empty {
-  padding: 24px 0;
-  color: var(--color-text-muted);
 }
 #mobile-dialog .mobile-device-facts > div {
-  display: flex;
-  gap: 8px;
   border: 0;
   padding: 0;
 }
@@ -4862,8 +4528,6 @@ html[data-theme="dark"] .segment.is-draft {
   display: block;
 }
 #mobile-dialog .mobile-device small {
-  font-size: 12px;
-  color: var(--color-text-muted);
   opacity: 1;
 }
 #mobile-dialog .modal-form-actions {
@@ -4874,31 +4538,24 @@ html[data-theme="dark"] .segment.is-draft {
 }
 
 .meeting-source {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--color-text) 14%, transparent);
-  border-radius: 6px;
-  color: var(--color-text-muted);
-  font-size: 11px;
   line-height: 1.4;
   margin-right: 12px;
   vertical-align: middle;
-  white-space: nowrap;
 }
 
 .mobile-install {
   margin: 12px 0 24px;
   padding: 20px;
-  background: color-mix(in srgb, var(--color-text) 3%, transparent);
   border-radius: 12px;
 }
-.mobile-install h3,
-.mobile-install h4 {
+.mobile-install h3 {
   margin: 0;
   font-weight: 600;
   font-size: 14px;
+}
+.mobile-install h4 {
+  margin: 0;
+  font-weight: 600;
 }
 .mobile-install p {
   margin: 8px 0 0;
@@ -4907,16 +4564,7 @@ html[data-theme="dark"] .segment.is-draft {
   color: var(--color-text-muted);
 }
 .mobile-install-platforms {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
   margin-top: 20px;
-}
-.mobile-install-platform {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-width: 0;
 }
 .mobile-install-qr {
   flex: 0 0 128px;
@@ -4938,13 +4586,7 @@ html[data-theme="dark"] .segment.is-draft {
 }
 
 .mobile-pair-header {
-  display: flex;
   justify-content: space-between;
-  align-items: center;
-  gap: 24px;
-}
-#mobile-pair-error:empty {
-  display: none;
 }
 
 .onboarding-mobile-downloads {
@@ -4962,4 +4604,43 @@ html[data-theme="dark"] .segment.is-draft {
   font-size: 13px;
   line-height: 1.7;
   color: var(--color-text-muted);
+}
+
+/* 桌面端的选择和进度控件，包括动态挂载的弹窗。保留开关专用轨道。 */
+body:has(#desktop-app) {
+  --radius-selector: 4px;
+  --radius-field: 7px;
+  --color-base-content: var(--color-text);
+  --color-base-100: var(--color-surface);
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+  --bv-input-color: var(--color-text-muted);
+  & :is(button, input, textarea, select, progress) {
+    appearance: none;
+  }
+  &
+    input[type="checkbox"]:not(
+      .summary-enabled-control *,
+      .onboarding-ai-switch *,
+      #mobile-service-toggle,
+      [role="switch"]
+    ) {
+    @apply bv-checkbox bv-checkbox-xs;
+    background-image: none;
+    border: 1px solid var(--color-text-muted);
+    &:is(:checked, :indeterminate) {
+      background: var(--color-text);
+      color: var(--color-surface);
+    }
+  }
+  & input[type="radio"]:where(:not(.language-choice *)) {
+    @apply bv-radio bv-radio-xs;
+    border: 1px solid var(--color-text-muted);
+    color: var(--color-text);
+  }
+  & progress {
+    @apply bv-progress;
+    color: var(--library-link);
+  }
 }

@@ -58,8 +58,8 @@ function readTopics(raw, part, segments) {
   const rows = [];
   for (const note of notes) {
     const text = plain(note?.text);
-    const topic = plain(note?.topic);
-    if (!text || !kinds.includes(note.kind) || (note.kind === 'cause' && !topic)) continue;
+    const topic = plain(note?.topic) || '';
+    if (!text || !kinds.includes(note.kind)) continue;
     if (!Array.isArray(note.refs) || !note.refs.length) continue;
     const ids = [];
     for (const ref of note.refs) {
@@ -83,9 +83,8 @@ function readTopics(raw, part, segments) {
 async function topicMinutes({
   transcript,
   segments,
-  headings,
   language,
-  template,
+  instructions,
   budget,
   remoteOutputBudget,
   reviewBudget = budget,
@@ -99,54 +98,34 @@ async function topicMinutes({
   modelKey,
   preview,
 }) {
-  const instruction =
-    language === 'zh'
-      ? '为未参会者按业务议题写会议纪要。overview 分主题综合进展、比较结果与未决选择；finding 记录重要细节。cause 专门解释业务问题：topic 是读者可独立理解的具体为什么问题，text 用完整句说明背景、作用过程和结果。覆盖会议中实际解释过的重要业务约束、成本差异、试验取舍和表现变化。一条只解释一个关系，保留发言中的条件、推测和反例。decision 只写明确拍板的选择，action 写后续工作。每条 refs 使用原始 S 段号和该段连续照抄的短语（建议6至12字）；跨段解释分别列出支撑原因和结果的段号，不要从主题相似推断因果。数字和专名沿用原话。'
-      : 'Write thematic minutes for an absent colleague. Overview items synthesize progress, comparisons and unresolved choices; findings give supporting detail. For each explained outcome, write a self-contained why question as topic and a complete explanation of the mechanism and outcome as text. Keep hypotheses conditional. Decisions require explicit agreement. Cite short verbatim spans that together support each entire item.';
+  const contract =
+    'Intermediate step: extract supporting material for the instructions. Defer final formatting. For each item cite segment numbers with short verbatim quotes. If nothing matches, return an empty notes array.';
   const format =
-    'JSON: {"notes":[{"kind":"overview|finding|cause|decision|action|open|figure","topic":"topic or why question","text":"synthesis","refs":[{"id":1,"quote":"short verbatim excerpt"}]}]}';
+    'JSON: {"notes":[{"kind":"overview|finding|cause|decision|action|open|figure","topic":"optional context","text":"evidence","refs":[{"id":1,"quote":"verbatim excerpt"}]}]}';
   // 结构化条目要同时写结论和原话，在线小输出窗口先给两者预留空间。
   const target = local
     ? 2400
     : Math.min(4200, remoteOutputBudget ? Math.max(128, Math.floor(remoteOutputBudget / 2)) : 4200);
   const blocks = splitByBudget(transcript, Math.min(budget, target));
-  const wholeMeeting =
-    !local && blocks.length === 1
-      ? language === 'zh'
-        ? '这是整场会议。用一至三条 overview 概括最终状态，涵盖会尾确认的决定并引用其段号。后续已推翻的提议只作历史背景。其他每项选最合适的一个分类，避免重复；保留行动的负责人和时限。'
-        : 'This is the entire meeting. Use one to three overview items for the final status, including the confirmed closing decision and its source. Treat superseded proposals as historical. Give each detail a single best category and retain action owners and deadlines.'
-      : '';
+  const wholeMeeting = blocks.length === 1 ? 'This block is the whole meeting.' : '';
   function draft(part) {
     return extractSummaryParts(
       part,
       async (source, _preceding, original) => {
         const raw = await generate(
-          [
-            instruction,
-            original && wholeMeeting,
-            template + ' meeting; write in ' + language,
-            format,
-            source,
-          ]
+          [instructions, contract, original && wholeMeeting, format, source]
             .filter(Boolean)
             .join('\n'),
         );
-        const rows = readTopics(raw, source, segments);
-        if (!rows.length && estimatedTokens(source) > 450)
-          throw new SyntaxError('No notes with verifiable quotations');
-        return rows;
+        return readTopics(raw, source, segments);
       },
       { limit, wait, retryMalformed: true },
     );
   }
   const review =
-    language === 'zh'
-      ? '你在校订会议纪要。speech 是按原始段号索引的原话。逐项核对 items 中 sources 指向的原话；相邻 context 只有直接支持本项时才可引用。改写成原话能完整支持的书面总结；保留试验、假设和比较范围，删除无依据的归因、主体和数字。先选直接支持结论的发言编号（可多段）；只借相邻句解指代，不猜听写含混的人名或词。因果解释须回答本项的具体为什么问题，缺少答案就舍弃。返回 {"edits":[{"n":1,"text":"修订后的一至两句","topic":"修订后的业务问题或主题","sources":[原始发言编号]}]}，n 是条目编号，不是转写编号。数字须和同一句中的指标一起核实。听写含混时保留原话能支持的定性关系，勿猜测指标名称或换算口语数字。只在原 kind 分错时补充更正后的 kind：候选日期或待定选择用 open，安排工作用 action，正式拍板才用 decision。每个 n 必须恰好返回一项；舍弃项返回空 text 和空 sources。'
-      : 'For each item check its sources against the speech dictionary keyed by original segment number. Cite adjacent context only when it directly supports that item. Retain only supported content and qualifications; omit an unsupported causal relationship. Return {"edits":[{"n":1,"text":"revised note","topic":"revised question or topic","sources":[original segment numbers]}]}, using the item number. Verify each figure together with its metric in the same source statement. For unclear figures keep only supported qualitative facts. If its kind is wrong, include the corrected kind: open for tentative proposals, action for assigned work, decision only for confirmed choices. Return exactly one entry for every n; use empty text and sources to discard an item.';
+    'Intermediate source check. Verify each item and its qualifications against speech keyed by segment number. Only cite sources or context from that item that directly support it. Check numbers against their metrics and both sides of any causal link. Return exactly one edit per item number n. Use empty text and sources for unsupported items. JSON: {"edits":[{"n":1,"text":"verified text","topic":"optional context","sources":[1]}]}';
   const numberCorrection =
-    language === 'zh'
-      ? ' 上一版数字或指标错误。仅看本项原话，用一句话写明做了什么、发生了什么变化。省略模糊数值，只写原话明确支持的定性关系；若保留小数，须照录同时说清指标与数值的原文分句。仍无法支持就舍弃。'
-      : ' Use only the cited speech. Write one sentence explaining what changed and in which direction. Omit ambiguous values. Retain decimals only in a verbatim clause naming their metric, or discard the item.';
+    ' Recheck the figures and metrics against the cited speech. Only retain supported values.';
   const partials = new Array(blocks.length);
   let completed = 0;
   const groups = await mapChunks(blocks, async (part, index) => {
@@ -164,13 +143,13 @@ async function topicMinutes({
       .update(
         JSON.stringify([
           3,
-          instruction,
+          instructions,
+          contract,
           wholeMeeting,
           format,
           review,
           numberCorrection,
           language,
-          template,
           modelKey,
           part,
           [...available],
@@ -187,7 +166,7 @@ async function topicMinutes({
     const draftRows = verified ?? (await draft(part));
     await wait();
     partials[index] = draftRows;
-    preview?.(renderTopics(partials.flat(), headings, false), ++completed, blocks.length);
+    preview?.(formatFacts(partials.flat(), false), ++completed, blocks.length);
     if (verified) return draftRows;
     let reviewComplete = true;
     async function edit(batch, repairNumbers = false, compact = false) {
@@ -214,11 +193,11 @@ async function topicMinutes({
         };
       });
       const prompt =
+        instructions +
+        '\n' +
         review +
         (repairNumbers ? numberCorrection : '') +
-        (compact
-          ? ' Return one concise sentence. Preserve qualifications, numbers, owners and deadlines; omit topic when it is unchanged.'
-          : '') +
+        (compact ? ' Omit unchanged optional fields.' : '') +
         '\n' +
         JSON.stringify({ speech, items });
       if (batch.length === 1 || estimatedTokens(prompt) <= reviewBudget) {
@@ -239,18 +218,16 @@ async function topicMinutes({
           const accepted = batch.flatMap((r, i) => {
             const entry = byNumber.get(i + 1);
             const text = plain(entry?.text),
-              topic = plain(entry?.topic) || (compact && r.topic);
-            let kind = kinds.includes(entry?.kind) ? entry.kind : r.kind;
-            if (text && /[?？]$/.test(text)) kind = 'open';
+              topic = plain(entry?.topic) || r.topic;
+            const kind = kinds.includes(entry?.kind) ? entry.kind : r.kind;
             const ids = Array.isArray(entry?.sources) && [...new Set(entry.sources)];
             if (
               !text ||
               !ids?.length ||
-              (kind === 'cause' && !topic) ||
               !ids.every((id) => items[i].sources.includes(id) || items[i].context.includes(id))
             )
               return [];
-            const row = { ...r, kind, ids, text, topic: topic || r.topic };
+            const row = { kind, ids, text, topic };
             const quotes = ids.map((id) => speech[id]);
             // 小模型会把原话中的小数冠以另一项指标。保留小数时核对所在分句。
             const ungroundedDecimal =
@@ -273,7 +250,8 @@ async function topicMinutes({
                 const quote = segments[id - 1].text.trim();
                 if (!speech[id].includes(quote) || estimatedTokens(quote) > 180) return [];
                 const cause =
-                  kind === 'cause' && supportedRelation(quote, topic, [{ text: quote }], true);
+                  kind === 'cause' &&
+                  supportedRelation(quote, topic, [{ text: quote }], Boolean(topic));
                 if (!cause && !/\d/.test(quote)) return [];
                 return [
                   {
@@ -336,123 +314,18 @@ async function topicMinutes({
     throw new Error('No supported meeting notes after review');
   }
   store.trimSummaryChunks?.(meetingId, blocks.length);
-  const highlights = rows.filter((r) => r.kind === 'overview');
-  // 同一块也可能先提议、后拍板，综合摘要时要同时看见两者。
-  const decisions = rows.filter((r) => r.kind === 'decision');
-  const latestDecision = decisions.sort((a, b) => Math.max(...b.ids) - Math.max(...a.ids))[0];
-  const missingDecision =
-    latestDecision && !highlights.some((r) => latestDecision.ids.every((id) => r.ids.includes(id)));
-  if (!local && (blocks.length > 1 || missingDecision)) {
-    const candidates =
-      highlights.length >= 2
-        ? rows.filter((r) => r.kind === 'overview' || r.kind === 'decision')
-        : rows.filter((r) => ['overview', 'finding', 'decision', 'action'].includes(r.kind));
-    candidates.sort((a, b) => Math.max(...a.ids) - Math.max(...b.ids));
-    const index = candidates.map((r, i) => i + 1 + '. [' + r.kind + '] ' + r.text).join('\n');
-    if (candidates.length && estimatedTokens(index) < budget) {
-      await wait();
-      const prompt =
-        'Compose a meeting-wide executive summary in ' +
-        language +
-        ' for a reader who missed the meeting. Write at most four concise conclusions about the main business topics. Combine related evidence and lead with final decisions. The notes are in transcript order. State each topic’s final status: when a later confirmed decision resolves an earlier proposal, cite the decision and report the outcome. Mention an earlier proposal only to explain how the final decision changed. Keep unresolved hypotheses conditional. Each item must be fully supported by the numbered notes it selects. JSON {"overview":[{"text":"one concise thematic conclusion","notes":[1,2]}]}\n' +
-        index;
-      try {
-        const raw = await generate(prompt);
-        const overview = readJson(raw)?.overview;
-        const merged =
-          Array.isArray(overview) &&
-          overview.flatMap((r) => {
-            const text = plain(r?.text);
-            if (
-              !text ||
-              !Array.isArray(r.notes) ||
-              !r.notes.length ||
-              !r.notes.every((n) => Number.isInteger(n) && n > 0 && n <= candidates.length)
-            )
-              return [];
-            const ids = [...new Set(r.notes.flatMap((n) => candidates[n - 1].ids))];
-            if (
-              unsupportedFact(
-                text,
-                ids.map((id) => segments[id - 1].text),
-              )
-            )
-              return [];
-            return [
-              {
-                kind: 'overview',
-                text,
-                ids,
-              },
-            ];
-          });
-        if (merged?.length) {
-          if (
-            latestDecision &&
-            !merged.some((r) => latestDecision.ids.every((id) => r.ids.includes(id)))
-          ) {
-            merged.unshift({ ...latestDecision, kind: 'overview' });
-          }
-          // 引用某条分段摘要不代表整条都已被概括。未完整复述的内容留在正文。
-          const supporting = rows.flatMap((row) => {
-            if (row.kind !== 'overview') return [row];
-            if (
-              merged.some(
-                (item) => item.text === row.text && row.ids.every((id) => item.ids.includes(id)),
-              )
-            )
-              return [];
-            const prefix = language === 'zh' ? '当时讨论中，' : 'At that point in the discussion, ';
-            return [{ ...row, kind: 'finding', text: prefix + row.text }];
-          });
-          return renderTopics([...merged, ...supporting], headings, true);
-        }
-      } catch (error) {
-        if (!limit(error) && !(error instanceof SyntaxError)) throw error;
-      }
-    }
-  }
-  if (!local && missingDecision) rows.unshift({ ...latestDecision, kind: 'overview' });
-  return renderTopics(rows, headings, true);
+  return formatFacts(rows, true);
 }
-function renderTopics(rows, headings, cited) {
-  const sections = headings.map(() => new Map());
-  for (const { kind, text, topic, ids } of rows) {
-    const i = kinds.indexOf(kind);
-    const section = sections[i];
-    const group = i === 2 ? topic : '';
-    if (!section.has(group)) section.set(group, new Set());
-    const marker = [
-      'conclusion',
-      'conclusion',
-      'cause',
-      'decision',
-      'action',
-      'conclusion',
-      'conclusion',
-    ][i];
-    section
-      .get(group)
-      .add(
-        '- ' +
-          text +
-          ' [[' +
-          marker +
-          ':' +
-          (cited ? ids.map((id) => 'S' + id).join(',') : '') +
-          ']]',
-      );
-  }
-  return headings
-    .map(
-      (heading, i) =>
-        '## ' +
-        heading +
-        '\n' +
-        ([...sections[i]]
-          .map(([topic, lines]) => (topic ? '### ' + topic + '\n' : '') + [...lines].join('\n'))
-          .join('\n\n') || '—'),
-    )
-    .join('\n\n');
+
+// 中间事实只携带原文定位信息，最终结构由所选模板决定。
+function formatFacts(rows, cited) {
+  return rows
+    .map(({ kind, ids, text, topic }) => {
+      const marker = ['decision', 'action', 'cause'].includes(kind) ? kind : 'conclusion';
+      const refs = cited ? ids.map((id) => 'S' + id).join(',') : '';
+      return '- ' + (topic ? topic + ' — ' : '') + text + ' [[' + marker + ':' + refs + ']]';
+    })
+    .join('\n');
 }
+
 module.exports = { readTopics, topicMinutes };

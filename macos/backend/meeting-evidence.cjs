@@ -1,86 +1,4 @@
 const { randomUUID } = require('node:crypto');
-const TEMPLATES = {
-  general: 'Group discussion by topic.',
-  weekly: 'In Topic Discussion, cover progress, blockers and next week’s plans.',
-  interview:
-    'Under Topic Discussion, group observations, examples and follow-ups by interview question.',
-  review: 'Under Topic Discussion, cover proposals, findings, causes and required revisions.',
-};
-const SUMMARY_HEADINGS = {
-  zh: ['会议摘要', '核心结论', '议题讨论', '已确认决定', '行动项', '待确认事项', '关键数据'],
-  en: [
-    'Meeting Summary',
-    'Key Conclusions',
-    'Topic Discussion',
-    'Confirmed Decisions',
-    'Action Items',
-    'Open Questions',
-    'Key Figures',
-  ],
-  ar: [
-    'ملخص الاجتماع',
-    'الاستنتاجات الرئيسية',
-    'الموضوعات التي نوقشت',
-    'القرارات المؤكدة',
-    'بنود العمل',
-    'المسائل المعلقة',
-    'الأرقام الرئيسية',
-  ],
-  ja: [
-    '会議概要',
-    '主な結論',
-    '議題別の討議',
-    '決定事項',
-    'アクション項目',
-    '要確認事項',
-    '主要データ',
-  ],
-  ko: [
-    '회의 요약',
-    '핵심 결론',
-    '안건 논의',
-    '확정된 결정',
-    '실행 항목',
-    '확인할 사항',
-    '주요 데이터',
-  ],
-  es: [
-    'Resumen de la reunión',
-    'Conclusiones clave',
-    'Temas tratados',
-    'Decisiones confirmadas',
-    'Tareas',
-    'Cuestiones pendientes',
-    'Datos clave',
-  ],
-  fr: [
-    'Résumé de la réunion',
-    'Conclusions principales',
-    'Sujets discutés',
-    'Décisions confirmées',
-    'Actions à mener',
-    'Questions en suspens',
-    'Chiffres clés',
-  ],
-  de: [
-    'Besprechungsübersicht',
-    'Zentrale Schlussfolgerungen',
-    'Besprochene Themen',
-    'Bestätigte Entscheidungen',
-    'Aufgaben',
-    'Offene Fragen',
-    'Kennzahlen',
-  ],
-  ru: [
-    'Краткое содержание',
-    'Основные выводы',
-    'Обсуждение тем',
-    'Принятые решения',
-    'Задачи',
-    'Открытые вопросы',
-    'Ключевые данные',
-  ],
-};
 function splitLines(text) {
   const lines = text.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/);
   if (lines.at(-1) === '') lines.pop();
@@ -146,13 +64,6 @@ function annotateDates(text, meetingDate) {
       date.getUTCFullYear() === base.getUTCFullYear() ? '' : `${date.getUTCFullYear()} 年 `;
     return `${term}（${year}${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日）`;
   });
-}
-function evidenceInstructions(template, language) {
-  if (!Object.hasOwn(TEMPLATES, template)) throw new Error('Unknown meeting template');
-  if (language === 'zh')
-    return `按业务议题组织（${TEMPLATES[template]}）。摘要综合整场会议，每条用自己的话说明一个业务主题、重要变化及其意义。议题讨论展开方案、比较依据、限制和未定事项；发言解释了原因时，以包含具体主体和结果的独立问题作三级标题，下面每条用完整句解释背景、机制、如何影响该结果，保留推测与分歧。只将明确拍板的选择列为决定，试验结果列为结论。每条正文末尾附支撑整条总结的原始段号，如 [[conclusion:S1,S5]]；决定、行动、因果解释分别用 decision、action、cause。用多段发言共同支撑跨轮总结；不要另抄逐字稿，应用会按段号展示原话。保留原文的数字、专名及日期表述。`;
-  const outputLanguage = language === 'ar' ? 'Arabic' : language;
-  return `Write in ${outputLanguage}. ${TEMPLATES[template]} Preserve facts, decisions, actions, open questions, figures and explicitly stated causes during compression. End each substantive bullet with its supporting transcript IDs, e.g. [[decision:S1,S3]]. Use conclusion, decision, action or cause. Never guess IDs. Under Topic Discussion use a level-three problem heading and a distinct [[cause:...]] bullet only when the source explicitly connects that problem and cause. Preserve uncertainty, relative date wording and supplied calendar annotations. Never infer deadlines or causes from chronology. Preserve explicit terminology corrections.`;
 }
 function snapshot(row, seekable = true) {
   return {
@@ -222,7 +133,8 @@ function supportedRelation(statement, heading, sources, marked) {
     return pairs;
   };
   const pairs = split(statement);
-  if (!pairs.length && marked) {
+  const useHeading = marked && !pairs.length;
+  if (useHeading) {
     const clauses = statement.replace(/[。.!\s]+$/gu, '').split(/[，,；;]/u);
     if (
       clauses.length > 1 &&
@@ -259,7 +171,7 @@ function supportedRelation(statement, heading, sources, marked) {
     /并非|并不是|不是.{0,16}(?:导致|造成)|不会导致|未导致|没有导致|not (?:because|due to)|did not cause|ليس بسبب|لم يؤد/iu;
   const uncertain =
     /可能|怀疑|猜测|是不是|是否|并非|并不是|不一定|未必|might|perhaps|possibly|not because|did not cause|ربما|من المحتمل|قد يكون/iu;
-  if (marked) {
+  if (useHeading) {
     const attributed = statement.match(/^(?:因为|由于)([^，,。]{2,})[，,]/u)?.[1];
     if (attributed) {
       const predicate = (value) => normalize(value).replace(/比较|相对|较为|较/gu, '');
@@ -282,10 +194,7 @@ function supportedRelation(statement, heading, sources, marked) {
     }
   }
   // A speaker can finish the outcome, pause, then explain it with “因为…”.
-  if (
-    marked &&
-    !(split(statement).length && sources.some((source) => source.text.includes(statement.trim())))
-  ) {
+  if (useHeading) {
     for (const source of sources) {
       const sentences = source.text.match(/[^。！？.!?؟]+[。！？.!?؟]?/gu) || [];
       for (let i = 0; i < sentences.length; i++) {
@@ -362,100 +271,17 @@ function supportedRelation(statement, heading, sources, marked) {
       )
         continue;
       if (pair[0] === pair[1]) continue;
-      if (
-        marked &&
-        split(statement).length &&
-        !anchored(heading, pair[1]) &&
-        !source.text.includes(statement.trim())
-      )
-        continue;
       return pair[1].replace(/^[\s，,:：]+|[。.,，\s]+$/gu, '');
     }
   }
 }
-// Recover only source clauses already discussed in one uniquely matching topic.
-function restoreCitedCauses(markdown, segments, headings) {
-  const lines = splitLines(markdown);
-  // Fenced examples are literal content, including apparent headings and source markers.
-  if (lines.some((line) => /^\s*(?:`{3,}|~{3,})/u.test(line))) return markdown;
-  let discussion = false;
-  const topics = [];
-  for (const [index, line] of lines.entries()) {
-    if (/^##\s/u.test(line)) discussion = line.replace(/^##\s+|\*/gu, '').trim() === headings[2];
-    if (!discussion) continue;
-    if (/^###\s/u.test(line)) topics.push({ end: index + 1, text: line });
-    else if (topics.length) {
-      topics.at(-1).end = index + 1;
-      topics.at(-1).text += '\n' + line;
-    }
-  }
-  const added = new Set();
-  const inserts = [];
-  for (const match of markdown.matchAll(MARK)) {
-    for (const id of match[2].split(',').map((value) => value.trim())) {
-      if (!/^S[1-9]\d*$/.test(id) || added.has(id)) continue;
-      added.add(id);
-      const source = segments[Number(id.slice(1)) - 1];
-      if (!source) continue;
-      for (const clause of source.text.matchAll(
-        /([^。，,！？.!?；;]{3,80})[，,]?\s*(?:所以)?(?:嗯)?(导致|造成|致使)([^。，,！？.!?；;]{3,60})/gu,
-      )) {
-        const quote = clause[0].trim();
-        if (/[<>\[\]`*_~\\|\r\n]/u.test(quote)) continue;
-        if (
-          /怀疑|猜测|是不是|是否|不是|没有导致|不一定|未必/u.test(quote) ||
-          /[？?]/u.test(source.text)
-        )
-          continue;
-        const anchors = (text, part) =>
-          new Set(
-            Array.from(part.matchAll(/(?=([\p{Script=Han}]{2}))/gu), (m) => m[1]).filter((word) =>
-              text.includes(word),
-            ),
-          ).size;
-        const matches = topics.filter(
-          (topic) => anchors(topic.text, clause[1]) >= 2 && anchors(topic.text, clause[3]) >= 2,
-        );
-        const citedTopics = matches.filter((topic) =>
-          [...topic.text.matchAll(MARK)].some((mark) =>
-            mark[2].split(',').some((label) => label.trim() === id),
-          ),
-        );
-        const candidates = citedTopics.length ? citedTopics : matches;
-        if (candidates.length !== 1) continue;
-        const topic = candidates[0];
-        if (
-          topic.text.split('\n').some((row) => supportedRelation(row, '', [source], false)) ||
-          topic.text.includes(quote) ||
-          topic.text
-            .split('\n')
-            .some(
-              (row) =>
-                row.includes('[[cause:') &&
-                supportedRelation(row.split('[[')[0], '', [source], true),
-            ) ||
-          !supportedRelation(quote, '', [source], false)
-        )
-          continue;
-        inserts.push({ index: topic.end, line: '- ' + quote + ' [[cause:' + id + ']]' });
-        break;
-      }
-    }
-  }
-  for (const item of inserts.sort((a, b) => b.index - a.index))
-    lines.splice(item.index, 0, item.line);
-  return lines.join('\n');
-}
-function parseClaims(markdown, segments, seekable = true, headings, recover = true) {
+function parseClaims(markdown, segments, seekable = true, { verifyRelations = false } = {}) {
   const output = [],
     claims = [],
     byLabel = new Map(segments.map((s, i) => ['S' + (i + 1), s]));
   let section = '',
-    mainSection = '',
     fence = '';
-  const lines = splitLines(
-    headings && recover ? restoreCitedCauses(markdown, segments, headings) : markdown,
-  );
+  const lines = splitLines(markdown);
   for (const [index, original] of lines.entries()) {
     const stripped = original.trim(),
       delimiter = stripped.match(/^(`{3,}|~{3,})/);
@@ -469,11 +295,17 @@ function parseClaims(markdown, segments, seekable = true, headings, recover = tr
       output.push(original);
       continue;
     }
-    if (/^#{1,6}\s/.test(stripped)) {
-      section = stripped.replace(/^[# ]+/, '').replace(/^[* ]+|[* ]+$/g, '');
-      if (/^#{1,2}\s/.test(stripped)) mainSection = section;
-      output.push(original);
-      continue;
+    const heading = /^#{1,6}\s+/.exec(stripped);
+    if (heading) {
+      section = stripped
+        .replace(MARK, '')
+        .slice(heading[0].length)
+        .trim()
+        .replace(/^[* ]+|[* ]+$/g, '');
+      if (!original.match(MARK)) {
+        output.push(original);
+        continue;
+      }
     }
     const table = stripped.startsWith('|'),
       next = (lines[index + 1] || '').trim();
@@ -483,12 +315,12 @@ function parseClaims(markdown, segments, seekable = true, headings, recover = tr
       ['（分段纪要过长，已截断）', '(partial summaries truncated)'].includes(stripped) ||
       /^(<!--|!\[|\[\^)/.test(stripped)
     ) {
-      output.push(original);
+      output.push(original.match(MARK) ? original.replace(MARK, '').trimEnd() : original);
       continue;
     }
     const marks = [...original.matchAll(MARK)];
     let cleaned = original.replace(MARK, '').trimEnd();
-    let prefix = (cleaned.match(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/) || [''])[0],
+    let prefix = (cleaned.match(/^\s*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/) || [''])[0],
       text = cleaned.slice(prefix.length).trim(),
       tableEnd = '';
     if (table && text.endsWith('|')) {
@@ -504,42 +336,18 @@ function parseClaims(markdown, segments, seekable = true, headings, recover = tr
         marks.flatMap((m) => m[2].split(',').map((s) => s.trim())).filter((s) => byLabel.has(s)),
       ),
     ];
-    if (
-      headings &&
-      !marks.length &&
-      mainSection === headings[2] &&
-      section !== mainSection &&
-      causalLink.test(text)
-    ) {
-      const sentences = text.match(/[^。！？!?]+[。！？!?]?/gu) || [text];
-      for (const sentence of sentences.filter((value) => causalLink.test(value))) {
-        const matches = [];
-        for (const [label, segment] of byLabel) {
-          if (supportedRelation(sentence, section, [segment], false)) matches.push(label);
-          if (matches.length > 1) break;
-        }
-        if (matches.length !== 1) continue;
-        if (sentences.length > 1) {
-          // Cite only the supported sentence in a mixed, unmarked paragraph.
-          const split = original.indexOf(sentence);
-          const before = original.slice(0, split);
-          const after = original.slice(split + sentence.length);
-          if (before.trim() && before.trim() !== prefix.trim()) output.push(before.trimEnd());
-          text = sentence.trim();
-          cleaned = prefix + text;
-          if (after.trim()) lines.splice(index + 1, 0, after.trim());
-        }
-        references.push(matches[0]);
-        break;
-      }
-    }
     const sources = references.map((s) => snapshot(byLabel.get(s), seekable));
     const stamps = [...new Set(sources.filter((s) => s.seekable).map((s) => clock(s.start_ms)))];
     const suffix = (stamps.length ? ' 〔' + stamps.join(' · ') + '〕' : '') + tableEnd;
     let kind = marks[0]?.[1] || (table ? 'action' : 'conclusion'),
       problem = section;
     const cause = text.match(CAUSE);
-    if (!headings && kind === 'conclusion' && cause && sources.some((s) => CAUSE.test(s.text))) {
+    if (
+      !verifyRelations &&
+      kind === 'conclusion' &&
+      cause &&
+      sources.some((s) => CAUSE.test(s.text))
+    ) {
       kind = 'cause';
       problem =
         text
@@ -548,13 +356,8 @@ function parseClaims(markdown, segments, seekable = true, headings, recover = tr
           .at(-1)
           .replace(/^[ ：:，,。.]+|[ ：:，,。.]+$/g, '') || section;
     }
-    if (
-      headings &&
-      mainSection === headings[2] &&
-      recover &&
-      ['cause', 'conclusion'].includes(kind)
-    ) {
-      const marked = kind === 'cause' && section !== mainSection;
+    if (verifyRelations && ['cause', 'conclusion'].includes(kind)) {
+      const marked = kind === 'cause' && Boolean(section);
       const result = supportedRelation(text, section, sources, marked);
       if (result) {
         kind = 'cause';
@@ -568,19 +371,6 @@ function parseClaims(markdown, segments, seekable = true, headings, recover = tr
       } else {
         kind = 'conclusion';
       }
-    }
-    // 七章纪要只从议题讨论提取原因；模型有时会给关键数据和待确认事项也打 cause 标记。
-    if (headings && kind === 'cause' && mainSection !== headings[2]) {
-      kind =
-        mainSection === headings[3]
-          ? 'decision'
-          : mainSection === headings[4]
-            ? 'action'
-            : 'conclusion';
-    }
-    if (kind === 'cause' && /^cause\s*[:：]\s*\S/i.test(text)) {
-      text = text.replace(/^cause\s*[:：]\s*/i, '');
-      cleaned = prefix + text;
     }
     const line = cleaned + suffix;
     claims.push({ ...claimRecord(text, kind, sources, problem), line, prefix, suffix });
@@ -645,13 +435,22 @@ function resolveClaims(claims, segments, markdown, accepted = false) {
     const k = key(row);
     indexed.set(k, indexed.has(k) ? null : row.id);
   }
-  const lines = markdown
-    .split(/\r?\n/)
-    .map((line) => (accepted ? line.replace(/^\s*(?:[-*+]|#{1,6})\s+/, '').trim() : line));
+  const lines = markdown.split(/\r?\n/);
+  const plainLines = (text) =>
+    text
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\s*(?:[-*+]|#{1,6})\s+/, '').trim())
+      .filter(Boolean);
+  const notes = accepted ? plainLines(markdown) : [];
   for (const claim of claims || []) {
-    claim.detached = accepted
-      ? lines.filter((line) => line === claim.text).length !== 1
-      : claimLineIndex(lines, claim, claims) < 0;
+    if (accepted) {
+      const parts = plainLines(claim.text);
+      const matches = notes.filter(
+        (line, index) =>
+          line === parts[0] && parts.every((part, offset) => notes[index + offset] === part),
+      );
+      claim.detached = matches.length !== 1;
+    } else claim.detached = claimLineIndex(lines, claim, claims) < 0;
     for (const src of claim.sources) src.current_segment_id = indexed.get(key(src)) || null;
     const chars = claim.sources.reduce((n, s) => n + [...s.text.trim()].length, 0);
     claim.source_chars = chars;
@@ -714,12 +513,9 @@ function normalizeSummaryMarkdown(markdown) {
 }
 module.exports = {
   supportedRelation,
-  TEMPLATES,
-  SUMMARY_HEADINGS,
   clock,
   confirmedDate,
   annotateDates,
-  evidenceInstructions,
   snapshot,
   claimRecord,
   restrictSources,

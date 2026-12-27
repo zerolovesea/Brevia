@@ -1,3 +1,4 @@
+const { once } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -7,7 +8,6 @@ const { Configuration } = require('./config.cjs');
 const { ModelManager } = require('./models.cjs');
 const { TaskRegistry } = require('./tasks.cjs');
 const { EngineClient } = require('./engine.cjs');
-const { PromptPreferences } = require('./prompts.cjs');
 const { createAgentHandlers } = require('./worker-agent.cjs');
 const { attachRecording } = require('./worker-session.cjs');
 const { createMobileHandlers } = require('./worker-mobile.cjs');
@@ -40,7 +40,6 @@ class Worker {
     this.session = null;
     this.commandTimes = [];
     this.config = new Configuration(root, path.join(this.resources, 'backend/settings.json'));
-    this.prompts = new PromptPreferences(root);
     this.settings = this.config.value;
     this.store = new Store(root, {
       modelsDir: process.env.BREVIA_MODELS_DIR,
@@ -105,8 +104,10 @@ class Worker {
       return this.channels.get(channel);
     };
     this.handlers = {
-      'prompts.get': () => this.prompts.get(),
-      'prompts.save': (p) => this.prompts.save(p),
+      'prompts.summary-snapshot': ({ meeting_id }) =>
+        this.store.meetingExists(meeting_id)
+          ? (this.store.summarySnapshot(meeting_id) ?? null)
+          : null,
       ...this.baseHandlers(),
       ...attachRecording(this),
       ...createMobileHandlers(this),
@@ -129,6 +130,26 @@ class Worker {
       if (error.models) value.error_models = error.models;
     } else value.result = result ?? null;
     this.output(value);
+  }
+  async reply(command, result) {
+    // 一次查询保留同一份快照。只有支持分页的桌面端会收到多行，旧调用方仍收单行。
+    if (
+      command.glossary_pages &&
+      ['glossary.list', 'glossary.update', 'glossary.export'].includes(command.type)
+    ) {
+      result = { ...result };
+      for (const field of ['entries', 'mentions', 'regeneration']) {
+        const rows = result[field];
+        if (!Array.isArray(rows) || rows.length <= 512) continue;
+        for (let offset = 0; offset < rows.length; offset += 512) {
+          const page = { id: command.id, field, offset, rows: rows.slice(offset, offset + 512) };
+          if (this.output(page) === false) await once(process.stdout, 'drain');
+        }
+        // 末帧用条数确认完整性，接收方核对后才还原数组。
+        result[field] = rows.length;
+      }
+    }
+    this.response(command.id, result);
   }
   async handle(command) {
     if (!command || Array.isArray(command) || typeof command !== 'object')
@@ -269,6 +290,12 @@ class Worker {
           freed_bytes: models.freed_bytes + meetings.freed_bytes,
         };
       },
+      'glossary.export': ({ workspace_id }) => store.transferGlossary({ workspace_id }),
+      'glossary.import': (p) => {
+        const result = store.transferGlossary(p);
+        if (p.preview === false && result.success) this.emit('glossary.updated', {});
+        return result;
+      },
       'glossary.list': () => ({
         ...store.glossary(),
         scanning: [...(this.glossaryScans?.values() || [])],
@@ -291,15 +318,35 @@ class Worker {
       'workspace.create': (p) => store.createWorkspace(p),
       'workspace.update': (p) => store.updateWorkspace(p.workspace_id, p.updates),
       'workspace.reorder': (p) => store.reorderWorkspaces(p.workspace_ids),
-      'workspace.assign': (p) => store.assignMeetingToWorkspace(p.meeting_id, p.workspace_id),
+      'workspace.assign': (p) => {
+        const result = store.assignMeetingToWorkspace(p.meeting_id, p.workspace_id);
+        this.emit('glossary.updated', {});
+        return result;
+      },
       'workspace.delete': async (p) => {
-        const meetings = store.listMeetings().filter((m) => m.workspace_id === p.workspace_id);
-        if (meetings.some((m) => m.id === this.active))
-          throw Object.assign(new Error('Stop the active meeting before deleting it'), {
-            code: 'error.meeting.active',
-          });
+        const checkMeeting = (id) => {
+          if (id === p.protected_meeting_id)
+            throw Object.assign(new Error('Save or cancel the current edits first'), {
+              code: 'error.meeting.editing',
+            });
+          if (id === this.active)
+            throw Object.assign(new Error('Stop the active meeting before deleting it'), {
+              code: 'error.meeting.active',
+            });
+        };
+        const meetings = store.query(
+          'SELECT id FROM meetings WHERE workspace_id=? AND deleted_at IS NULL',
+          p.workspace_id,
+        );
+        for (const meeting of meetings) checkMeeting(meeting.id);
         for (const meeting of meetings) await this.cancelMeetingTasks(meeting.id);
-        return store.deleteWorkspace(p.workspace_id);
+        return store.deleteWorkspace(p.workspace_id, (id) => {
+          checkMeeting(id);
+          if (this.tasks.hasForMeeting(id))
+            throw Object.assign(new Error('Wait for background tasks to finish'), {
+              code: 'error.tasks.running',
+            });
+        });
       },
     };
   }
@@ -342,10 +389,10 @@ async function main() {
       );
       return;
     }
-    const task = worker.handle(command).then(
-      (value) => worker.response(command.id, value),
-      (error) => worker.response(command.id, null, error),
-    );
+    const task = worker
+      .handle(command)
+      .then((value) => worker.reply(command, value))
+      .catch((error) => worker.response(command.id, null, error));
     active.add(task);
     void task.finally(() => active.delete(task));
   }

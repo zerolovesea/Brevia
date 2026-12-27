@@ -8,7 +8,8 @@ const { promisify } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
 const run = promisify(execFile);
 async function main() {
-  const bundle = path.resolve(process.argv[2] || 'dist/native/image/Brevia.app');
+  // 测试的启动脚本由 CLI 间接调用，exec 的目标本身也必须使用真实路径。
+  const bundle = fs.realpathSync(process.argv[2] || 'dist/native/image/Brevia.app');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-cli-'));
   const launcher = path.join(root, 'launch');
   const pidFile = path.join(root, 'pid');

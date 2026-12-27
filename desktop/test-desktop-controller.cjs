@@ -445,6 +445,19 @@ class Tray extends EventEmitter {
 
     assert.equal(Boolean(controller.active()), false, '播放不能被当成正在录音');
     assert.equal(controller.capsule.isVisible(), false, '主窗播放不显示胶囊');
+    controller.update({ ...state, phase: 'playing', playbackCapsule: true });
+    assert.equal(controller.capsule.isVisible(), true, '回放时可以从播放器直接打开胶囊');
+    controller.update({ ...state, phase: 'playback-paused', playbackCapsule: true });
+    assert.equal(controller.capsule.isVisible(), true, '回放暂停保留手动打开的胶囊');
+    main.minimized = true;
+    main.emit('minimize');
+    controller.override = false;
+    controller.sync();
+    assert.equal(controller.capsule.isVisible(), false, '托盘可临时隐藏手动打开的回放胶囊');
+    main.restore();
+    assert.equal(controller.capsule.isVisible(), true, '恢复主窗口后以播放器的开关为准');
+    controller.update({ ...state, phase: 'playing', playbackCapsule: false });
+    assert.equal(controller.capsule.isVisible(), false, '再次点击收起胶囊');
     main.emit('blur');
     main.hide();
     assert.equal(controller.capsule.isVisible(), false, '播放期间失焦和隐藏不显示胶囊');

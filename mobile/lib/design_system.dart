@@ -511,6 +511,53 @@ class BreviaGlyph extends StatelessWidget {
   );
 }
 
+// 从笔记或原话直接进入时，长译文可能把当前页签挤出横向可视区。
+// 只在进入、切换或窗口变化后校正，不能抢走用户手动滚动的位置。
+class _TabDestination extends StatefulWidget {
+  const _TabDestination({required this.selected, required this.child});
+  final bool selected;
+  final Widget child;
+
+  @override
+  State<_TabDestination> createState() => _TabDestinationState();
+}
+
+class _TabDestinationState extends State<_TabDestination> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.sizeOf(context);
+    MediaQuery.textScalerOf(context);
+    revealSelected();
+  }
+
+  @override
+  void didUpdateWidget(_TabDestination oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected != oldWidget.selected) revealSelected();
+  }
+
+  void revealSelected() {
+    if (!widget.selected) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.selected) return;
+      final position = Scrollable.of(context, axis: Axis.horizontal).position;
+      if (position.maxScrollExtent <= 0) return;
+      final target = context.findRenderObject()!;
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        position.ensureVisible(target, alignmentPolicy: policy);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Semantics(selected: widget.selected, child: widget.child);
+}
+
 /// Intrinsic widths keep long translations and large text horizontally accessible.
 class MeetingDestinations extends StatelessWidget {
   const MeetingDestinations({
@@ -542,7 +589,7 @@ class MeetingDestinations extends StatelessWidget {
         child: Row(
           children: [
             for (final (value, label) in entries)
-              Semantics(
+              _TabDestination(
                 selected: value == selected,
                 child: TextButton(
                   onPressed: () => onSelect(value),
@@ -607,7 +654,7 @@ class BreviaTabs extends StatelessWidget {
         child: Row(
           children: [
             for (final (value, label) in entries)
-              Semantics(
+              _TabDestination(
                 selected: selected == value,
                 child: TextButton(
                   style: TextButton.styleFrom(

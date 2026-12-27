@@ -4,6 +4,7 @@ const path = require('node:path');
 const { build } = require('esbuild');
 const { run, download, copyLicenses } = require('../windows/build.cjs');
 const { packageAgent } = require('../scripts/package-agent.cjs');
+const { packageModels } = require('../scripts/package-models.cjs');
 const { version } = require('../package.json');
 
 async function main() {
@@ -125,16 +126,7 @@ async function main() {
     ]) {
       copy(path.join(root, file), path.join(resources, file));
     }
-    const silero = path.join(out, 'silero_vad.onnx');
-    await download(
-      'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad_v5.onnx',
-      silero,
-      '6b99cbfd39246b6706f98ec13c7c50c6b299181f2474fa05cbc8046acc274396',
-    );
-    copy(
-      silero,
-      path.join(resources, 'backend/bundled-models/silero-vad-asr-models-v5/silero_vad.onnx'),
-    );
+    await packageModels(path.join(out, 'models'), path.join(resources, 'backend'));
     await build({
       bundle: true,
       platform: 'node',

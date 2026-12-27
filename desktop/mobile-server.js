@@ -13,10 +13,25 @@ const {
   timingSafeEqual,
 } = require('node:crypto');
 const { z } = require('zod');
+const { templates } = require('../frontend/prompt-library.js');
 const selfsigned = require('selfsigned');
 const QRCode = require('qrcode');
 const hash = (v) => createHash('sha256').update(v).digest('hex');
 const uuid = z.string().uuid();
+// 与 Flutter TextField 一致，组合重音和家庭表情按一个可见字符计算。
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const highlightNote = z.string().refine((note) => {
+  let count = 0;
+  for (const _ of graphemes.segment(note)) if (++count > 200) return false;
+  return true;
+});
+// 未收到开始确认时，手机仍可能已经录到音频。停止发起请求，允许原设备补传。
+const closedOnDesktop = {
+  ended: true,
+  closedOnDesktop: true,
+  stopRequested: true,
+  state: 'ended',
+};
 const createSession = z.object({
   id: uuid,
   title: z.string().trim().min(1).max(120),
@@ -28,7 +43,7 @@ const createSession = z.object({
     .optional(),
   target_language: z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']).nullable().optional(),
   workspace_id: uuid.nullable().optional(),
-  summary_template: z.enum(['general', 'weekly', 'interview', 'review']).optional(),
+  summary_template: z.enum(Object.keys(templates.summary)).optional(),
   refined_model_id: z.string().max(100).optional(),
   speaker_segmentation_model_id: z.string().max(100).optional(),
   vad_model_id: z.string().max(100).optional(),
@@ -156,8 +171,19 @@ class MobileServer {
       const session = await readJSON(path.join(this.directory, entry.name, 'session.json'), null);
       if (session) {
         // 重启后不能让尚未响应的手机突然开启麦克风。
-        if (session.desktopCapture && session.state === 'starting') {
-          Object.assign(session, { ended: true, stopRequested: true, state: 'ended' });
+        if (
+          session.desktopCapture &&
+          !session.deleted &&
+          ((!session.ended && session.state === 'starting') ||
+            // 旧版的启动超时和重启收尾没有区分手机已确认结束的会话。
+            (session.ended &&
+              session.stopRequested &&
+              session.captureExpires > 0 &&
+              session.state !== 'interrupted' &&
+              !session.next &&
+              session.closedOnDesktop === undefined))
+        ) {
+          Object.assign(session, closedOnDesktop);
           await this.save(session);
         }
         if (session.task?.state === 'running')
@@ -488,13 +514,7 @@ class MobileServer {
       if (!s || s.deleted) throw fail(404, '会议不存在');
       if (!s.finished) {
         // 明确结束当前已接收内容；手机回来后仍可在原会议补传尾部，保留时间轴。
-        const next = {
-          ...s,
-          ended: true,
-          closedOnDesktop: true,
-          stopRequested: true,
-          state: 'ended',
-        };
+        const next = { ...s, ...closedOnDesktop };
         await this.save(next);
         Object.assign(s, next);
       }
@@ -508,7 +528,7 @@ class MobileServer {
       if (!s.ended) {
         const next = { ...s, stopRequested: true };
         if (s.desktopCapture && s.state === 'starting' && !s.samples)
-          Object.assign(next, { ended: true, closedOnDesktop: true });
+          Object.assign(next, closedOnDesktop);
         await this.save(next);
         Object.assign(s, next);
       }
@@ -549,6 +569,9 @@ class MobileServer {
           ...value,
           meeting_id: s.id,
           action: 'start',
+          // Only the desktop worker needs the prompt. Keep it out of the phone session.
+          ...(payload.meeting_context ? { meeting_context: payload.meeting_context } : {}),
+          ...(payload.summary_snapshot ? { summary_snapshot: payload.summary_snapshot } : {}),
           desktop_capture: true,
         });
         // 模型加载完成后才给手机计时，避免首次加载耗尽响应窗口。
@@ -1074,12 +1097,18 @@ class MobileServer {
           })
           .parse(value);
         const next = { ...s, state: v.state, captureError: v.error || null };
-        if (s.desktopCapture && v.state === 'interrupted' && s.state === 'starting' && !s.samples)
-          Object.assign(next, {
-            ended: true,
-            stopRequested: true,
-            captureError: v.error || '手机未能开始录音，请打开手机 Brevia 后重试',
-          });
+        if (
+          s.desktopCapture &&
+          v.state === 'interrupted' &&
+          !s.samples &&
+          ((!s.ended && s.state === 'starting') || (s.closedOnDesktop && v.error))
+        ) {
+          // 启动失败会附带错误。系统中断则可能仅丢了开始回执，手机已有本地录音。
+          // 明确失败可能晚于桌面超时或重启，零分片时也应撤销暂留的补传许可。
+          if (v.error)
+            Object.assign(next, { ended: true, stopRequested: true, closedOnDesktop: false });
+          else Object.assign(next, closedOnDesktop);
+        }
         await this.save(next);
         Object.assign(s, next);
         return { saved: true };
@@ -1138,7 +1167,7 @@ class MobileServer {
       }
       if (match[2] === 'marks' && req.method === 'POST') {
         const v = z
-          .object({ id: uuid, sample: z.number().int().nonnegative(), note: z.string().max(200) })
+          .object({ id: uuid, sample: z.number().int().nonnegative(), note: highlightNote })
           .parse(value);
         if (!s.marks.some((m) => m.id === v.id)) {
           if (s.marks.length >= 10000) throw fail(400, '重点数量已达上限');
@@ -1225,8 +1254,14 @@ class MobileServer {
     if (this.draining || !this.server) return;
     this.draining = true;
     try {
+      // 迟到的分片可让旧会话再次排队，不能抢在正在录音的会话前阻塞唯一的 worker。
+      const active = this.active();
       const s = [...this.sessions.values()].find(
-        (value) => !value.finished && !value.deleted && value.transfer_mode !== 'import',
+        (value) =>
+          !value.finished &&
+          !value.deleted &&
+          value.transfer_mode !== 'import' &&
+          (!active || active.meeting_id === value.id),
       );
       if (!s) return;
       try {
@@ -1240,9 +1275,7 @@ class MobileServer {
           await this.serial(async () => {
             if (s.state !== 'starting' || s.ended || s.captureExpires > Date.now()) return;
             Object.assign(s, {
-              ended: true,
-              stopRequested: true,
-              state: 'ended',
+              ...closedOnDesktop,
               captureError: '手机未能开始录音，请打开手机 Brevia 后重试',
             });
             await this.save(s);

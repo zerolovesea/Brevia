@@ -4,6 +4,7 @@ import { EventEmitter, once } from 'node:events';
 import { createRequire } from 'node:module';
 import { runInNewContext } from 'node:vm';
 import {
+  lstat,
   mkdir,
   mkdtemp,
   open,
@@ -225,7 +226,6 @@ assert.equal(workerLogLevel('{"type":"worker.warning","message":"No speakers fou
 
 const logRoot = await mkdtemp(path.join(tmpdir(), 'brevia-log-'));
 try {
-  const { lstat } = require('node:fs/promises');
   const file = path.join(logRoot, 'brevia.log');
   const log = createLogWriter(() => file);
   const circular = {};
@@ -418,7 +418,7 @@ let importIsFile = true;
 let importFails = false;
 runInNewContext(
   mainSource.slice(
-    mainSource.indexOf('let selectedImportAudio = null;'),
+    mainSource.indexOf('const selectedImportAudio = new Map();'),
     mainSource.indexOf("handleIpc('meeting.audio'"),
   ),
   {
@@ -474,6 +474,19 @@ importDialogResult = { canceled: true, filePaths: [] };
 assert.equal(await selectImportAudio(), null);
 assert.equal(await importAudio({ title: 'Meeting', path: '/tmp/arbitrary.wav' }), null);
 assert.equal(importRequests.length, 1, '未预选路径和取消操作不能直接导入');
+for (const draftKey of ['a', 'b', 'c']) {
+  await selectImportAudio({ draftKey, path: '/tmp/' + draftKey + '.wav' });
+}
+await importHandlers.get('meeting.release-audio')(null, { draftKey: 'c' });
+for (const draftKey of ['a', 'b', 'c']) {
+  await importAudio({ draftKey, title: draftKey, path: '/tmp/' + draftKey + '.wav' });
+}
+assert.deepEqual(
+  importRequests.slice(1).map((r) => r.value.path),
+  ['/tmp/a.wav', '/tmp/b.wav'],
+  '每份草稿只消费自己的音频授权，关闭草稿释放授权',
+);
+assert.ok(importRequests.every((r) => !('draftKey' in r.value)));
 // 批量导出逐项失败仍继续，成功文件与旧返回字段保持一致。
 const exportIds = [
   '7b7d84f6-6f54-49d8-8c44-99f59cd98a01',
@@ -896,7 +909,9 @@ runInNewContext(
   ].join('\n'),
   workerClientContext,
 );
+// 词库、导出可交错返回。各分页只属于自己的请求，末帧前不可交付部分数据。
 {
+  const { Worker } = require('../macos/backend/worker.cjs');
   const schema = runInNewContext(
     mainSource.slice(
       mainSource.indexOf('const workerResponse ='),
@@ -908,6 +923,33 @@ runInNewContext(
   workerClientContext.workerMessage = schema;
   for (const line of ['private-input', '{"id":"x","private-field":"private-input"}'])
     assert.throws(() => client.receiveLine(line), { message: 'Invalid worker response' });
+  client.process = { stdin: {}, exitCode: null };
+  client.writeNext = () => {};
+  const worker = Object.create(Worker.prototype);
+  const messages = [];
+  worker.output = (message) => messages.push(schema.parse(JSON.parse(JSON.stringify(message))));
+  const entries = Array.from({ length: 1200 }, (_, i) => ({ name: String(i), meaning: '说明' }));
+  const list = client.request('glossary.list');
+  const exporting = client.request('glossary.export', { workspace_id: 'public' });
+  const [listCommand, exportCommand] = client.outbox.map(({ line }) => JSON.parse(line));
+  await worker.reply(listCommand, { entries, mentions: entries, settings: { enabled: true } });
+  assert.ok(messages.length > 2);
+  const first = messages.shift();
+  client.receiveLine(JSON.stringify(first));
+  assert.throws(() => client.receive(first), /Unexpected glossary page/);
+  const remaining = messages.splice(0);
+  await worker.reply(exportCommand, { entries: entries.slice(0, 600) });
+  for (const frame of messages) client.receive(frame);
+  assert.deepEqual(structuredClone((await exporting).entries), entries.slice(0, 600));
+  assert.equal(client.pending.size, 1);
+  assert.throws(() => client.receive(remaining.at(-1)), /Incomplete glossary response/);
+  for (const frame of remaining) client.receive(frame);
+  const result = structuredClone(await list);
+  assert.deepEqual(result.entries, entries);
+  assert.deepEqual(result.mentions, entries);
+  assert.ok(result.settings.enabled);
+  assert.equal(client.pending.size, 0);
+  assert.equal(timers.size, 0);
 }
 {
   const client = new workerClientContext.WorkerClient();
@@ -1114,6 +1156,7 @@ runInNewContext(
   [
     sourceStatement('const summaryProviderIds = '),
     schemaBlock('const summaryProviderEntry = '),
+    sourceStatement('const serviceProfiles = '),
     sourceStatement('const summaryLanguage = '),
     sourceFn('mobileSummaryLanguage'),
     schemaBlock('const summaryConfig = '),
@@ -1299,6 +1342,93 @@ await assert.rejects(
 );
 assert.equal(await readFile(secretFile, 'utf8'), 'test-key');
 
+// 上一次进程的任务均已结束，仍被另一功能或常用配置引用的密钥必须保留。
+Object.assign(configContext, { lstat, readdir });
+runInNewContext(asyncFn('pruneProviderSecrets'), configContext);
+const retained = 'summary-00000000-0000-4000-8000-000000000001';
+const favorite = 'ai-assist-00000000-0000-4000-8000-000000000002';
+const orphan = 'summary-00000000-0000-4000-8000-000000000003';
+const credential = (key) => path.join(configDir, 'secrets', key + '.key');
+for (const name of [retained, favorite, orphan]) await writeFile(credential(name), 'fixture');
+await writeFile(aiConfigFile, '{');
+await configContext.pruneProviderSecrets();
+assert.equal(await readFile(credential(orphan), 'utf8'), 'fixture');
+const knownAssistConfig = {
+  version: 2,
+  enabled: true,
+  proactivity: 'assist',
+  provider: 'openai',
+  providers: { openai: { model: 'one', keyReference: retained } },
+  profiles: [
+    { name: 'second', provider: 'openai', entry: { model: 'two', keyReference: favorite } },
+  ],
+};
+for (const target of ['provider', 'profile', 'entry']) {
+  const future = structuredClone(knownAssistConfig);
+  const entity = {
+    provider: future.providers.openai,
+    profile: future.profiles[0],
+    entry: future.profiles[0].entry,
+  }[target];
+  entity.fallback = { keyReference: orphan };
+  await writeFile(aiConfigFile, JSON.stringify(future));
+  await configContext.pruneProviderSecrets();
+  assert.equal(await readFile(credential(orphan), 'utf8'), 'fixture');
+}
+await configContext.writeAiAssistConfig(knownAssistConfig);
+await configContext.pruneProviderSecrets();
+await assert.rejects(readFile(credential(orphan)), { code: 'ENOENT' });
+for (const name of [retained, favorite])
+  assert.equal(await readFile(credential(name), 'utf8'), 'fixture');
+assert.equal(await readFile(secretFile, 'utf8'), 'test-key');
+
+{
+  const {
+    schemas: agentSchemas,
+    glossaryFiles,
+    glossaryFileBytes,
+  } = require('./agent-contract.cjs');
+  const entries = Array.from({ length: 2001 }, (_, index) => ({
+    name: String(index),
+    meaning: 'term',
+  }));
+  const handlers = {};
+  let canceled = true;
+  const destination = path.join(configDir, 'terms.json');
+  const start = mainSource.indexOf("  handleIpc('glossary.pick',");
+  const end = mainSource.indexOf("  handle('glossary.list',", start);
+  runInNewContext(mainSource.slice(start, end), {
+    handleIpc: (name, handler) => {
+      handlers[name] = handler;
+    },
+    worker: { request: async () => ({ entries }) },
+    NativeWindow: { fromWebContents() {} },
+    dialog: {
+      showSaveDialog: async () => ({ canceled, filePath: destination }),
+      showOpenDialog: async () => ({ filePaths: [destination] }),
+    },
+    lstat,
+    readFile,
+    glossaryFileBytes,
+    glossaryFilters: [],
+    agentSchemas,
+    glossaryFiles,
+    path,
+    process,
+    realpath,
+    writeAtomicFile,
+  });
+  assert.equal(await handlers['glossary.template']({}), false);
+  await assert.rejects(readFile(destination), { code: 'ENOENT' });
+  canceled = false;
+  assert.equal(await handlers['glossary.template']({}), true);
+  const examples = await handlers['glossary.pick']({});
+  assert.equal(examples.length, 2);
+  assert.ok(examples.every(({ name, meaning }) => name.trim() && meaning.trim()));
+  const result = await handlers['glossary.export']({}, { workspace_id: 'public' });
+  assert.deepEqual({ ...result }, { saved: 2000, total: 2001, duplicate: true });
+  assert.deepEqual(JSON.parse(await readFile(destination, 'utf8')).entries, entries.slice(0, 2000));
+}
 await rm(configDir, { recursive: true, force: true });
 
 // share.open-external 只放行社交网页(https)与邮件(mailto),其余 scheme 一律拒绝,
@@ -1721,12 +1851,13 @@ assert.equal(unavailableLocations.models, '/models');
 assert.equal(unavailableLocations.recordingsManaged, true);
 
 {
-  let handler;
+  const handlers = new Map();
   const requests = [];
+  const sender = {};
   const z = require('zod').z;
   runInNewContext(
     mainSource.slice(
-      mainSource.indexOf("  handleIpc('summary.test'"),
+      mainSource.indexOf('  async function onlineServiceConnection('),
       mainSource.indexOf("  handleIpc('summary.generate'"),
     ),
     {
@@ -1736,14 +1867,33 @@ assert.equal(unavailableLocations.recordingsManaged, true);
         provider: z.string(),
         endpoint: z.string().url(),
         model: z.string(),
+        format: z.string(),
         key_reference: z.string().optional(),
+      }),
+      desktop: { mainWindow: { webContents: sender } },
+      summaryProviderIds: ['custom-openai', 'built-in'],
+      configuredSummaryProvider: require('../frontend/summary-providers.js')
+        .configuredSummaryProvider,
+      readSummaryConfig: async () => null,
+      readAiAssistConfig: async () => ({
+        provider: 'custom-openai',
+        providers: {
+          'custom-openai': {
+            endpoint: 'https://example.test/v1',
+            model: 'test',
+            keyReference: 'saved',
+          },
+        },
       }),
       isBuiltInProvider: (provider) => provider === 'built-in',
       getSecret: async (reference) => (reference === 'saved' ? 'saved-secret' : ''),
-      handleIpc: (_name, fn) => {
-        handler = fn;
-      },
+      handleIpc: (name, fn) => handlers.set(name, fn),
       require: () => ({
+        listModels: async (config) => {
+          if (config.api_key === 'rejected') throw new Error('HTTP 401');
+          assert.equal(config.api_key, 'saved-secret');
+          return ['alpha', 'beta'];
+        },
         complete: async (config, prompt) => {
           requests.push({ config, prompt });
         },
@@ -1752,10 +1902,37 @@ assert.equal(unavailableLocations.recordingsManaged, true);
   );
   const config = {
     provider: 'custom-openai',
+    format: 'openai',
     endpoint: 'https://example.test/v1',
     model: 'test',
     key_reference: 'saved',
   };
+  const reveal = handlers.get('summary.reveal-key');
+  const lookup = {
+    section: 'ai-assist',
+    provider: config.provider,
+    endpoint: config.endpoint,
+    key_reference: 'saved',
+  };
+  assert.equal(await reveal({ sender }, lookup), 'saved-secret');
+  await assert.rejects(reveal({ sender: {} }, lookup), /Untrusted IPC/);
+  for (const changed of [
+    { endpoint: 'https://other.test/v1' },
+    { section: 'summary' },
+    { key_reference: 'other' },
+  ])
+    await assert.rejects(reveal({ sender }, { ...lookup, ...changed }), /authentication/);
+  const handler = handlers.get('summary.test');
+  const list = handlers.get('summary.models');
+  assert.deepEqual(await list(null, config), ['alpha', 'beta']);
+  await assert.rejects(
+    list(null, { ...config, apiKey: 'rejected' }),
+    /error.summary.authentication/,
+  );
+  for (const check of [handler, list]) {
+    await assert.rejects(check(null, { ...config, endpoint: 'https://other.test/v1' }), /API Key/);
+    await assert.rejects(check(null, { ...config, format: 'claude' }), /API Key/);
+  }
   await handler(null, config);
   await handler(null, { ...config, apiKey: 'draft-secret' });
   assert.equal(requests[0].config.api_key, 'saved-secret');

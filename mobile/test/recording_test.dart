@@ -107,6 +107,8 @@ class CaptureConnection extends DesktopConnection {
   String desiredState = 'recording';
   bool stopRequested = false;
   bool preview = false, requestRecording = true;
+  Completer<void>? polling;
+  Completer<void>? captureReply;
   final levels = <double?>[];
   CaptureConnection()
     : super(address: 'https://192.168.1.2', fingerprint: 'capture');
@@ -115,6 +117,8 @@ class CaptureConnection extends DesktopConnection {
     requests.add('$method $route');
     if (route == '/meetings' && method == 'GET') return [];
     if (route == '/capture') {
+      polling?.complete();
+      await captureReply?.future;
       levels.add((data as Map)['level'] as double?);
       return {
         'preview': preview,
@@ -331,6 +335,57 @@ void main() {
     },
   );
   test(
+    'a pending poll can release only its preview, including during other work',
+    () async {
+      final previous = RecordPlatform.instance;
+      final platform = LocalRecordPlatform();
+      RecordPlatform.instance = platform;
+      final connection = CaptureConnection()..requestRecording = false;
+      final phone = AppModel()..desktop = connection;
+      try {
+        for (final action in [
+          'stop',
+          'already busy',
+          'disconnect',
+          'replaced',
+        ]) {
+          phone.busy = false;
+          await phone.setCapturePreview(true);
+          expect(phone.capturePreview, isNotNull);
+          connection.polling = Completer<void>();
+          connection.captureReply = Completer<void>();
+          phone.busy = action == 'already busy';
+          final poll = phone.refresh();
+          await connection.polling!.future;
+          if (action == 'replaced') {
+            await phone.setCapturePreview(false);
+            await phone.setCapturePreview(true);
+          }
+          final current = phone.capturePreview;
+          phone.busy = true;
+          if (action == 'disconnect') {
+            connection.captureReply!.completeError(
+              const SocketException('offline'),
+            );
+          } else {
+            connection.captureReply!.complete();
+          }
+          await poll;
+          expect(
+            phone.capturePreview,
+            action == 'replaced' ? same(current) : isNull,
+          );
+          expect(phone.desktopMicrophoneSelected, action == 'replaced');
+        }
+      } finally {
+        await phone.releaseEngines();
+        await platform.bytes.close();
+        phone.dispose();
+        RecordPlatform.instance = previous;
+      }
+    },
+  );
+  test(
     'phone preview sends only levels and releases the microphone in background',
     () async {
       final root = await Directory.systemTemp.createTemp('brevia-preview-');
@@ -460,6 +515,111 @@ void main() {
       }
     },
   );
+  test(
+    'damaged cache leaves recordings readable and rebuilds on reconnect',
+    () async {
+      final root = await Directory.systemTemp.createTemp('brevia-rebuild-');
+      addTearDown(() => root.delete(recursive: true));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final model = AppModel();
+      addTearDown(model.dispose);
+      const synced = 'b46cbe75-c097-436b-9322-55c336203f38';
+      for (final id in ['healthy', 'damaged', 'truncated', 'legacy', synced]) {
+        final dir = await Directory(
+          '${root.path}/recordings/$id',
+        ).create(recursive: true);
+        final store = RecordingStore(dir, {
+          'id': id,
+          'created': '2026-12-01',
+          'state': 'ended',
+          'finished': true,
+          'computer': 'test',
+        });
+        await store.append(Uint8List.fromList([1, 0]));
+        await store.save();
+        final file = File('${dir.path}/snapshot.json');
+        if (id == 'damaged' || id == 'truncated') {
+          if (id == 'truncated') {
+            final bytes = utf8.encode('{"notes":"中');
+            await file.writeAsBytes(bytes.sublist(0, bytes.length - 1));
+          } else {
+            await file.writeAsString('{');
+          }
+          await writeJson(File('${dir.path}/phone-notes.json'), {
+            'text': 'pending draft',
+            'base': 'old',
+          });
+        } else {
+          await writeJson(file, {'notes': 'desktop notes'});
+          final draft = File('${dir.path}/phone-notes.json');
+          if (id == 'legacy') await writeJson(draft, 'local');
+          if (id == 'healthy') await writeJson(draft, '');
+          if (id == synced) await writeJson(draft, {'text': '', 'base': ''});
+        }
+      }
+      await model.refresh(localOnly: true);
+      expect(model.meetings, hasLength(5));
+      expect(model.error, isNull);
+      expect(model.notesFor(model.meeting('truncated')!), 'pending draft');
+      final recovered = await RecordingStore.load(
+        Directory('${root.path}/recordings/truncated'),
+      );
+      final engine = RecordingEngine(recovered, null, (_) {});
+      try {
+        await engine.initialize(capture: false);
+        expect(engine.snapshot, isEmpty);
+        expect(recovered.samples, 1);
+      } finally {
+        await engine.dispose();
+      }
+      expect(model.meeting('damaged')?['snapshot'], isEmpty);
+      expect(model.notesFor(model.meeting('healthy')!), 'desktop notes');
+      expect(model.notesFor(model.meeting('legacy')!), 'local');
+      expect(model.notesFor(model.meeting(synced)!), '');
+      final host = SyncConnection()..notes = 'edited on desktop';
+      model.desktop = host;
+      await model.refresh();
+      final dir = Directory('${root.path}/recordings/damaged');
+      expect(
+        (await readCachedSnapshot(File('${dir.path}/snapshot.json')))['ended'],
+        isTrue,
+      );
+      expect(model.notesFor(model.meeting('damaged')!), 'pending draft');
+      expect(await File('${dir.path}/0.pcm').readAsBytes(), [1, 0]);
+      expect(
+        host.calls.where((call) => call.endsWith('/snapshot')),
+        unorderedEquals([
+          'GET /meetings/damaged/snapshot',
+          'GET /meetings/truncated/snapshot',
+        ]),
+      );
+      model.viewedMeetingId = synced;
+      await model.refresh();
+      expect(model.notesFor(model.meeting(synced)!), host.notes);
+      final draft = File('${root.path}/recordings/$synced/phone-notes.json');
+      expect((await readPhoneDraft(draft))?['base'], host.notes);
+      expect(host.calls.where((call) => call.endsWith('/notes')), [
+        'GET /desktop-meetings/$synced/notes',
+      ]);
+      await writeJson(draft, {'text': '', 'base': host.notes});
+      expect((await readPhoneDraft(draft))?['text'], '');
+      for (final segment in [
+        null,
+        {'start_ms': 'broken'},
+      ]) {
+        final invalid = File('${dir.path}/snapshot.json');
+        await writeJson(invalid, {
+          'segments': [segment],
+        });
+        expect(await readCachedSnapshot(invalid), isEmpty);
+      }
+    },
+  );
+
   test(
     'missing committed chunks are rejected without changing audio',
     () async {
@@ -665,6 +825,117 @@ void main() {
             .setMockMethodCallHandler(channel, null);
         await root.delete(recursive: true);
       }
+    },
+  );
+
+  test(
+    'temporary highlight errors do not block task updates or snapshot repair',
+    () async {
+      final root = await Directory.systemTemp.createTemp('brevia-marks-');
+      addTearDown(() => root.delete(recursive: true));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      const id = 'b46cbe75-c097-436b-9322-55c336203f38';
+      final dir = await Directory(
+        '${root.path}/recordings/$id',
+      ).create(recursive: true);
+      final store = RecordingStore(dir, {
+        'id': id,
+        'computer': 'test',
+        'state': 'ended',
+        'finished': true,
+        'marks': [
+          {'id': 'one', 'sample': 0, 'note': 'retry'},
+        ],
+      });
+      await store.save();
+      final file = File('${dir.path}/snapshot.json');
+      await writeJson(file, {
+        'task': {'state': 'running'},
+      });
+      final host = SyncConnection()
+        ..notes = 'rebuilt'
+        ..taskState = 'done'
+        ..markError = DesktopHttpException(500, 'unavailable');
+      final phone = AppModel()..desktop = host;
+      addTearDown(phone.dispose);
+      await phone.refresh();
+      expect(phone.meeting(id)?['snapshot']['task']['state'], 'done');
+      await file.writeAsString('{');
+      await phone.refresh();
+      expect((await readCachedSnapshot(file))['notes'], 'rebuilt');
+      expect(
+        (await RecordingStore.metadata(dir))['marks'][0]['synced'],
+        isNull,
+      );
+      host.markError = null;
+      await phone.refresh();
+      expect(
+        (await RecordingStore.metadata(dir))['marks'][0]['synced'],
+        isTrue,
+      );
+      expect(host.calls.where((c) => c.endsWith('/marks')), hasLength(3));
+      await store.save();
+      host.markError = MeetingDeletedException();
+      phone.viewedMeetingId = id;
+      await phone.refresh();
+      expect((await RecordingStore.metadata(dir))['remoteDeleted'], isTrue);
+      expect(host.calls.last, 'POST /meetings/$id/marks');
+    },
+  );
+
+  test(
+    'a rejected highlight retains its full text, audio receipt and independent retry',
+    () async {
+      final root = await Directory.systemTemp.createTemp('brevia-highlight-');
+      addTearDown(() => root.delete(recursive: true));
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      const id = 'b46cbe75-c097-436b-9322-55c336203f38';
+      final dir = await Directory(
+        '${root.path}/recordings/$id',
+      ).create(recursive: true);
+      final note = '${'a' * 199}e\u0301';
+      final store = RecordingStore(dir, {
+        'id': id,
+        'created': '2026-12-01',
+        'computer': 'test',
+        'state': 'ended',
+        'marks': [
+          {'id': 'first', 'sample': 0, 'note': note},
+          {'id': 'second', 'sample': 1, 'note': 'ok'},
+        ],
+      });
+      await store.append(Uint8List.fromList([1, 0, 2, 0]));
+      final host = SyncConnection()..acknowledgesReceipt = true;
+      final engine = RecordingEngine(store, host, (_) {});
+      await engine.sync();
+      await engine.dispose();
+      final meta = await RecordingStore.metadata(dir);
+      expect(meta['finished'], isTrue);
+      expect(meta['marks'][0]['note'], note);
+      expect(meta['marks'][0]['synced'], isFalse);
+      expect(meta['marks'][1]['synced'], isTrue);
+      final phone = AppModel()..desktop = host;
+      addTearDown(phone.dispose);
+      await phone.refresh();
+      expect(host.calls.where((call) => call.endsWith('/marks')), hasLength(2));
+      await phone.retryMark(id, 'first', 'é');
+      final fixed = await RecordingStore.metadata(dir);
+      expect(fixed['marks'][0]['note'], 'é');
+      expect(fixed['marks'][0]['synced'], isTrue);
+      expect(host.calls.where((call) => call.endsWith('/end')), hasLength(1));
+      expect(
+        host.calls.where((call) => call.endsWith('/chunks')),
+        hasLength(1),
+      );
+      expect(host.calls.where((call) => call.endsWith('/marks')), hasLength(3));
     },
   );
 
@@ -915,6 +1186,9 @@ void main() {
 
 class SyncConnection extends DesktopConnection {
   final List<String> calls = [];
+  String? notes;
+  String? taskState;
+  Exception? markError;
   bool deleted = false, rejectPrepare = false;
   bool loseChunkAck = false, loseEndAck = false;
   bool acknowledgesReceipt = false, processingFinished = true;
@@ -927,10 +1201,19 @@ class SyncConnection extends DesktopConnection {
     payloads.add(data);
     if (rejectPrepare && route == '/prepare') throw HttpException('not ready');
     if (deleted) throw MeetingDeletedException();
+    if (route.endsWith('/notes')) return {'notes': notes, 'revision': 'new'};
+    if (route.endsWith('/marks') && markError != null) throw markError!;
+    if (route.endsWith('/marks') &&
+        ((data as Map)['note'] as String).runes.length > 200) {
+      // 模拟仍按码点限制长度的旧版电脑。
+      throw DesktopHttpException(400, 'Too long');
+    }
     if (route.endsWith('/snapshot')) {
       return {
         'next': next,
         'samples': samples,
+        if (notes != null) 'notes': notes,
+        if (taskState != null) 'task': {'state': taskState},
         'ended': true,
         'finished': processingFinished,
         'received': acknowledgesReceipt && next > 0,

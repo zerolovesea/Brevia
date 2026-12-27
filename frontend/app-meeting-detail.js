@@ -64,6 +64,30 @@ function meetingPlaybackPath(meeting) {
   );
 }
 
+function resetDetailEditing(meeting) {
+  uiData.detail.refineState = 'idle';
+  uiData.detail.notesEditing = false;
+  uiData.detail.notesSaveState = 'saved';
+  uiData.detail.summarySaveState = 'saved';
+  detailNotesEditor?.destroy();
+  detailNotesEditor = null;
+  inlineSummaryEditor?.destroy();
+  inlineSummaryEditor = null;
+  uiData.detail.summaryDraft = undefined;
+  uiData.detail.summaryEditBase = undefined;
+  uiData.detail.summaryEditing = false;
+  uiData.detail.transcriptEditing = false;
+  uiData.detail.transcriptSaveState = 'saved';
+  uiData.detail.transcriptEditEntries = undefined;
+  uiData.detail.transcriptErrors = {};
+  uiData.detail.transcriptDraft = {};
+  detailActiveTab = 'summary';
+  uiData.detail.transcriptVersion = 'refined';
+  uiData.detail.transcriptSearch = '';
+  uiData.detail.transcriptSpeaker = '';
+  uiData.detail.translationTarget = meeting?.target_language || '';
+}
+
 function applyBackendDetail(meeting) {
   document.querySelector('#detail-view .detail-title .eyebrow').textContent =
     meeting.tags?.includes('手机麦克风')
@@ -84,28 +108,7 @@ function applyBackendDetail(meeting) {
   currentMeetingDetail = meeting;
   // 仅在切换会议时重置详情页交互状态（激活 tab、精修状态、笔记编辑）；
   // 同一会议的后端刷新不得覆盖用户正在进行的操作。
-  if (!sameDetail) {
-    uiData.detail.refineState = 'idle';
-    uiData.detail.notesEditing = false;
-    uiData.detail.notesSaveState = 'saved';
-    uiData.detail.summarySaveState = 'saved';
-    detailNotesEditor?.destroy();
-    detailNotesEditor = null;
-    inlineSummaryEditor?.destroy();
-    inlineSummaryEditor = null;
-    uiData.detail.summaryDraft = undefined;
-    uiData.detail.summaryEditing = false;
-    uiData.detail.transcriptEditing = false;
-    uiData.detail.transcriptSaveState = 'saved';
-    uiData.detail.transcriptEditEntries = undefined;
-    uiData.detail.transcriptErrors = {};
-    uiData.detail.transcriptDraft = {};
-    detailActiveTab = 'summary';
-    uiData.detail.transcriptVersion = 'refined';
-    uiData.detail.transcriptSearch = '';
-    uiData.detail.transcriptSpeaker = '';
-    uiData.detail.translationTarget = meeting.target_language || '';
-  }
+  if (!sameDetail) resetDetailEditing(meeting);
   const { revision, segments: ordered } = latestTranscriptSegments(meeting);
   const speakerNames = new Map(meeting.speakers.map((speaker) => [speaker.id, speaker.name]));
   const original =
@@ -199,6 +202,7 @@ function applyBackendDetail(meeting) {
   document.querySelector('#detail-meta').innerHTML =
     `<span>${dateField}</span><span>${interfaceIcon('clock')}${Math.max(1, Math.round((meeting.duration_ms || 0) / 60000))} ${escapeHtml(t('分钟'))}</span><span>${interfaceIcon('folder')}${escapeHtml(getWorkspaceName(meeting.workspace_id || ''))}</span>`;
   progress.max = Math.max(1, Math.ceil(meeting.duration_ms / 1000));
+  let playbackReady;
   if (!sameMeeting) {
     followPlaybackTranscript = true;
     playbackStarted = false;
@@ -210,7 +214,7 @@ function applyBackendDetail(meeting) {
     playerAudio.removeAttribute('src');
     playerAudio.load();
     if (audioPath)
-      window.brevia
+      playbackReady = window.brevia
         .audioUrl(audioPath)
         .then((url) => {
           if (
@@ -233,4 +237,5 @@ function applyBackendDetail(meeting) {
     document
       .querySelector('.transcript-body')
       ?.scrollTo({ top: transcriptScrollTop, behavior: 'instant' });
+  return playbackReady;
 }

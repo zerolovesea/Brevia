@@ -1,43 +1,51 @@
 /* 桌面工作台独立于官网演示；业务状态与跨端数据继续由原控制器管理。 */
 :root {
+  --tool-width: 48px;
   --color-black: #171717;
   --color-link: #171717;
-  --color-surface: #ffffff;
-  --color-overlay: #ffffff;
-  --color-navigation: #fafafa;
-  --color-selected: #eeeeee;
-  --color-line: #e5e5e5;
-  --color-text: #171717;
+  --color-surface: white;
+  --color-overlay: #fff;
+  --color-navigation: #f2f2f3;
+  --color-selected: #e2e2e5;
+  --color-line: #e6e6e8;
+  --color-text: #1b1b1e;
   --color-text-strong: #0a0a0a;
   --color-text-body: #333333;
-  --color-text-muted: #696969;
+  --color-text-muted: #686a70;
   --color-text-subtle: #737373;
   --color-text-faint: #737373;
   --color-text-inverse: #ffffff;
   --control-height: 32px;
   --control-radius: 6px;
   --menu-row-height: 32px;
-  --desktop-sidebar: 260px;
   --desktop-input-border: #d4d4d4;
   --desktop-shadow: 0 8px 24px #00000012;
+  --library-well: #f8f8f9;
+  --library-edge: #dddde0;
+  --library-action: #242426;
+  --library-link: #266dae;
 }
 html[data-theme="dark"] {
   --color-black: #e5e5e5;
   --color-link: #f0f0f0;
-  --color-surface: #0a0a0a;
-  --color-overlay: #171717;
-  --color-navigation: #171717;
-  --color-selected: #2a2a2a;
-  --color-line: #2b2b2b;
-  --color-text: #f0f0f0;
+  --color-surface: #141414;
+  --color-overlay: #252525;
+  --color-navigation: #202020;
+  --color-selected: #404040;
+  --color-line: #323234;
+  --color-text: #f6f4ef;
   --color-text-strong: #fafafa;
   --color-text-body: #d4d4d4;
-  --color-text-muted: #acacac;
+  --color-text-muted: #aaa;
   --color-text-subtle: #a3a3a3;
   --color-text-faint: #a3a3a3;
   --color-text-inverse: #171717;
   --desktop-input-border: #404040;
   --desktop-shadow: 0 8px 24px #00000040;
+  --library-well: #1f1f20;
+  --library-edge: #3b3b3d;
+  --library-action: #fcf3df;
+  --library-link: #92c8ff;
 }
 html,
 body {
@@ -60,7 +68,7 @@ body {
   scrollbar-color: transparent transparent;
   caret-color: var(--color-text);
 }
-.is-scrolling {
+[data-scrolling] {
   scrollbar-color: color-mix(in srgb, var(--color-text) 20%, transparent) transparent;
 }
 button,
@@ -74,8 +82,7 @@ button:focus-visible,
 a:focus-visible,
 [tabindex="0"]:focus-visible {
   background-color: var(--color-selected);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none;
 }
 button:disabled {
   cursor: default;
@@ -171,10 +178,15 @@ textarea,
   overflow: hidden;
   transition: none;
 }
-#desktop-app:is(.is-library-hidden, .is-settings-view) {
+#desktop-app.is-library-hidden {
   --desktop-sidebar: 0px;
 }
+/* 设置页只让出网格列，隐藏的会议树保持原宽，避免整列文字重新排版。 */
+#desktop-app.is-settings-view {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
 #desktop-app .sidebar.library-panel {
+  --library-inset: 10px;
   grid-column: 1;
   grid-row: 1;
   display: flex;
@@ -184,10 +196,9 @@ textarea,
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 44px 12px 10px;
+  padding: 46px var(--library-inset) 8px;
   gap: 0;
   border: 0;
-  border-right: 1px solid var(--color-line);
   background: var(--color-navigation);
   overflow: hidden;
   z-index: 31;
@@ -195,51 +206,10 @@ textarea,
 #desktop-app:is(.is-library-hidden, .is-settings-view) .sidebar {
   visibility: hidden;
   padding-inline: 0;
-  border: 0;
-}
-#desktop-app .sidebar::after {
-  display: none;
 }
 /* 会议导航：搜索与创建是命令区，会议树独立滚动。 */
-#desktop-app .navigation-sidebar {
-  padding: 42px 12px 8px;
-}
 #desktop-app .navigation-brand {
-  display: flex;
-  align-items: center;
-  height: 38px;
-  flex: none;
-  margin: 0 0 12px;
-}
-#desktop-app .navigation-brand .brand {
-  display: flex;
-  align-items: center;
-  width: auto;
-  min-height: 28px;
-  margin: 0;
-  padding: 0 7px;
-  gap: 8px;
-  border-radius: 6px;
-  background: transparent;
-}
-#desktop-app .navigation-brand .brand-mark {
-  display: block;
-  width: 19px;
-  height: 19px;
-}
-#desktop-app .navigation-brand .brand-mark img {
-  width: 100%;
-  height: 100%;
-}
-#desktop-app .navigation-brand .brand-name {
-  display: block;
-  width: 58px;
-  height: 18px;
-}
-#desktop-app .brand-name img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+  display: contents;
 }
 #desktop-app .sidebar .interface-icon {
   width: 16px;
@@ -247,9 +217,10 @@ textarea,
   flex: none;
 }
 #desktop-app .navigation-search {
+  order: -1;
   display: flex;
   flex: none;
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   padding: 0;
   border: 0;
 }
@@ -260,17 +231,20 @@ textarea,
 #desktop-app .navigation-search .search {
   display: flex;
   align-items: center;
-  height: 34px;
+  height: 36px;
   min-height: 34px;
-  padding: 0 9px;
+  padding: 0 11px;
   gap: 7px;
   border: 1px solid transparent;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-text) 5%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--color-text) 6%, transparent);
+  transition:
+    background-color var(--motion-state),
+    border-color var(--motion-state);
 }
 #desktop-app .navigation-search .search:focus-within {
   background: var(--color-surface);
-  border-color: var(--desktop-input-border);
+  border-color: var(--library-edge);
 }
 #desktop-app .navigation-search input {
   min-width: 0;
@@ -283,7 +257,7 @@ textarea,
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  font-size: 12px;
+  font-size: 14px;
 }
 #desktop-app .navigation-search .sidebar-search {
   display: flex;
@@ -300,7 +274,11 @@ textarea,
   display: block;
   font: 10px system-ui;
   white-space: nowrap;
-  color: var(--color-text-subtle);
+}
+#desktop-app .navigation-search kbd,
+#desktop-app .navigation-search input,
+#desktop-app .navigation-search input::placeholder {
+  color: color-mix(in srgb, var(--color-text-muted) 90%, var(--color-text));
 }
 #desktop-app .search-clear {
   width: 20px;
@@ -311,9 +289,12 @@ textarea,
 }
 #desktop-app .navigation-actions {
   display: flex;
-  gap: 2px;
   flex: none;
-  margin: 0 0 0 auto;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 16px;
+  border-bottom: 1px solid var(--library-edge);
+  padding: 0 0 14px;
 }
 #desktop-app .navigation-actions button {
   display: flex;
@@ -332,17 +313,16 @@ textarea,
 }
 #desktop-app .navigation-actions :is(.new-meeting, .import-recording) {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 100%;
+  height: 34px;
   min-height: 32px;
-  padding: 8px;
-}
-#desktop-app .navigation-actions :is(.new-meeting-label, .import-recording-label) {
-  display: none;
+  font-size: 14px;
+  padding: 8px 11px;
+  gap: 10px;
 }
 #desktop-app .navigation-actions :is(.new-meeting-icon, .import-recording-icon) {
   opacity: 1;
-  visibility: visible;
+  visibility: inherit;
   max-width: none;
   margin: 0;
   width: auto;
@@ -350,16 +330,33 @@ textarea,
 #desktop-app .navigation-actions button:hover {
   background: var(--color-selected);
 }
-#desktop-app .navigation-library-heading {
-  display: flex;
+/* 标题和文件夹共享两列操作位，系统保留滚动条时也对齐。 */
+#desktop-app .library-panel {
+  --workspace-action: 26px;
+}
+#desktop-app :is(.navigation-library-heading, .sidebar-workspace-header) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, var(--workspace-action));
   align-items: center;
-  gap: 4px;
+  gap: 0;
+}
+#desktop-app .navigation-library-heading {
   flex: none;
-  margin: 0 4px 5px;
+  margin: 0 -10px 6px 0;
+  padding-right: 10px;
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 #desktop-app .workspace-container {
-  flex: 1;
+  grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
+}
+#desktop-app :is(#meeting-selection-toggle, .sidebar-workspace-edit) {
+  grid-area: 1 / 2;
+  align-self: center;
+}
+#desktop-app .sidebar-workspace-add {
+  grid-area: 1 / 3;
 }
 #desktop-app .workspace-subnav,
 #desktop-app .workspace-subnav-content {
@@ -385,29 +382,24 @@ textarea,
   align-items: center;
   gap: 4px;
   width: auto;
+  max-width: calc(100% - 2 * var(--workspace-action));
   min-height: 24px;
-  padding: 0 4px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 0;
   background: none;
   font-size: 11px;
   font-weight: 500;
-  color: var(--color-text-subtle);
+  color: var(--color-text-muted);
 }
-#desktop-app .workspace-selector svg {
-  width: 12px;
-  height: 12px;
+#desktop-app .workspace-selector:is(:hover, [aria-expanded="true"]) {
+  background: var(--color-selected);
+  color: var(--color-text);
 }
-#desktop-app :is(.new-workspace, #meeting-selection-toggle) {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 4px;
-  border: 0;
-  background: none;
-  font-size: 0;
-  border-radius: 5px;
+#desktop-app .workspace-selector span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #desktop-app #meeting-selection-toggle[aria-pressed="true"] {
   background: var(--color-selected);
@@ -415,15 +407,16 @@ textarea,
 #desktop-app .meeting-list {
   display: block;
   flex: 1;
+  width: calc(var(--desktop-sidebar) - var(--library-inset));
   min-height: 0;
-  margin: 0 -10px 0 0;
-  padding: 0 10px 12px 0;
+  margin: 0;
+  padding: 0 var(--library-inset) 12px 0;
   scrollbar-gutter: stable;
   scrollbar-color: transparent transparent;
   overflow-y: auto;
   overflow-x: hidden;
 }
-#desktop-app .meeting-list.is-scrolling {
+#desktop-app .meeting-list[data-scrolling] {
   scrollbar-color: color-mix(in srgb, var(--color-text) 20%, transparent) transparent;
 }
 #desktop-app .sidebar-workspace {
@@ -435,18 +428,15 @@ textarea,
   margin-bottom: 1px;
 }
 #desktop-app .sidebar-workspace-header {
-  display: flex;
-  align-items: center;
   position: relative;
-  gap: 0;
   min-height: 28px;
 }
 #desktop-app .sidebar-workspace-toggle {
+  grid-area: 1 / 1;
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 7px;
-  width: 0;
+  width: 100%;
   min-width: 0;
   min-height: 28px;
   margin: 0;
@@ -458,6 +448,10 @@ textarea,
   font-size: 12px;
   font-weight: 450;
 }
+#desktop-app .sidebar-workspace-toggle:is(:hover, :focus-visible),
+#desktop-app .navigation-meeting .more:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: color-mix(in srgb, var(--color-text) 8%, transparent);
+}
 #desktop-app .sidebar-workspace-toggle .workspace-label {
   flex: 1;
   min-width: 0;
@@ -466,40 +460,64 @@ textarea,
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#desktop-app .sidebar-workspace-toggle > .interface-icon:first-child {
-  width: 10px;
-  height: 10px;
-  transition: rotate 160ms ease;
+#desktop-app .workspace-folder {
+  display: grid;
+  flex: none;
+  color: #9283da;
 }
-#desktop-app .sidebar-workspace-toggle[aria-expanded="true"] > .interface-icon:first-child {
-  rotate: 90deg;
+#desktop-app .workspace-folder .interface-icon {
+  grid-area: 1 / 1;
+  width: 18px;
+  height: 18px;
+  transition: opacity var(--motion-feedback) var(--motion-ease-out);
+}
+#desktop-app .sidebar-workspace-toggle[aria-expanded="true"] .workspace-folder svg:first-child,
+#desktop-app .sidebar-workspace-toggle[aria-expanded="false"] .workspace-folder svg:last-child {
+  opacity: 0;
 }
 #desktop-app .sidebar-workspace-toggle[aria-pressed="true"] .workspace-label {
   color: var(--color-text);
   font-weight: 550;
 }
-#desktop-app .sidebar-workspace-header:has(.sidebar-workspace-edit) .workspace-label {
-  padding-inline-end: 16px;
-}
-#desktop-app .sidebar-workspace-edit {
-  position: absolute;
-  inset-inline-end: 0;
-  opacity: 0;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
+#desktop-app
+  :is(.new-workspace, #meeting-selection-toggle, .sidebar-workspace-add, .sidebar-workspace-edit) {
+  width: var(--workspace-action);
+  min-height: var(--workspace-action);
+  height: var(--workspace-action);
+  margin: 0;
+  font-size: 0;
+  display: grid;
+  place-items: center;
   padding: 4px;
   background: none;
   border: 0;
+  border-radius: 7px;
+  color: var(--color-text-muted);
+  transition:
+    opacity var(--motion-state),
+    background var(--motion-state);
+}
+#desktop-app .sidebar-workspace-edit {
+  opacity: 0;
 }
 #desktop-app .sidebar-workspace-header:is(:hover, :focus-within) .sidebar-workspace-edit {
   opacity: 1;
+}
+#desktop-app
+  :is(
+    .new-workspace,
+    #meeting-selection-toggle,
+    .sidebar-workspace-add,
+    .sidebar-workspace-edit
+  ):is(:hover, :focus-visible) {
+  background: var(--color-selected);
+  color: var(--color-text);
 }
 #desktop-app .sidebar-workspace-empty {
   margin: 3px 0 8px;
   padding: 4px 28px;
   font-size: 11px;
-  color: var(--color-text-subtle);
+  color: var(--color-text-muted);
 }
 #desktop-app .navigation-meeting {
   display: grid;
@@ -513,7 +531,8 @@ textarea,
   border-radius: 6px;
   cursor: pointer;
 }
-#desktop-app .navigation-meeting:is(:hover, .is-current, [aria-selected="true"]) {
+#desktop-app .navigation-meeting:is(:hover, [aria-selected="true"]),
+#desktop-app .meeting-list:not(.is-selecting) .navigation-meeting.is-current {
   background: var(--color-selected);
 }
 #desktop-app
@@ -588,24 +607,20 @@ textarea,
 #desktop-app .navigation-meeting:is(:hover, :focus-within, .is-current) .more {
   opacity: 1;
 }
-#desktop-app .navigation-meeting:has(.meeting-row-checkbox:not([hidden])) {
+#desktop-app .meeting-list:not(.is-selecting) .meeting-row-checkbox {
+  display: none;
+}
+#desktop-app .meeting-list.is-selecting .navigation-meeting {
   grid-template-columns: 16px minmax(0, 1fr) 22px;
   gap: 7px;
   padding-left: 6px;
 }
-#desktop-app .navigation-meeting:has(.meeting-row-checkbox:not([hidden])) .meeting-main {
+#desktop-app .meeting-list.is-selecting .navigation-meeting .meeting-main {
   grid-column: 2;
 }
 #desktop-app .meeting-row-checkbox {
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  padding: 0;
   grid-column: 1;
   grid-row: 1;
-  accent-color: var(--color-text);
-  border: 1px solid var(--desktop-input-border);
-  border-radius: 4px;
 }
 #desktop-app .navigation-footer {
   display: flex;
@@ -666,12 +681,14 @@ textarea,
 #desktop-app [data-batch-all-label] {
   display: none;
 }
-#desktop-app .batch-toolbar input {
+/* 勾和半选横线使用全局复选框的同一套图形，侧栏只调整尺寸。 */
+#desktop-app :is(.meeting-row-checkbox, #batch-select-all) {
   width: 14px;
   height: 14px;
   min-height: 14px;
   margin: 0;
-  accent-color: var(--color-text);
+  padding: 1px;
+  border-radius: 4px;
 }
 #desktop-app .batch-toolbar strong {
   flex: 1;
@@ -696,6 +713,7 @@ textarea,
   font-size: 0;
   background: transparent;
 }
+#desktop-app .batch-actions button[aria-expanded="true"],
 #desktop-app .batch-actions button:hover {
   background: var(--color-surface);
 }
@@ -794,8 +812,7 @@ textarea,
 #desktop-app .sidebar .processing-card > strong:has(.task-progress-label) {
   display: flex;
 }
-#desktop-app .sidebar .task-card-progress,
-#desktop-app .sidebar .mini-playback-controls {
+#desktop-app .sidebar .task-card-progress {
   display: flex;
   margin-left: 26px;
 }
@@ -810,6 +827,7 @@ textarea,
   padding: 0;
   display: grid;
   grid-template-rows: 40px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
 #desktop-app .window-bar {
@@ -828,54 +846,31 @@ textarea,
 #desktop-app .workspace > .view {
   grid-row: 2;
 }
-#desktop-app:is(.is-library-hidden, .is-settings-view) .window-bar {
+#desktop-app.is-settings-view .window-bar {
   padding-left: 80px;
 }
 #desktop-app.is-settings-view #library-toggle {
   display: none;
 }
-#desktop-app .window-bar .traffic {
-  display: none;
-}
-#desktop-app .window-wordmark {
-  display: none;
-}
 #desktop-app .window-bar #crumb {
-  visibility: visible;
   font-size: 12px;
   color: var(--color-text-muted);
 }
-#desktop-app .window-actions {
-  margin-left: auto;
-  gap: 8px;
-}
-#desktop-app .window-actions #app-version {
-  display: none;
+#desktop-app.is-settings-view #settings-view.active {
+  margin-left: var(--tool-width);
 }
 body:has(#desktop-app) .settings-page {
-  left: 0;
+  left: var(--tool-width);
   top: 40px;
   bottom: 24px;
-}
-body:has(#desktop-app.is-library-hidden) .settings-page {
-  left: 0;
 }
 @media (max-width: 1050px) {
   #desktop-app {
     --desktop-sidebar: 240px;
   }
-  #desktop-app:is(.is-library-hidden, .is-settings-view) {
-    --desktop-sidebar: 0px;
-  }
-  body:has(#desktop-app) .settings-page {
-    left: 0;
-  }
-  body:has(#desktop-app.is-library-hidden) .settings-page {
-    left: 0;
-  }
 }
 
-/* 与 Orca 一样，状态摘要留在单行底栏，操作面板向上展开。 */
+/* 底部状态栏及后台回放 */
 #desktop-statusbar {
   grid-column: 1 / -1;
   grid-row: 2;
@@ -1033,42 +1028,28 @@ body:has(.onboarding-page) #desktop-statusbar {
 #desktop-statusbar .task-summary[aria-expanded="true"] > :last-child {
   transform: rotate(180deg);
 }
-#desktop-app .window-actions :is(.window-settings, #open-glossary) {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  margin: 0;
-  padding: 3px 8px;
-  border: 0;
-  border-radius: 6px;
-  color: var(--color-text-body);
+#desktop-app.is-settings-view,
+#desktop-app.is-settings-view .workspace {
   background: var(--color-navigation);
-  font-size: 12px;
-  -webkit-app-region: no-drag;
 }
-#desktop-app .window-actions :is(.window-settings, #open-glossary):hover {
-  background: var(--color-selected);
-}
-#desktop-app .window-settings .interface-icon {
-  width: 16px;
-  height: 16px;
-}
-#desktop-app.is-settings-view .window-settings {
-  display: none;
+#desktop-app.is-settings-view:not(.is-library-hidden) .navigation-brand .brand {
+  visibility: visible;
 }
 #desktop-app .showing-trash .navigation-library-heading .workspace-container {
-  visibility: hidden;
+  display: none;
 }
 #desktop-app .showing-trash .navigation-library-heading {
-  margin-bottom: 0;
+  grid-template-columns: minmax(0, 1fr) var(--workspace-action);
 }
 #desktop-app .showing-trash #trash-back {
-  align-self: flex-start;
-  margin: -26px 0 6px;
+  grid-area: 1 / 1;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
   padding: 4px 8px;
   min-height: 26px;
-  z-index: 1;
+  white-space: normal;
 }
 #desktop-app .showing-trash .library-group {
   display: none;
@@ -1092,4 +1073,611 @@ body:has(.onboarding-page) #desktop-statusbar {
   outline: 1px dashed var(--color-text-muted);
   outline-offset: -1px;
   border-radius: 6px;
+}
+#desktop-app:not(.is-settings-view) {
+  background: var(--color-navigation);
+  grid-template-columns: var(--tool-width) var(--desktop-sidebar) minmax(0, 1fr);
+}
+#desktop-app .window-bar .cause-toggle,
+#desktop-app.is-settings-view
+  :is(.document-new, .document-tab button, .document-tab > span:first-child) {
+  display: none;
+}
+.library-date,
+.library-chrome,
+.library-file {
+  display: none;
+}
+#desktop-app:not(.is-settings-view) {
+  & .sidebar.library-panel {
+    grid-column: 2;
+  }
+  & .library-chrome {
+    position: fixed;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    z-index: 32;
+    top: 0;
+    left: 0;
+    width: calc(var(--desktop-sidebar) + var(--tool-width));
+    height: 41px;
+    padding-right: 8px;
+    -webkit-app-region: drag;
+  }
+  & .window-bar {
+    z-index: 33;
+  }
+  & #library-toggle {
+    position: fixed;
+    left: 80px;
+    top: 8px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  /* 收起会议树后让系统窗口按钮、侧栏开关和标签共享完整的标题栏。 */
+  &.is-library-hidden .workspace {
+    grid-template-rows: 0 minmax(0, 1fr);
+    margin-top: 46px;
+    height: calc(100dvh - 72px);
+  }
+  &.is-library-hidden .window-bar {
+    position: fixed;
+    inset: 0 6px auto 0;
+    height: 46px;
+    padding-left: 118px;
+    background: var(--color-navigation);
+    border-bottom: 0;
+  }
+  & #library-toggle:hover {
+    background: var(--color-selected);
+  }
+}
+#desktop-app .sidebar {
+  & .navigation-meeting .meeting-main:not(:has(.meeting-title-rename)) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  & .navigation-meeting .meeting-main h2 {
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 430;
+  }
+  & .navigation-meeting .library-file {
+    display: grid;
+    flex: none;
+  }
+  & .navigation-meeting .library-file svg {
+    width: 16px;
+    height: 16px;
+  }
+  & .sidebar-workspace-toggle[aria-expanded="true"] {
+    font-weight: 560;
+  }
+  & .navigation-meeting.is-current:not(:hover, :focus-within) .more:not([aria-expanded="true"]) {
+    opacity: 0;
+  }
+  & .navigation-meeting:has(.meeting-title-rename) .library-file {
+    display: none;
+  }
+  & .navigation-meeting .library-activity {
+    grid-area: 1/1;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  & .navigation-meeting .library-activity:not(:empty) ~ time.library-date,
+  & .navigation-meeting:is(:hover, :focus-within) .library-activity {
+    display: none;
+  }
+  & .library-activity .bv-radial-progress {
+    --bv-size: 16px;
+    --bv-thickness: 2.5px;
+    color: var(--color-text);
+    background-color: var(--color-line);
+  }
+  & .library-activity .interface-icon {
+    color: #dc6856;
+  }
+  & .navigation-meeting .navigation-meeting-signal:has(+ h2) {
+    display: none;
+  }
+  & .navigation-meeting.is-paused .navigation-meeting-signal {
+    display: block;
+  }
+  & .navigation-meeting:has(.library-activity:empty) .navigation-meeting-signal {
+    display: block;
+  }
+  & .navigation-meeting .meeting-main:has(.meeting-title-rename) {
+    display: block;
+  }
+  & .navigation-meeting .library-file {
+    color: var(--color-text);
+  }
+  & .meeting-list:not(.is-selecting) .navigation-meeting.is-current {
+    background: var(--color-selected);
+  }
+}
+#desktop-app:not(.is-settings-view) {
+  & .sidebar .navigation-actions :is(.new-meeting, .import-recording):not(:hover, :focus-visible) {
+    background: transparent;
+  }
+  & .navigation-actions :is(.new-meeting-label, .import-recording-label) {
+    display: block;
+    width: auto;
+    max-width: none;
+    opacity: 1;
+    visibility: inherit;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  &:lang(fr) .navigation-actions .import-recording {
+    font-size: 12px;
+    gap: 6px;
+    padding-inline: 6px;
+  }
+  & #recently-deleted {
+    font-size: 14px;
+    color: var(--color-text);
+    gap: 10px;
+  }
+  & #recently-deleted svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+#desktop-app .sidebar {
+  & .sidebar-workspace {
+    margin-bottom: 7px;
+  }
+  & .sidebar-workspace-header {
+    padding-inline-start: 3px;
+  }
+  & .sidebar-workspace-toggle {
+    min-height: 34px;
+    font-size: 14px;
+    gap: 9px;
+    color: var(--color-text);
+  }
+  & .sidebar-workspace:nth-child(3n + 2) .workspace-folder {
+    color: #ca922e;
+  }
+  & .sidebar-workspace:nth-child(3n + 3) .workspace-folder {
+    color: #659ae1;
+  }
+  & .navigation-meeting {
+    min-height: 35px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 2px 6px 2px 23px;
+    transition: background-color 0.15s;
+  }
+  & .navigation-meeting:has(.meeting-title-rename) {
+    grid-template-columns: minmax(0, 1fr);
+    padding-inline: 2px;
+  }
+  & .navigation-meeting .meeting-actions {
+    grid-column: 2;
+    display: grid;
+    justify-items: end;
+    width: auto;
+    max-width: 85px;
+  }
+  & .meeting-list.is-selecting .navigation-meeting .meeting-actions {
+    grid-column: 3;
+  }
+  & .navigation-meeting .meeting-actions :is(.more, time) {
+    grid-area: 1/1;
+  }
+  & .navigation-meeting .library-date {
+    display: block;
+    font-size: 12px;
+    color: var(--color-text-muted);
+    line-height: 22px;
+    pointer-events: none;
+    transition: opacity 0.15s;
+  }
+  & .meeting-list.is-selecting .navigation-meeting .library-date,
+  & .navigation-meeting:is(:hover, :focus-within, :has(.more[aria-expanded="true"])) .library-date {
+    opacity: 0;
+  }
+  & .navigation-meeting .more[aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+#desktop-app:not(.is-settings-view) {
+  & .workspace {
+    grid-column: 3;
+    height: calc(100dvh - 31px);
+    margin: 5px 6px 0 4px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 11px;
+    color: var(--color-text);
+  }
+  & .window-bar {
+    padding: 0 10px;
+    border-bottom: 1px solid var(--color-line);
+    gap: 10px;
+  }
+
+  & .document-tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: clamp(165px, 15vw, 220px);
+    max-width: 60%;
+    border-radius: 8px;
+    background: var(--color-selected);
+    padding: 0 4px 0 11px;
+    height: 30px;
+  }
+  & .document-tab > span:first-child {
+    color: var(--color-text-muted);
+  }
+  & .document-tab #crumb {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  & .document-tab button,
+  & .document-new,
+  & .cause-toggle {
+    border: 0;
+    background: none;
+    box-shadow: none;
+    width: 26px;
+    height: 26px;
+    min-height: 26px;
+  }
+  & :is(.document-tab button, .document-new, .cause-toggle):hover {
+    background: color-mix(in srgb, var(--color-text) 8%, transparent);
+  }
+  & .cause-toggle {
+    margin-left: auto;
+  }
+  &:has(#detail-view.active .evidence-cause-tree) .cause-toggle {
+    display: flex;
+  }
+  & .cause-toggle[aria-expanded="true"] {
+    color: var(--color-text);
+  }
+
+  & #desktop-statusbar {
+    border: 0;
+  }
+}
+/* 设置与会议共用同一列工具，切换页面时保留位置。 */
+#desktop-app {
+  & .navigation-brand .brand {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+    margin: 0;
+    border-radius: 6px;
+    background: transparent;
+    position: fixed;
+    left: 7px;
+    top: 49px;
+    z-index: 34;
+    width: 34px;
+    height: 34px;
+    padding: 4px;
+    gap: 0;
+  }
+  & .navigation-brand .brand-mark {
+    display: block;
+    position: static;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  &.is-library-hidden .window-actions {
+    top: 45px;
+    padding-top: 4px;
+  }
+  & .window-actions [data-home-minutes] {
+    order: -4;
+  }
+  & .window-actions svg {
+    width: 18px;
+    height: 18px;
+  }
+  &:has(#mobile-nav.is-connected) [data-home-device]:after {
+    position: absolute;
+    content: "";
+    width: 6px;
+    height: 6px;
+    right: 1px;
+    bottom: 7px;
+    background: #71ca91;
+    border-radius: 50%;
+  }
+  & .window-actions {
+    display: flex;
+    align-items: center;
+    -webkit-app-region: no-drag;
+    position: fixed;
+    top: 92px;
+    left: 0;
+    bottom: 32px;
+    width: var(--tool-width);
+    border-right: 1px solid var(--library-edge);
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  & .window-actions :is(.icon-button, button) {
+    display: grid;
+    place-items: center;
+    color: var(--color-text);
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    margin: 0;
+    -webkit-app-region: no-drag;
+  }
+  & .window-actions :is(.icon-button, button):hover,
+  &:not(.is-settings-view) .window-actions [aria-pressed="true"],
+  &.is-settings-view .window-actions [aria-current="page"] {
+    background: var(--color-selected);
+    color: var(--color-text);
+  }
+  & .window-actions a.icon-button {
+    margin-top: auto;
+  }
+  & .window-actions [data-home-library] {
+    order: -5;
+  }
+
+  & .window-actions #open-glossary {
+    order: -3;
+  }
+  & .window-actions [data-home-device] {
+    position: relative;
+    order: -2;
+  }
+
+  & .window-settings span:last-child,
+  & #open-glossary > span:first-child {
+    display: none;
+  }
+  & #open-glossary .home-tool {
+    display: grid;
+    place-items: center;
+  }
+  & #open-glossary .glossary-count {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* 进会时直接使用最终宽度，避免输入或打开纠错面板时逐帧重排字幕。 */
+  #desktop-app:not(.is-settings-view, .is-library-auto-collapsed) {
+    transition: grid-template-columns var(--motion-surface) var(--motion-ease-out);
+    & .sidebar.library-panel {
+      transition:
+        visibility 0s,
+        padding var(--motion-surface) var(--motion-ease-out);
+    }
+    &.is-library-hidden .sidebar.library-panel {
+      transition:
+        visibility 0s var(--motion-exit),
+        padding var(--motion-state) var(--motion-ease-out);
+    }
+    /* 任务面板由底栏控制，不能随会议树一起淡出。 */
+    & .sidebar > :not(.task-cards, .navigation-brand),
+    & .navigation-brand > * {
+      transition: opacity var(--motion-menu) var(--motion-ease-out);
+    }
+    &.is-library-hidden .sidebar > :not(.task-cards, .navigation-brand),
+    &.is-library-hidden .navigation-brand > * {
+      opacity: 0;
+      transition: opacity var(--motion-exit) var(--motion-ease-in);
+    }
+    & .navigation-actions button:hover .interface-icon {
+      transform: translateY(-1px);
+    }
+    & .navigation-actions .interface-icon {
+      transition: transform var(--motion-state) var(--motion-ease-out);
+    }
+    & .navigation-meeting-signal.is-recording {
+      animation: library-recording 1.8s ease-in-out infinite;
+    }
+  }
+}
+@keyframes library-recording {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 10%, transparent);
+  }
+}
+
+#desktop-app .document-tabs {
+  display: flex;
+  min-width: 0;
+  max-width: calc(100% - 114px);
+  gap: 4px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-app-region: no-drag;
+}
+#desktop-app:not(.is-settings-view) .document-tabs {
+  & .document-tab {
+    width: 185px;
+    flex: 1 1 185px;
+    min-width: min(134px, 100%);
+    max-width: 214px;
+  }
+  & .document-tab:not(.background-tab) {
+    min-width: 170px;
+    max-width: 214px;
+  }
+  & .background-tab {
+    padding-left: 0;
+    background: transparent;
+    color: var(--color-text-muted);
+    gap: 2px;
+    transition:
+      background var(--motion-state),
+      color var(--motion-state);
+  }
+  & .background-tab:hover {
+    background: var(--library-well);
+    color: var(--color-text);
+  }
+  & .background-tab [data-open-document] {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+    padding: 0 0 0 10px;
+    gap: 6px;
+    display: flex;
+    align-items: center;
+    font-size: 13px;
+    color: inherit;
+    background: none;
+    & span {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    & svg {
+      flex: none;
+      width: 14px;
+      height: 14px;
+    }
+  }
+  & [data-close-document] {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+    padding: 3px;
+    border-radius: 6px;
+    color: var(--color-text-muted);
+  }
+  & .background-tab [data-close-document] {
+    opacity: 0;
+  }
+  & .background-tab:is(:hover, :focus-within) [data-close-document] {
+    opacity: 1;
+  }
+}
+#desktop-app.is-settings-view .background-tab {
+  display: none;
+}
+
+/* 后台回听始终可操作，与侧栏、下载及转写任务的开合无关。 */
+#desktop-statusbar .mini-playback {
+  display: flex;
+  align-items: center;
+  flex: 1 1 540px;
+  min-width: 310px;
+  max-width: 580px;
+  margin-inline: auto;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#desktop-statusbar .mini-playback button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--color-text);
+}
+#desktop-statusbar .mini-playback button:is(:hover, :focus-visible) {
+  background: var(--color-selected);
+}
+#desktop-statusbar .mini-playback #mini-playback-title {
+  display: block;
+  width: auto;
+  flex: 0 1 auto;
+  min-width: 50px;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: 5px;
+  font-size: 12px;
+}
+#desktop-statusbar .mini-playback time {
+  margin-inline: 4px;
+}
+#desktop-statusbar .mini-playback .interface-icon {
+  width: 15px;
+  height: 15px;
+}
+#mini-playback-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 0 58px;
+  height: 22px;
+  cursor: pointer;
+  touch-action: none;
+  --played: 0%;
+}
+#mini-playback-seek::before,
+#mini-playback-seek i {
+  position: absolute;
+  height: 3px;
+  border-radius: 3px;
+}
+#mini-playback-seek::before {
+  content: "";
+  width: 100%;
+  background: color-mix(in srgb, currentColor 25%, transparent);
+}
+#mini-playback-seek i {
+  width: var(--played);
+  background: var(--library-link);
+}
+#mini-playback-seek::after {
+  content: "";
+  position: absolute;
+  left: var(--played);
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--library-link);
+  transition: scale var(--motion-state) var(--motion-ease-out);
+}
+#mini-playback-seek:is(:hover, :focus-visible)::after {
+  scale: 1.3;
+}
+#desktop-statusbar:has(.mini-playback:not([hidden])) {
+  gap: 8px;
+  & .library-metrics {
+    margin-inline-start: 0;
+  }
+  @media (max-width: 1100px) {
+    & .library-metrics {
+      display: none;
+    }
+  }
 }

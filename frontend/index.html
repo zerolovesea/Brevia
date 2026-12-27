@@ -75,6 +75,7 @@
         id="library-panel"
         aria-label="主导航"
       >
+        <div class="library-chrome" data-tauri-drag-region></div>
         <header class="navigation-brand sidebar-brand-row">
           <button
             class="brand nav-item active"
@@ -83,17 +84,16 @@
             aria-label="Brevia 首页"
             title="会议库"
             ><span class="brand-mark"><img src="./assets/brevia-mark.svg" alt="" /></span
-            ><span class="brand-name"><img src="./assets/brevia-wordmark.svg" alt="Brevia" /></span
           ></button>
           <div class="sidebar-primary navigation-actions">
             <button
               class="new-meeting"
               data-view="prepare"
               data-prepare-mode="record"
-              aria-label="开始录音"
-              title="开始录音"
+              aria-label="新建会议"
+              title="新建会议"
               ><span class="new-meeting-icon" data-interface-icon="plus" aria-hidden="true"></span
-              ><span class="new-meeting-label">开始录音</span></button
+              ><span class="new-meeting-label">新建会议</span></button
             >
             <button
               class="import-recording"
@@ -108,7 +108,7 @@
                 data-interface-icon="upload"
                 aria-hidden="true"
               ></span
-              ><span class="import-recording-label">导入本地音频</span></button
+              ><span class="import-recording-label">导入音频</span></button
             >
           </div>
         </header>
@@ -119,7 +119,7 @@
               ><input
                 id="meeting-search"
                 type="search"
-                placeholder="搜索会议、字幕或说话人…"
+                placeholder="搜索会议…"
                 autocomplete="off"
                 spellcheck="false" /><button
                 class="search-clear"
@@ -146,6 +146,8 @@
         ></div>
         <div class="navigation-library-heading"
           ><div class="workspace-container"></div
+          ><button class="back" id="trash-back" type="button" data-view="home" hidden
+            ><span data-interface-icon="back"></span>返回会议库</button
           ><button
             class="secondary"
             id="meeting-selection-toggle"
@@ -153,11 +155,8 @@
             aria-pressed="false"
             aria-label="选择会议"
             title="选择会议"
-            ><span data-interface-icon="checkbox"></span></button
+            ><span data-interface-icon="checkbox-checked"></span></button
         ></div>
-        <button class="back" id="trash-back" type="button" data-view="home" hidden
-          ><span data-interface-icon="back"></span>返回会议库</button
-        >
         <section class="meeting-list" aria-label="最近会议"></section>
         <button
           class="task-stack-toggle"
@@ -202,31 +201,8 @@
               ><p class="mini-recording"><i></i> 正在录制</p></header
             ><strong id="mini-title">会议</strong><time id="mini-timer" role="timer">00:00:00</time
             ><span class="mini-resume"><span>继续会议</span></span></button
-          ><section class="mini-playback" id="mini-playback" hidden
-            ><header class="task-card-heading"
-              ><span class="task-kind-icon" data-interface-icon="play"></span
-              ><p id="mini-playback-state">正在播放</p></header
-            ><strong id="mini-playback-title"></strong
-            ><div class="mini-playback-controls"
-              ><div
-                class="processing-bar mini-playback-seek"
-                id="mini-playback-seek"
-                role="slider"
-                tabindex="0"
-                aria-label="播放进度"
-                aria-valuemin="0"
-                aria-valuemax="0"
-                aria-valuenow="0"
-                ><i id="mini-playback-progress"></i></div
-              ><button id="mini-playback-toggle" type="button" aria-label="暂停播放"
-                ><span data-interface-icon="pause" aria-hidden="true"></span></button
-              ><button
-                class="task-card-close"
-                id="mini-playback-close"
-                type="button"
-                aria-label="关闭播放"
-                ><span data-interface-icon="close"></span></button></div></section
-        ></div>
+          ></div
+        >
         <footer class="sidebar-footer navigation-footer">
           <nav>
             <button class="nav-item" id="recently-deleted" title="最近删除" data-view="home"
@@ -259,7 +235,6 @@
 
       <section class="workspace">
         <header data-tauri-drag-region class="window-bar"
-          ><div class="traffic"><i></i><i></i><i></i></div
           ><button
             class="icon-button"
             id="library-toggle"
@@ -269,10 +244,35 @@
             aria-controls="library-panel"
             aria-expanded="true"
             ><span data-interface-icon="sidebar"></span></button
-          ><strong class="window-wordmark" translate="no">Brevia</strong
-          ><span id="crumb">所有会议</span
+          ><div class="document-tabs"
+            ><div class="document-tab"
+              ><span data-interface-icon="waveform"></span><span id="crumb">所有会议</span
+              ><button
+                type="button"
+                class="icon-button"
+                data-close-document
+                title="关闭"
+                aria-label="关闭"
+                ><span data-interface-icon="close"></span></button></div
+          ></div>
+          <button
+            class="icon-button document-new"
+            type="button"
+            data-view="prepare"
+            data-prepare-mode="record"
+            title="新建会议"
+            aria-label="新建会议"
+            ><span data-interface-icon="plus"></span
+          ></button>
+          <button
+            type="button"
+            class="icon-button cause-toggle"
+            aria-label="原因分析"
+            title="原因分析"
+            aria-expanded="true"
+            aria-controls="cause-rail"
+            ><span data-interface-icon="split-view"></span></button
           ><div class="window-actions"
-            ><small id="app-version">v—</small
             ><a
               class="icon-button"
               href="https://github.com/zerolovesea/Brevia"
@@ -286,11 +286,35 @@
                   d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 4.73c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
                 /></svg></a
             ><button
+              class="home-tool"
+              data-home-library
+              type="button"
+              title="会议库"
+              aria-label="会议库"
+              ><span data-interface-icon="headphones"></span
+            ></button>
+            <button
+              class="home-tool"
+              data-home-minutes
+              type="button"
+              title="会议纪要"
+              aria-label="会议纪要"
+              ><span data-interface-icon="bookmark"></span
+            ></button>
+            <button
+              class="home-tool"
+              data-home-device
+              type="button"
+              title="设备连接"
+              aria-label="设备连接"
+              ><span data-interface-icon="phone"></span
+            ></button>
+            <button
               type="button"
               id="open-glossary"
               aria-label="术语库"
               title="术语库 · 自动识别需要配置 AI"
-              ><span>术语库</span></button
+              ><span>术语库</span><span class="home-tool" data-interface-icon="book"></span></button
             ><button class="window-settings" data-view="settings" title="设置" aria-label="设置"
               ><span data-interface-icon="settings" aria-hidden="true"></span
               ><span>设置</span></button
@@ -300,26 +324,57 @@
 
         <section class="view active" id="home-view">
           <div class="start-workspace">
-            <header class="home-heading"><h1>开始一场会议</h1></header>
-            <div class="start-actions">
-              <button
-                class="ui-button ui-button-primary quick-recording"
-                data-quick-recording
-                type="button"
-                title="沿用上次会议配置，快速开始录音。"
-                ><span data-interface-icon="record" aria-hidden="true"></span
-                ><span>快速录音</span></button
-              >
-              <button class="ui-button start-record" data-view="prepare" data-prepare-mode="record"
-                ><span data-interface-icon="mic" aria-hidden="true"></span
-                ><span>新建会议</span></button
-              >
-              <button class="ui-button start-import" data-view="prepare" data-prepare-mode="import"
-                ><span data-interface-icon="upload" aria-hidden="true"></span
-                ><span>导入本地音频</span></button
-              >
-            </div>
+            <header class="home-heading">
+              <h1>会议库</h1>
+              <div class="start-actions">
+                <button
+                  class="ui-button quick-recording"
+                  data-quick-recording
+                  type="button"
+                  aria-label="快速录音"
+                  title="沿用上次会议配置，快速开始录音。"
+                  ><span data-interface-icon="record" aria-hidden="true"></span
+                ></button>
+                <button
+                  class="ui-button start-import"
+                  data-view="prepare"
+                  data-prepare-mode="import"
+                  ><span data-interface-icon="upload" aria-hidden="true"></span
+                  ><span>导入音频</span></button
+                >
+                <button
+                  class="ui-button ui-button-primary start-record"
+                  data-view="prepare"
+                  data-prepare-mode="record"
+                  ><span data-interface-icon="plus" aria-hidden="true"></span
+                  ><span>新建会议</span></button
+                >
+              </div>
+            </header>
+            <p class="home-description" hidden></p>
+            <section class="home-player" hidden>
+              <button type="button" class="home-player-document"
+                ><small></small><strong></strong
+                ><span><span data-player-space></span><time></time></span
+              ></button>
+              <div class="home-player-controls">
+                <button class="home-play" type="button"></button>
+                <div class="home-wave">
+                  <input type="range" min="0" max="0" value="0" step="0.1" aria-label="播放进度" />
+                </div>
+                <button
+                  type="button"
+                  class="icon-button"
+                  data-playback-capsule
+                  aria-pressed="false"
+                  aria-label="显示会议胶囊"
+                  hidden
+                  ><span data-interface-icon="capsule"></span
+                ></button>
+              </div>
+            </section>
             <section class="home-recent" data-home-meetings hidden></section>
+            <section class="home-results" hidden></section>
           </div>
         </section>
 
@@ -337,6 +392,13 @@
           </header>
           <form id="meeting-form" class="compose-form">
             <div class="prepare-layout compose-workspace">
+              <textarea
+                class="meeting-agenda"
+                maxlength="2000"
+                placeholder="补充会议背景、目标或术语，帮助 AI 理解讨论内容…"
+                aria-label="补充会议背景、目标或术语，帮助 AI 理解讨论内容…"
+              ></textarea>
+              <div class="compose-translation"></div>
               <article class="compose-editor">
                 <section class="audio-import compose-import-stage" hidden>
                   <button
@@ -356,7 +418,7 @@
                   <article class="audio-import-selection compose-file-item" hidden>
                     <span
                       class="compose-file-symbol"
-                      data-interface-icon="document"
+                      data-interface-icon="waveform"
                       aria-hidden="true"
                     ></span>
                     <div class="compose-file-description"
@@ -394,12 +456,19 @@
                   </fieldset>
                   <div class="compose-device-routes">
                     <label id="mic-device-setting"
-                      >麦克风设备<span id="mic-device-mount"></span
+                      >麦克风设备<span data-interface-icon="microphone"></span
+                      ><span id="mic-device-mount"></span
                     ></label>
                     <label id="phone-device-setting" hidden
-                      >手机设备<span id="phone-device-mount"></span
+                      >手机设备<span data-interface-icon="phone"></span
+                      ><span id="phone-device-mount"></span
                     ></label>
-                    <button type="button" class="compose-connect-device" data-capture-phone
+                    <button
+                      type="button"
+                      class="compose-connect-device"
+                      data-capture-phone
+                      aria-label="连接设备"
+                      title="连接设备"
                       ><span data-interface-icon="plus" aria-hidden="true"></span
                       ><span>连接设备</span></button
                     >
@@ -409,7 +478,9 @@
                       <span id="mic-input-state"
                         ><b>麦克风</b
                         ><strong
-                          ><i class="input-meter" id="mic-level" aria-hidden="true"></i
+                          ><i class="compose-waveform" id="mic-level" aria-hidden="true"></i
+                          ><span class="compose-permission" hidden
+                            ><button type="button"></button></span
                           ><span id="mic-input-label">未检测</span></strong
                         ></span
                       >
@@ -561,7 +632,7 @@
                   data-tooltip="识别模型"
                   aria-controls="live-model-options"
                   aria-expanded="false"
-                  ><span data-interface-icon="model" aria-hidden="true"></span></button
+                  ><span data-interface-icon="recognition-model" aria-hidden="true"></span></button
                 ><div class="flow-select-options" id="live-model-options" hidden></div></div></div
             ><div class="control-primary"
               ><button class="pause-button" id="pause"
@@ -589,13 +660,13 @@
               data-share-detail
               aria-haspopup="dialog"
               aria-expanded="false"
-              ><span data-interface-icon="link" aria-hidden="true"></span>分享</button
+              ><span data-interface-icon="share" aria-hidden="true"></span>分享</button
             ><button
               class="primary-action"
               data-export-detail
               aria-haspopup="dialog"
               aria-expanded="false"
-              ><span data-interface-icon="upload" aria-hidden="true"></span>导出</button
+              ><span data-interface-icon="download" aria-hidden="true"></span>导出</button
             ></div
           ><header class="detail-head"
             ><div class="detail-title"
@@ -674,6 +745,14 @@
                 ></div
               ><button
                 class="player-icon-button"
+                data-playback-capsule
+                type="button"
+                aria-pressed="false"
+                aria-label="显示会议胶囊"
+                hidden
+                ><span data-interface-icon="capsule"></span></button
+              ><button
+                class="player-icon-button"
                 id="player-mute"
                 type="button"
                 aria-label="静音"
@@ -727,11 +806,41 @@
           ><span data-interface-icon="chevron-up" aria-hidden="true"></span
         ></button>
         <button id="mobile-notes-pending" type="button" aria-haspopup="dialog" hidden></button>
+        <section
+          class="mini-playback"
+          id="mini-playback"
+          aria-labelledby="mini-playback-title"
+          hidden
+        >
+          <button type="button" id="mini-playback-title"></button>
+          <button type="button" data-mini-skip="-15" aria-label="后退 15 秒" title="后退 15 秒"
+            ><span data-interface-icon="skip-back"></span
+          ></button>
+          <button type="button" id="mini-playback-toggle" aria-label="暂停播放"></button>
+          <button type="button" data-mini-skip="15" aria-label="前进 15 秒" title="前进 15 秒"
+            ><span data-interface-icon="skip-forward"></span
+          ></button>
+          <time id="mini-playback-time">00:00</time>
+          <div
+            id="mini-playback-seek"
+            role="slider"
+            tabindex="0"
+            aria-label="播放进度"
+            aria-valuemin="0"
+            aria-valuemax="0"
+            aria-valuenow="0"
+            ><i></i
+          ></div>
+          <time id="mini-playback-duration">00:00</time>
+          <button id="mini-playback-close" type="button" aria-label="关闭播放" title="关闭播放"
+            ><span data-interface-icon="close"></span
+          ></button>
+        </section>
         <div class="library-metrics" data-library-metrics></div>
         <span class="status-version" data-status-version></span>
       </footer>
     </main>
-    <div class="toast" id="toast" role="status"></div>
+    <div class="toast" id="toast" popover="manual" role="status" aria-atomic="true"></div>
     <script src="./app-state.js"></script>
     <script src="./motion.js"></script>
     <script src="./app-utils.js"></script>
@@ -744,6 +853,7 @@
     <script src="./model-selection.js"></script>
     <script src="./asr-copy.js"></script>
     <script src="./meeting-evidence.js"></script>
+    <script src="./assets/vendor/workspace.min.js"></script>
     <script src="./ui-components.js"></script>
     <script src="./assets/vendor/gsap.min.js"></script>
     <script src="./assets/vendor/CustomEase.min.js"></script>
@@ -754,7 +864,9 @@
     <script src="./onboarding.js"></script>
     <script src="./transcript-corrections.js"></script>
     <script src="./summary-providers.js"></script>
+    <script src="./prompt-library.js"></script>
     <script src="./prompt-settings.js"></script>
+    <script src="./hold-action.js"></script>
     <script src="./app.js"></script>
     <div id="mobile-dialog" data-mobile-page-state="intro" hidden>
       <div class="mobile-page-content">

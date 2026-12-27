@@ -87,7 +87,17 @@ function launch() {
   const env = { ...process.env };
   // 防止从旧版 CLI 启动时继承 Node 模式，影响被选择的历史应用入口。
   delete env.ELECTRON_RUN_AS_NODE;
-  const child = spawn(binary, ['--background'], {
+  const args = ['--background'];
+  if (process.platform === 'darwin') {
+    // Tauri 会拒绝经过符号链接的宿主路径。后台唤起时也不能等待窗口恢复对话框。
+    try {
+      binary = fs.realpathSync(binary);
+    } catch (error) {
+      throw failure('launch_failed', error.message);
+    }
+    args.push('-ApplePersistenceIgnoreState', 'YES');
+  }
+  const child = spawn(binary, args, {
     detached: true,
     stdio: 'ignore',
     env,

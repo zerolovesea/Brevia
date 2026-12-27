@@ -6,7 +6,7 @@ const path = require('node:path');
 const { PassThrough } = require('node:stream');
 const { setTimeout: delay } = require('node:timers/promises');
 const { AgentService } = require('./agent-service.cjs');
-const { transport, credentials, call } = require('./agent-client.cjs');
+const { transport, credentials, call, launch } = require('./agent-client.cjs');
 const { mcp } = require('../scripts/brevia.cjs');
 async function setup(t, request = async () => []) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-agent-'));
@@ -25,6 +25,37 @@ async function setup(t, request = async () => []) {
   });
   return { root, service };
 }
+test(
+  'macOS background launch resolves symlinks and skips UI restoration',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-launch-')));
+    const previous = process.env.BREVIA_APP;
+    t.after(() => {
+      if (previous === undefined) delete process.env.BREVIA_APP;
+      else process.env.BREVIA_APP = previous;
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    // 使用无界面脚本代替应用，避免读取任何已安装应用的窗口状态。
+    const binary = path.join(dir, 'Test Host');
+    fs.writeFileSync(binary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    const alias = path.join(dir, 'alias');
+    fs.symlinkSync(dir, alias);
+    process.env.BREVIA_APP = path.join(alias, 'Test Host');
+    const child = await launch();
+    assert.equal(child.spawnfile, binary);
+    assert.deepEqual(child.spawnargs.slice(1), [
+      '--background',
+      '-ApplePersistenceIgnoreState',
+      'YES',
+    ]);
+    if (child.exitCode === null) {
+      child.ref();
+      await require('node:events').once(child, 'exit');
+    }
+    assert.equal(child.exitCode, 0);
+  },
+);
 test('local service requires authentication and separates read, inference and recording', async (t) => {
   const { root } = await setup(t);
   const read = credentials(root, 'read');
@@ -363,5 +394,33 @@ test('a disabled inference token cannot read completed results through cancellat
   assert.equal(cancelled.result, undefined);
   await assert.rejects(service.invoke('task.get', { task_id: job.task_id }, 'infer'), {
     code: 'permission_disabled',
+  });
+});
+
+test('Agent glossary imports need opt-in, preview by default and cannot disclose existing definitions', async (t) => {
+  const { root, service } = await setup(t, async (method, p) => ({
+    ...p,
+    rows: [{ ...p.entries[0], status: 'skip', previous: 'private' }],
+  }));
+  const write = credentials(root, 'glossary');
+  const data = { workspace_id: 'public', entries: [{ name: 'Example', meaning: 'New' }] };
+  await assert.rejects(transport(credentials(root, 'read'), 'glossary.import', data), {
+    code: 'forbidden',
+  });
+  await assert.rejects(transport(write, 'glossary.import', data), { code: 'permission_disabled' });
+  await service.saveSettings({
+    enabled: true,
+    permissions: { read: false, infer: false, record: false, glossary: true },
+  });
+  const preview = await transport(write, 'glossary.import', data);
+  assert.equal(preview.preview, true);
+  assert.equal(preview.overwrite, false);
+  assert.equal(preview.rows[0].previous, undefined);
+  assert.equal(
+    (await transport(write, 'glossary.import', { ...data, preview: false })).preview,
+    false,
+  );
+  await assert.rejects(transport(write, 'glossary.export', { workspace_id: 'public' }), {
+    code: 'forbidden',
   });
 });

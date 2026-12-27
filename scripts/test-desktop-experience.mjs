@@ -1,5 +1,6 @@
 /** 隔离桌面控制器 验证下一版桌面入口、胶囊与截图，不触碰用户录音。 */
 import assert from 'node:assert/strict';
+import { inspectCascade } from './inspect-css-cascade.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -175,14 +176,18 @@ try {
     });
     writeFileSync(path.join(output, `${name}.png`), Buffer.from(data, 'base64'));
     results.push(name);
+    if (process.argv.includes('--cascade')) {
+      const samples = await evaluate(`(${inspectCascade})()`);
+      writeFileSync(path.join(output, name + '.cascade.json'), JSON.stringify(samples, null, 2));
+    }
   };
   await evaluate(`(async()=>{await showView('home');})()`);
   assert.ok(await evaluate(`document.querySelector('[data-quick-recording]').checkVisibility()`));
   assert.ok(
     await evaluate(
-      `document.querySelector('#home-view .start-actions > :first-child').matches('.ui-button-primary[data-quick-recording]')`,
+      `document.querySelector('#home-view .start-actions .ui-button-primary').matches('[data-view=prepare][data-prepare-mode=record]')`,
     ),
-    '快速录音是首页首要操作',
+    '首页主按钮打开新建会议准备页',
   );
   assert.equal(await evaluate(`Boolean(document.querySelector('[data-quick-hint]'))`), false);
   await evaluate(
@@ -193,7 +198,7 @@ try {
   const normalSidebar = await evaluate(sidebarSizes);
   assert.equal(
     await evaluate(`document.querySelector('.sidebar .new-meeting').textContent.trim()`),
-    '开始录音',
+    '新建会议',
   );
   // 先聚焦并移出旧悬停位置，保证 CDP 产生一次真实进入事件。
   await mainEval(`(()=>{const win=${nativeWindow};win.show();win.focus();return true;})()`);
@@ -252,12 +257,43 @@ try {
   );
   assert.equal(
     await evaluate(
-      `(()=>{const rows=[...document.querySelectorAll('#preferences-basics .preference-control > .ui-select')].map(n=>n.getBoundingClientRect());return rows.length===2&&rows.every(r=>r.width>0&&Math.abs(r.width-rows[0].width)<1&&Math.abs(r.right-rows[0].right)<1)})()`,
+      `(()=>{const rows=[...document.querySelectorAll(':is(#preferences-basics,#preferences-window) .preference-control > .ui-select')].map(n=>n.getBoundingClientRect());return rows.length===3&&rows.every(r=>r.width>0&&Math.abs(r.width-rows[0].width)<1&&Math.abs(r.right-rows[0].right)<1)})()`,
     ),
     true,
     '通用设置下拉项宽度与右边缘对齐',
   );
   await capture('02-general-settings');
+  // 通过真实键盘事件触发 :focus-visible，未选中项也必须有独立高亮。
+  await evaluate(`document.querySelector('#preferences-basics .ui-select-trigger').focus()`);
+  for (let i = 0; i < 2; i++) {
+    for (const type of ['keyDown', 'keyUp'])
+      await send('Input.dispatchKeyEvent', {
+        type,
+        key: 'ArrowDown',
+        code: 'ArrowDown',
+        windowsVirtualKeyCode: 40,
+      });
+  }
+  await delay(250);
+  const option = await evaluate(`(()=>{
+    const item=document.activeElement;
+    if(!item.matches('.ui-select-option:focus-visible:not([aria-current])'))return null;
+    const rect=item.getBoundingClientRect();
+    return {background:getComputedStyle(item).backgroundColor,x:rect.x+rect.width/2,y:rect.y+rect.height/2}
+  })()`);
+  assert.ok(option && option.background !== 'rgba(0, 0, 0, 0)', '下拉菜单键盘焦点高亮丢失');
+  await evaluate(`document.activeElement.blur()`);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: option.x, y: option.y });
+  await delay(250);
+  assert.equal(
+    await evaluate(`(()=>{
+    const item=document.querySelector('#preferences-basics .ui-select-option:hover');
+    return item && getComputedStyle(item).backgroundColor;
+  })()`),
+    option.background,
+    '菜单悬停与键盘高亮不一致',
+  );
+  await evaluate(`document.querySelector('#preferences-basics .ui-select-trigger').click()`);
   await evaluate(
     `(async()=>{
       for(const code of ['zh','en','es','ja','ko','fr','de','ru']){
@@ -307,7 +343,95 @@ try {
     true,
     '查找与替换使用带提示的图标，与各自标题同排',
   );
+  assert.ok(
+    await evaluate(`(()=>{
+      const translation=document.querySelector('#transcript-scroll .segment-copy > p.translation');
+      const source=translation?.parentElement.querySelector('p:not(.translation)');
+      return source && parseFloat(getComputedStyle(translation).fontSize)<parseFloat(getComputedStyle(source).fontSize);
+    })()`),
+    '原文段落样式不应覆盖译文字号',
+  );
   await capture('03-live-workspace');
+  assert.ok(
+    await evaluate(`(()=>{
+      const button=document.querySelector('#library-toggle');
+      const toggle=button.getBoundingClientRect(),tabs=document.querySelector('.document-tabs').getBoundingClientRect();
+      const bar=document.querySelector('.window-bar').getBoundingClientRect();
+      return button.getAttribute('aria-expanded')==='false' && bar.left===0 && toggle.left>=76 &&
+        toggle.right<=tabs.left && bar.bottom<=document.querySelector('.workspace').getBoundingClientRect().top &&
+        button.contains(document.elementFromPoint(toggle.x+toggle.width/2,toggle.y+toggle.height/2));
+    })()`),
+    '进入实时会议后自动收起，窗口按钮和标签分别占用标题栏空间',
+  );
+  await evaluate(`(async()=>{
+    const original=aiAssistConfig;
+    const {models,test}=window.brevia.summary;
+    const endpoint='https://example.invalid/v1/chat/completions';
+    const provider='custom-openai';
+    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    try{
+      aiAssistConfig={version:2,enabled:false,proactivity:'assist',provider,providers:{[provider]:{endpoint,model:'fixture',keyReference:'note-key'}}};
+      aiAssistConfigDraft=structuredClone(aiAssistConfig);
+      await openModal('ai-assist');
+      settingsModal.querySelector('[name=ai-service-way][value=built-in]').click();
+      settingsModal.querySelector('[name=ai-service-way][value=online]').click();
+      if(aiAssistConfigDraft.provider!==provider)throw Error('切换服务方式丢失笔记供应商');
+      const form=settingsModal.querySelector('.ai-assist-config-form');
+      const toggle=settingsModal.querySelector('[data-ai-settings-enabled]');
+      toggle.click();
+      await sleep(300);
+      const track=toggle.getBoundingClientRect(),knob=toggle.nextElementSibling.getBoundingClientRect();
+      if(new FormData(form).get('enabled')!=='on'||Math.abs(track.right-knob.right-2)>.5||Math.abs(knob.top-track.top-2)>.5)throw Error('笔记开关滑块与表单状态不一致');
+      const template=settingsModal.querySelector('.scenario-picker');
+      const save=form.querySelector('[type=submit]');
+      const positions=()=>[form.elements.endpoint,form.elements.model,save].map(el=>el.getBoundingClientRect().top).join(',');
+      const before=positions();
+      template.click();
+      const panel=settingsModal.querySelector('.note-prompt-picker:popover-open');
+      if(!panel||positions()!==before)throw Error('模板选择挤压表单');
+      panel.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+      if(panel.isConnected||activeModal!=='ai-assist'||document.activeElement!==template)throw Error('Esc 未单独关闭模板');
+      const calls=[];
+      window.brevia.summary.models=async data=>{calls.push(data);return ['model-first','model-second'];};
+      window.brevia.summary.test=async data=>{calls.push(data);return {elapsed_ms:100};};
+      const fetchModels=form.querySelector('[data-list-models]');
+      form.elements.model.value='';
+      fetchModels.click();
+      await sleep(0);
+      const search=form.querySelector('[data-model-browser]:popover-open input');
+      if(!search||positions()!==before)throw Error('模型选择挤压表单');
+      search.value='second';
+      search.dispatchEvent(new Event('input',{bubbles:true}));
+      search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+      const check=form.querySelector('[data-test-model-connection]');
+      check.click();
+      await sleep(0);
+      form.elements.apiKey.value='new-fixture-key';
+      form.elements.apiKey.dispatchEvent(new Event('input',{bubbles:true}));
+      check.click();
+      await sleep(0);
+      if(calls.length!==3||calls.some(c=>c.endpoint!==endpoint||c.provider!==provider)||
+        calls[0].key_reference!=='note-key'||calls[1].key_reference!=='note-key'||calls[1].model!=='model-second'||
+        calls[2].key_reference||calls[2].apiKey!=='new-fixture-key'||aiAssistConfig.providers[provider].model!=='fixture')
+        throw Error('读取或测试未使用本场笔记表单，或擅自保存了草稿');
+      let resolveModels;
+      window.brevia.summary.models=()=>new Promise(resolve=>resolveModels=resolve);
+      fetchModels.click();
+      form.elements.model.value='manual-model';
+      form.elements.model.dispatchEvent(new Event('input',{bubbles:true}));
+      resolveModels(['stale']);
+      await sleep(0);
+      if(form.querySelector('[data-model-browser]:popover-open')||form.elements.model.value!=='manual-model')
+        throw Error('迟到的模型列表打断手动输入');
+    }finally{
+      Object.assign(window.brevia.summary,{models,test});
+      closeModal();
+      aiAssistConfig=original;
+      await sleep(300);
+    }
+  })()`);
+  await evaluate("document.querySelector('#library-toggle').click()");
+  await delay(350);
   await evaluate(`document.querySelector('.sidebar .brand').focus()`);
   await delay(350);
   assert.deepEqual(

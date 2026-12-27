@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Brevia · 界面特写</title>
+    <style>
+      body {
+        display: grid;
+        place-items: center;
+        min-height: 100svh;
+        margin: 0;
+        background: #080808;
+        font: 14px system-ui, sans-serif;
+      }
+      figure {
+        position: relative;
+        width: min(650px, 100% - 32px);
+        margin: 0;
+        overflow: hidden;
+        border-radius: 12px;
+        background: #050505;
+      }
+      img,
+      video {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      video {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+      }
+      figure[data-playing] video {
+        opacity: 1;
+      }
+      button {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        min-width: 56px;
+        min-height: 36px;
+        padding: 4px 10px;
+        border: 1px solid #555;
+        border-radius: 7px;
+        background: #141414;
+        color: #f0f0f0;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:focus-visible {
+        outline: 2px solid #f0f0f0;
+        outline-offset: 2px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        figure video,
+        figure button {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <img
+        src="./brevia-film.webp"
+        width="1440"
+        height="900"
+        alt="Brevia 实时转写两位说话人的发言，并生成带决定和待办的 AI 会议纪要。"
+      />
+      <video width="2880" height="1800" muted loop playsinline preload="none" aria-hidden="true">
+        <source src="./brevia-film.av1.mp4" type='video/mp4; codecs="av01.0.12M.10"' />
+        <source src="./brevia-film.h264.mp4" type="video/mp4" />
+      </video>
+      <button type="button" aria-label="播放短片" hidden>播放</button>
+    </figure>
+    <script>
+      const film = document.querySelector('figure');
+      const video = film.querySelector('video');
+      const toggle = film.querySelector('button');
+      const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+      let visible = false;
+      let userPaused = false;
+      let unavailable = false;
+
+      function updateButton() {
+        const label = video.paused ? '播放' : '暂停';
+        toggle.textContent = label;
+        toggle.setAttribute('aria-label', label + '短片');
+      }
+
+      function syncPlayback() {
+        toggle.hidden = reducedMotion.matches || unavailable;
+        if (visible && !document.hidden && !reducedMotion.matches && !userPaused && !unavailable) {
+          video.play().catch(updateButton);
+        } else {
+          video.pause();
+        }
+        updateButton();
+      }
+
+      function showPoster() {
+        unavailable = true;
+        film.removeAttribute('data-playing');
+        syncPlayback();
+      }
+
+      video.addEventListener('play', updateButton);
+      video.addEventListener('pause', updateButton);
+      video.addEventListener('playing', () => film.setAttribute('data-playing', ''));
+      video.addEventListener('error', showPoster);
+      video.lastElementChild.addEventListener('error', showPoster);
+      toggle.addEventListener('click', () => {
+        userPaused = !video.paused;
+        syncPlayback();
+      });
+      reducedMotion.addEventListener('change', () => {
+        if (reducedMotion.matches) film.removeAttribute('data-playing');
+        syncPlayback();
+      });
+      document.addEventListener('visibilitychange', syncPlayback);
+      new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        syncPlayback();
+      }).observe(film);
+      syncPlayback();
+    </script>
+  </body>
+</html>

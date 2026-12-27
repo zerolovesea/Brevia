@@ -70,6 +70,7 @@ const desktopStateSchema = z
     error: z.string().max(2000),
     captionNotice: z.string().max(2000).default(''),
     activeCaptionId: z.string().nullable().default(null),
+    playbackCapsule: z.boolean().default(false),
   })
   .refine(
     (state) =>
@@ -260,7 +261,10 @@ class DesktopController {
       this.meetingTimer.unref();
     }
     window.on('minimize', () => this.sync());
-    window.on('restore', () => this.sync());
+    window.on('restore', () => {
+      if (this.playback()) this.override = null;
+      this.sync();
+    });
     window.on('show', () => this.sync());
     window.on('hide', () => this.sync());
     window.on('closed', () => {
@@ -388,8 +392,8 @@ class DesktopController {
         (key) => state[key] !== this.state[key],
       ) ||
       state.elapsed !== this.state.elapsed;
+    if (changed || this.state?.playbackCapsule !== state.playbackCapsule) this.override = null;
     if (changed) {
-      this.override = null;
       if (this.expanded || this.targetExpanded) void this.expand(false).catch(this.reportError);
     }
     state.captions ??= changed ? [] : this.state?.captions || [];
@@ -432,9 +436,10 @@ class DesktopController {
   }
 
   shouldShowCapsule() {
+    if (!this.mainWindow?.isVisible()) return false;
+    if (this.playback() && this.state.playbackCapsule) return this.override ?? true;
     return (
-      this.mainWindow?.isMinimized() &&
-      this.mainWindow.isVisible() &&
+      this.mainWindow.isMinimized() &&
       (this.active() || this.playback() || this.showSaved) &&
       (this.override ?? this.preferences.autoCapsule)
     );

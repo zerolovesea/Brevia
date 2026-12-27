@@ -3,108 +3,10 @@
   display: block;
   height: 100%;
   min-height: 0;
-  padding: 0 32px 40px;
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  container-type: inline-size;
   background: var(--color-surface);
-}
-#prepare-view.compose-page .compose-page-header {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  max-width: 740px;
-  min-height: 36px;
-  gap: 12px;
-  margin: 22px auto 18px;
-  padding: 0;
-}
-#prepare-view.compose-page .compose-back {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 6px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--color-text-muted);
-  transition:
-    background 160ms ease,
-    color 160ms ease;
-}
-#prepare-view.compose-page .compose-back:hover {
-  background: var(--color-selected);
-  color: var(--color-text);
-}
-#prepare-view.compose-page .compose-page-title {
-  min-width: 0;
-}
-#prepare-view.compose-page .compose-page-title h1 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 32px;
-  letter-spacing: -0.035em;
-}
-#prepare-view.compose-page .compose-page-title p,
-#prepare-view.compose-page .compose-source-description,
-#prepare-view.compose-page[data-mode="import"] .compose-record-inspector,
-#prepare-view.compose-page[data-mode="import"] .compose-advanced {
-  display: none;
-}
-#prepare-view.compose-page #meeting-form.compose-form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-content: start;
-  width: 100%;
-  max-width: 740px;
-  min-height: 0;
-  height: auto;
-  gap: 20px;
-  margin: 0 auto;
-  padding: 0;
-  overflow: visible;
-}
-#prepare-view.compose-page .compose-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  align-items: start;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  height: auto;
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-}
-#prepare-view.compose-page .compose-editor {
-  display: grid;
-  min-width: 0;
-  gap: 16px;
-}
-#prepare-view.compose-page .compose-section-header {
-  margin-bottom: 12px;
-}
-#prepare-view.compose-page .compose-section-header h2,
-#prepare-view.compose-page #meeting-form .compose-source-fieldset legend {
-  float: none;
-  width: auto;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-}
-#prepare-view.compose-page .compose-meeting-fields {
-  display: grid;
-  min-width: 0;
-  gap: 16px;
 }
 #prepare-view.compose-page #meeting-form label,
 #prepare-view.compose-page #meeting-form .compose-essential-fields > label {
@@ -121,14 +23,6 @@
 #prepare-view.compose-page #meeting-form #meeting-title {
   width: 100%;
   min-height: 44px;
-  height: 44px;
-  padding: 9px 12px;
-  border: 1px solid var(--desktop-input-border);
-  border-radius: 9px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 17px;
-  font-weight: 500;
   line-height: 24px;
 }
 #prepare-view.compose-page #meeting-form :is(.ui-select-trigger, .flow-select-toggle) {
@@ -141,90 +35,27 @@
   font-weight: 400;
   line-height: 20px;
 }
-#prepare-view.compose-page #meeting-form .compose-essential-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  min-width: 0;
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-}
-#prepare-view.compose-page .compose-extra-fields,
-#prepare-view.compose-page .compose-processing .compose-processing-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  min-width: 0;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-}
-#prepare-view.compose-page .compose-inspector {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
-#prepare-view.compose-page .compose-record-inspector {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--color-line) 65%, transparent);
-  border-radius: 14px;
-  background: var(--color-navigation);
-}
-#prepare-view.compose-page #meeting-form .compose-source-fieldset {
-  grid-area: auto;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
 #prepare-view.compose-page .compose-source-mount {
   display: block;
-  margin-top: 8px;
+  margin-top: 0;
 }
 #prepare-view.compose-page .compose-source-switch {
   min-width: 0;
 }
-#prepare-view.compose-page .compose-source-switch .flow-select-options {
-  position: static;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 6px;
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
 #prepare-view.compose-page .compose-source-switch [role="radio"] {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  width: 100%;
   min-width: 0;
-  min-height: 40px;
-  height: auto;
   gap: 6px;
-  padding: 10px 8px;
-  border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: var(--color-text-muted);
-  font-size: 12px;
-  font-weight: 400;
   line-height: 18px;
-  text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
   transition:
-    background 160ms ease,
-    box-shadow 160ms ease,
-    color 160ms ease;
+    background var(--motion-feedback) var(--motion-ease-out),
+    box-shadow var(--motion-feedback) var(--motion-ease-out),
+    color var(--motion-feedback) var(--motion-ease-out);
 }
 #prepare-view.compose-page .compose-source-label {
   display: inline-flex;
@@ -237,33 +68,13 @@
   font-size: 11px;
   line-height: 16px;
 }
-#prepare-view.compose-page .compose-source-switch [role="radio"]:hover {
-  color: var(--color-text);
-  background: var(--color-selected);
-}
-#prepare-view.compose-page .compose-source-switch [role="radio"][aria-checked="true"] {
-  border-color: var(--color-line);
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow:
-    0 2px 5px #00000006,
-    0 1px 2px #00000004;
-}
 #prepare-view.compose-page .compose-source-switch [role="radio"] .interface-icon {
   width: 16px;
   height: 16px;
   flex: none;
 }
 #prepare-view.compose-page .compose-device-routes {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
   min-width: 0;
-  gap: 12px;
-}
-#prepare-view.compose-page #mic-device-setting[hidden],
-#prepare-view.compose-page #phone-device-setting[hidden] {
-  display: none !important;
 }
 #prepare-view.compose-page .compose-connect-device {
   display: inline-flex;
@@ -287,14 +98,7 @@
   width: 14px;
   height: 14px;
 }
-#prepare-view.compose-page .compose-input-monitor {
-  grid-area: auto;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-}
 #prepare-view.compose-page .compose-input-monitor .capture-status {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 6px 20px;
   margin: 0;
   padding: 0;
@@ -323,12 +127,6 @@
   font-size: 11px;
   font-weight: 400;
 }
-#prepare-view.compose-page .capture-status .input-meter {
-  flex: 0 1 64px;
-  min-width: 32px;
-  width: auto;
-  height: 10px;
-}
 #prepare-view.compose-page #capture-mode-hint {
   display: block;
   margin-top: 12px;
@@ -341,9 +139,6 @@
   margin: 0;
   padding: 0;
   border: 0;
-}
-#prepare-view.compose-page .compose-processing .compose-section-header {
-  margin: 0;
 }
 #prepare-view.compose-page .compose-import-stage {
   grid-area: auto;
@@ -363,8 +158,8 @@
   background: var(--color-navigation);
   text-align: center;
   transition:
-    background 160ms ease,
-    border-color 160ms ease;
+    background var(--motion-feedback) var(--motion-ease-out),
+    border-color var(--motion-feedback) var(--motion-ease-out);
 }
 #prepare-view.compose-page .compose-drop-target:hover,
 #prepare-view.compose-page .compose-drop-target.is-dragging {
@@ -479,72 +274,969 @@
   width: 12px;
   height: 12px;
 }
-#prepare-view.compose-page .compose-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: 12px 20px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: var(--color-surface);
-}
-#prepare-view.compose-page .compose-footer .compose-submit {
-  width: auto;
-  min-width: 132px;
-  min-height: 40px;
-  margin: 0 0 0 auto;
-  padding: 10px 18px;
-  border-radius: 9px;
-  font-size: 13px;
-  line-height: 20px;
-}
 #prepare-view.compose-page .compose-error {
   flex: 1 1 250px;
   margin: 0;
   font-size: 12px;
   line-height: 18px;
 }
-@container (min-width: 620px) {
-  #prepare-view.compose-page .compose-extra-fields {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-@container (max-width: 580px) {
-  #prepare-view.compose-page .compose-extra-fields,
-  #prepare-view.compose-page .compose-processing .compose-processing-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  #prepare-view.compose-page .compose-source-switch [role="radio"] {
-    padding-inline: 5px;
-  }
-  #prepare-view.compose-page .compose-input-monitor .capture-status {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@container (max-width: 420px) {
-  #prepare-view.compose-page .compose-source-switch .flow-select-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  #prepare-view.compose-page #meeting-form .compose-essential-fields,
-  #prepare-view.compose-page .compose-extra-fields,
-  #prepare-view.compose-page .compose-processing .compose-processing-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  #prepare-view.compose-page .compose-device-routes {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-height: 700px) {
-  #prepare-view.compose-page .compose-page-header {
-    margin-block: 20px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  #prepare-view.compose-page
-    :is(.compose-back, .compose-drop-target, .compose-source-switch [role="radio"]) {
+  #prepare-view.compose-page :is(.compose-drop-target, .compose-source-switch [role="radio"]) {
     transition: none;
+  }
+}
+/* 录制和导入共用标题、工作区、操作栏和模型控件。 */
+#prepare-view[data-mode="import"] :is(.meeting-agenda, .compose-translation) {
+  display: none;
+}
+#prepare-view.compose-page:is([data-mode="record"], [data-mode="import"]) {
+  padding: clamp(54px, 19vh, 190px) clamp(26px, 6vw, 94px) 40px;
+  container-type: normal;
+  & .compose-page-header {
+    display: none;
+  }
+  & #meeting-form.compose-form {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(76px, auto) 76px minmax(62px, auto) auto 32px minmax(0, 1fr) auto;
+    grid-template-rows: 38px 58px 98px 54px auto auto auto;
+    align-items: center;
+    gap: 0 10px;
+    align-content: start;
+    width: 100%;
+    max-width: 790px;
+    min-height: 0;
+    height: auto;
+    margin: 0 auto;
+    padding: 0;
+    overflow: visible;
+  }
+  &
+    :is(
+      .compose-workspace,
+      .compose-editor,
+      .compose-meeting-fields,
+      .compose-inspector,
+      .compose-record-inspector,
+      .compose-advanced,
+      .compose-footer
+    ) {
+    display: contents;
+  }
+  & :is(.compose-section-header, .compose-source-fieldset legend, .compose-source-description) {
+    display: none;
+  }
+  & #meeting-form label.compose-title-field {
+    line-height: 0;
+    grid-area: 2/1/3/-1;
+    display: block;
+    font-size: 0;
+    min-width: 0;
+    align-self: start;
+  }
+  & #meeting-form #meeting-title {
+    border: 0;
+    box-shadow: none;
+    height: 43px;
+    padding: 0 6px;
+    background: none;
+    font-size: 27px;
+    font-weight: 610;
+    letter-spacing: -0.02em;
+    border-radius: 6px;
+    color: var(--color-text);
+  }
+  & #meeting-title:focus {
+    caret-color: var(--library-link);
+  }
+  & #meeting-form:before {
+    content: "";
+    grid-area: 3/1/5/-1;
+    align-self: stretch;
+    border-radius: 18px;
+    border: 1px solid var(--library-edge);
+    background: var(--library-well);
+    transition:
+      border-color var(--motion-state),
+      box-shadow var(--motion-state);
+  }
+  & #meeting-form:has(.meeting-agenda:focus):before {
+    border-color: var(--color-text-subtle);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-text) 4%, transparent);
+  }
+  & #meeting-form .meeting-agenda {
+    position: relative;
+    grid-area: 3/1/4/-1;
+    resize: none;
+    align-self: stretch;
+    height: auto;
+    width: auto;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    margin: 16px 19px 0;
+    font: 400 15px/1.6 system-ui;
+    color: var(--color-text);
+  }
+  & .meeting-agenda::placeholder {
+    color: var(--color-text-muted);
+  }
+  & #meeting-form .compose-source-fieldset {
+    grid-area: 4/1;
+    min-width: 0;
+    margin: 0 0 0 12px;
+    padding: 0;
+    border: none;
+  }
+  & .compose-source-switch,
+  & #meeting-form :is(.form-grid, .compose-extra-fields) > label {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    position: relative;
+    gap: 0;
+    min-width: 0;
+    font-size: 0;
+    width: fit-content;
+    max-width: 100%;
+    color: var(--color-text);
+  }
+  & .compose-source-switch > .interface-icon,
+  & #meeting-form label > .interface-icon {
+    position: absolute;
+    left: 6px;
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+    z-index: 1;
+  }
+  & .prepare-model-select > .interface-icon {
+    transition: rotate var(--motion-surface) var(--motion-ease-out);
+  }
+  & .prepare-model-select:has(.flow-select-toggle[aria-expanded="true"]) > .interface-icon {
+    rotate: 45deg;
+  }
+  & #meeting-form .flow-select-toggle {
+    background: none;
+    box-shadow: none;
+    color: inherit;
+    font: 500 14px/20px system-ui;
+    padding: 5px 25px 5px 29px;
+    min-height: 32px;
+    height: 32px;
+    width: auto;
+    max-width: 100%;
+    border: 0;
+    border-radius: 7px;
+  }
+  & #meeting-form .flow-select-toggle:is(:hover, [aria-expanded="true"]) {
+    background: var(--color-selected);
+  }
+  & #meeting-form .flow-select {
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
+  }
+  & #meeting-form .flow-select-toggle .select-chevron {
+    right: 6px;
+  }
+  & #meeting-form .form-grid label:first-child {
+    grid-area: 1/1/2/-1;
+  }
+  & #meeting-form .form-grid label:nth-child(2) {
+    grid-area: 4/3;
+    max-width: 160px;
+  }
+  & #meeting-form .compose-device-routes {
+    grid-area: 4/4;
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+  }
+  & #meeting-form:not([data-source="phone"]) .compose-connect-device {
+    display: none;
+  }
+  & #meeting-form .compose-connect-device {
+    width: 30px;
+    height: 30px;
+    padding: 7px;
+    min-height: 0;
+  }
+  & .compose-connect-device span:last-child {
+    display: none;
+  }
+  & .compose-translation {
+    grid-area: 4/5;
+    display: flex;
+    align-items: center;
+  }
+  & #meeting-form :is(.compose-device-routes, .compose-translation) {
+    & label:not([hidden]) {
+      display: grid;
+      position: relative;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      gap: 0;
+      font-size: 0;
+      line-height: 0;
+      margin: 0;
+    }
+    & label > :not(.interface-icon) {
+      grid-area: 1/1;
+    }
+    & label > .interface-icon,
+    & label > [data-interface-icon] {
+      position: absolute;
+      top: 7px;
+      left: 7px;
+      width: 18px;
+      height: 18px;
+      pointer-events: none;
+      z-index: 1;
+    }
+    & .flow-select-toggle {
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      font-size: 0;
+    }
+    & .flow-select-toggle .select-chevron {
+      display: none;
+    }
+    & label:has(.has-route) {
+      color: var(--library-link);
+    }
+    & .has-route {
+      background: color-mix(in srgb, var(--library-link) 10%, transparent);
+    }
+    & .flow-select-options {
+      font-size: 13px;
+      line-height: 1.45;
+      color: var(--color-text);
+      text-align: left;
+    }
+    & .flow-select-options button span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  & .compose-input-monitor {
+    display: contents;
+  }
+  & #capture-mode-hint {
+    grid-area: 8/1/9/-1;
+  }
+  & #meeting-form .capture-status {
+    grid-area: 4/2;
+    position: relative;
+    display: flex;
+    gap: 0;
+    margin: 0;
+  }
+  & #meeting-form .capture-status :is(#mic-input-state, strong) {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  & .capture-status :is(b, #mic-input-label, [hidden]) {
+    display: none;
+  }
+  & #meeting-form[data-source="both"] #system-input-state:has([data-tone="ok"]) {
+    display: none;
+  }
+  & #meeting-form[data-source="both"] #system-input-state:has([data-tone="warn"]) {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    width: max-content;
+    max-width: 180px;
+    color: var(--color-warning);
+    gap: 3px;
+  }
+  & #meeting-form[data-source="both"] #system-input-state b {
+    display: inline;
+  }
+  & #meeting-form #system-input-label {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & #meeting-form #system-input-state strong {
+    color: inherit;
+  }
+  & #meeting-form[data-source="system"] #system-input-state {
+    width: 100%;
+    color: var(--color-text-muted);
+  }
+  & #meeting-form .capture-status #system-input-label[data-tone="warn"] {
+    color: var(--color-warning);
+  }
+  & .capture-status #mic-level:not([hidden]) {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 72px;
+    height: 22px;
+    color: light-dark(#279063, #67cf9f);
+  }
+  & #mic-level i {
+    flex: none;
+    width: 3px;
+    border-radius: 4px;
+    height: 21px;
+    scale: 1 calc(0.143 + var(--sample, 0) * 0.857);
+    background: currentColor;
+    opacity: calc(0.48 + var(--sample, 0) * 0.52);
+  }
+  & .capture-status #mic-level[data-ready="false"] {
+    color: var(--color-text-muted);
+  }
+  & #meeting-form .compose-submit {
+    line-height: 20px;
+    grid-area: 4/-2;
+    position: relative;
+    margin: 0 12px 0 0;
+    min-width: 0;
+    width: auto;
+    justify-self: end;
+    height: 36px;
+    min-height: 36px;
+    padding: 6px 17px;
+    border-radius: 24px;
+    background: var(--library-action);
+    font-size: 14px;
+  }
+  &[data-mode="record"] .compose-submit svg {
+    color: #dc5042;
+    fill: currentColor;
+    width: 12px;
+    height: 12px;
+  }
+  &[data-mode="record"] .compose-submit svg :first-child {
+    stroke: none;
+  }
+  & #meeting-form .compose-extra-fields {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    grid-area: 5/1/6/-1;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+  & #meeting-form .compose-extra-fields label {
+    color: var(--color-text-muted);
+    max-width: min(100%, 220px);
+  }
+  & #meeting-form .compose-extra-fields .flow-select-toggle {
+    font-size: 13px;
+    padding-right: 8px;
+  }
+  & #meeting-form .compose-extra-fields .select-chevron {
+    display: none;
+  }
+  & .compose-extra-fields .prepare-model-select {
+    order: -1;
+  }
+  & .compose-permission:not([hidden]) {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+  & #meeting-form .compose-permission button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 27px;
+    min-width: 36px;
+    padding: 0 8px;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 14px;
+    background: color-mix(in srgb, currentColor 11%, transparent);
+    color: light-dark(#975010, #ffc179);
+    white-space: nowrap;
+  }
+  & .compose-permission svg {
+    width: 15px;
+    height: 15px;
+  }
+  & #meeting-form .compose-permission button:enabled:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 19%, transparent);
+  }
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    &[data-mode="record"] #meeting-form .compose-submit:enabled:is(:hover, :focus-visible) {
+      box-shadow: 0 3px 10px rgb(0 0 0 / 15%);
+      & svg {
+        border-radius: 50%;
+        animation: compose-record-pulse 760ms ease-out;
+      }
+    }
+  }
+  & #meeting-form .compose-error {
+    grid-area: 7/1/8/-1;
+  }
+  & #meeting-form .compose-source-switch .flow-select-options {
+    position: fixed;
+    max-height: none;
+    margin: 0;
+    grid-template-columns: 1fr;
+    display: grid;
+    gap: 2px;
+    align-items: center;
+    z-index: 145;
+    padding: 6px;
+    border-radius: 13px;
+    background: color-mix(in srgb, var(--color-navigation) 96%, var(--color-text));
+    box-shadow: var(--desktop-shadow);
+    border: 1px solid var(--library-edge);
+    overflow: auto;
+  }
+  & #meeting-form .compose-source-switch .flow-select-options[hidden] {
+    display: none;
+  }
+  & #meeting-form .compose-source-switch [role="radio"] {
+    display: grid;
+    grid-template-columns: 1fr auto 15px;
+    justify-items: start;
+    width: 100%;
+    height: auto;
+    min-height: 34px;
+    padding: 7px 10px;
+    font-size: 14px;
+    font-weight: 450;
+    box-shadow: none;
+    color: var(--color-text);
+    text-align: left;
+    border: 0;
+  }
+  & #meeting-form .compose-source-switch [aria-checked="true"] {
+    background: var(--color-selected);
+    box-shadow: none;
+  }
+  & #meeting-form .compose-source-switch [role="radio"]:hover {
+    background: var(--color-selected);
+  }
+  & .compose-source-switch [aria-checked="true"]:after {
+    content: "✓";
+  }
+  & #meeting-form .compose-source-switch small {
+    font-size: 12px;
+  }
+}
+@media (max-width: 1020px) {
+  #prepare-view.compose-page[data-mode="record"] {
+    padding-inline: 18px;
+  }
+  #prepare-view.compose-page[data-mode="record"] #meeting-form.compose-form {
+    grid-template-columns: minmax(72px, auto) 48px minmax(55px, auto) auto 30px minmax(0, 1fr) auto;
+    column-gap: 3px;
+  }
+  #prepare-view.compose-page[data-mode="record"] .compose-permission button span {
+    display: none;
+  }
+  #prepare-view.compose-page[data-mode="record"] #meeting-form .capture-status #mic-level {
+    width: 48px;
+    & i:nth-child(-n + 4) {
+      display: none;
+    }
+  }
+}
+#prepare-view.compose-page #meeting-form .compose-essential-fields {
+  display: contents;
+}
+@keyframes compose-record-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgb(239 86 71 / 55%);
+  }
+  30% {
+    color: #ff695a;
+  }
+  100% {
+    box-shadow: 0 0 0 7px rgb(239 86 71 / 0%);
+  }
+}
+
+:is(.prepare-prompt-picker, .note-prompt-picker):popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 9px;
+  gap: 8px;
+  width: min(390px, calc(100vw - 16px));
+  background: var(--color-overlay);
+  border: 1px solid var(--library-edge);
+  box-shadow: var(--desktop-shadow);
+  border-radius: 16px;
+  & .prompt-choices button {
+    grid-template-columns: minmax(0, auto) 1fr 16px;
+    font-size: 13px;
+    padding: 5px 10px;
+    gap: 1px 8px;
+    line-height: 18px;
+  }
+  & .prompt-choices button :is(b, span) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  & .prompt-choices button span {
+    font-size: 12px;
+    line-height: 17px;
+  }
+}
+.prepare-prompt-picker:popover-open {
+  height: min(306px, calc(100vh - 16px));
+  & .prepare-prompt-tasks:not([hidden]) {
+    display: flex;
+    gap: 3px;
+    background: var(--library-well);
+    border-radius: 11px;
+    padding: 3px;
+  }
+  & .prepare-prompt-tasks button {
+    display: grid;
+    grid-template-columns: auto minmax(0, auto);
+    justify-content: center;
+    align-items: center;
+    gap: 2px 5px;
+    min-width: 0;
+    flex: 1;
+    padding: 6px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+  & .prepare-prompt-tasks button:hover {
+    color: var(--color-text);
+  }
+  & .prepare-prompt-tasks button[aria-pressed="true"] {
+    background: var(--color-overlay);
+    color: var(--color-text);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 14%);
+  }
+  & .prepare-prompt-tasks span {
+    grid-column: 1 / -1;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  & .template-inspect {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+  }
+  & .template-inspect:has(input) {
+    padding: 4px;
+  }
+  & .template-inspect header {
+    padding: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+  }
+  & .template-inspect .prompt-choices {
+    padding: 0;
+    max-height: none;
+    flex: 1;
+  }
+  & footer.prompt-actions {
+    display: flex;
+    align-items: center;
+    padding: 8px 0 0;
+    margin: 0;
+    gap: 6px;
+  }
+  & footer button {
+    height: 30px;
+    min-height: 30px;
+    border-radius: 8px;
+    gap: 5px;
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  & footer [data-prompt-action="new"] {
+    color: var(--library-link);
+    margin-right: auto;
+  }
+  & footer [data-prompt-action="new"]:hover {
+    background: var(--library-well);
+  }
+  & footer [data-prompt-action="save"] {
+    background: var(--library-action);
+    color: var(--color-overlay);
+  }
+}
+
+#prepare-view #meeting-form .prepare-model-select .flow-select-options {
+  padding: 6px;
+  border-radius: 14px;
+  scrollbar-width: thin;
+  & .prepare-model-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-right: 6px;
+    border-radius: 9px;
+    color: var(--color-text);
+  }
+  & .prepare-model-row:has([aria-current]) {
+    background: var(--color-selected);
+  }
+  & .prepare-model-row:is(:hover, :focus-within) {
+    background: color-mix(in srgb, var(--color-selected) 68%, transparent);
+  }
+  & .ui-select-option {
+    padding: 7px 8px;
+    display: grid;
+    grid-template-columns: 30px minmax(0, auto) 1fr;
+    gap: 2px 8px;
+    align-items: center;
+    background: none;
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+    white-space: normal;
+  }
+  & .ui-select-option > .model-symbol {
+    grid-area: 1/1/3/2;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+  & .ui-select-option > i {
+    grid-area: 1/1/3/2;
+    place-self: end;
+    translate: 3px 0;
+    color: var(--color-surface);
+    background: var(--library-link);
+    border: 1px solid var(--color-surface);
+    border-radius: 50%;
+  }
+  & .ui-select-option > i svg {
+    width: 10px;
+    height: 10px;
+    stroke-width: 3;
+  }
+  & .ui-select-option > span:not(.model-symbol) {
+    grid-area: 1/2/2/-1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & .ui-select-option small {
+    grid-area: 2/2;
+    font-size: 11px;
+    color: var(--color-text-muted);
+  }
+  & .flow-select-badge {
+    grid-area: 2/3;
+    font-size: 11px;
+    justify-self: start;
+    color: var(--library-link);
+  }
+  & [data-prepare-download] {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    min-height: 28px;
+    border-radius: 16px;
+    padding: 4px 10px;
+    color: var(--library-link);
+    background: color-mix(in srgb, currentColor 9%, transparent);
+  }
+  & [data-prepare-download] svg {
+    width: 14px;
+    height: 14px;
+  }
+  & [data-prepare-download]:enabled:hover {
+    background: color-mix(in srgb, currentColor 17%, transparent);
+  }
+  & [data-prepare-download]:disabled {
+    color: var(--color-text-muted);
+    background: none;
+    opacity: 1;
+  }
+}
+
+.note-prompt-picker:popover-open .prompt-choices,
+.prepare-prompt-picker:popover-open .prepare-prompt-choice {
+  & button[data-choice] {
+    grid-template-columns: 18px minmax(0, auto) 1fr;
+    & > svg {
+      grid-column: 1;
+      grid-row: 1/3;
+      align-self: center;
+      color: var(--library-link);
+    }
+    & > span {
+      grid-column: 2/-1;
+    }
+    & > b {
+      grid-column: 2;
+    }
+  }
+}
+.prepare-prompt-picker:popover-open {
+  & .prepare-prompt-choice {
+    display: flex;
+    align-items: center;
+    border-radius: 9px;
+    padding-right: 5px;
+    &:hover {
+      background: var(--library-well);
+    }
+    &:has([aria-pressed="true"]) {
+      background: var(--color-selected);
+    }
+    & button[data-choice] {
+      background: transparent;
+      flex: 1;
+      min-width: 0;
+    }
+    & button[data-inspect] {
+      display: flex;
+      flex: none;
+      justify-content: center;
+      align-items: center;
+      place-items: center;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      min-height: 0;
+      color: var(--color-text-muted);
+    }
+    & button[data-inspect] svg {
+      flex: none;
+      grid-column: auto;
+      width: 16px;
+      height: 16px;
+    }
+    & button[data-inspect]:hover {
+      background: var(--color-overlay);
+      color: var(--color-text);
+    }
+  }
+  & .template-inspect:has(.prompt-full-text) {
+    padding: 6px 5px;
+  }
+  & .template-inspect header b {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  & .template-inspect .prompt-full-text {
+    border-radius: 8px;
+    background: var(
+      --preferences-group-surface,
+      color-mix(in srgb, var(--color-text) 4%, transparent)
+    );
+    flex: 1;
+    overflow: auto;
+    min-height: 0;
+    scrollbar-width: thin;
+    padding: 10px 12px;
+    user-select: text;
+    & p {
+      font-size: 14px;
+      line-height: 1.7;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      margin: 0 0 10px;
+    }
+    & h4 {
+      font-size: 12px;
+      color: var(--color-text-muted);
+      border-top: 1px solid var(--library-edge);
+      padding-top: 10px;
+      margin-bottom: 4px;
+    }
+  }
+  & footer [data-prompt-action="edit"] {
+    background: var(--library-action);
+    color: var(--color-overlay);
+  }
+}
+
+#prepare-view.compose-page[data-mode="import"] {
+  & #meeting-form.compose-form {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-rows: 38px 58px 120px 55px auto auto auto;
+    max-width: 740px;
+  }
+  & #meeting-form .compose-record-inspector {
+    display: none;
+  }
+  & #meeting-form .compose-import-stage {
+    position: relative;
+    grid-area: 3/1/4/-1;
+    margin: 11px 12px 2px;
+    align-self: stretch;
+    display: grid;
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & #meeting-form .compose-drop-target {
+    grid-area: 1/1;
+    background: var(--color-surface);
+    border: 1px dashed var(--desktop-input-border);
+    border-radius: 12px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1fr 1fr;
+    gap: 3px 16px;
+    min-height: 0;
+    height: 100%;
+    text-align: start;
+    padding: 12px 22px;
+    justify-items: start;
+    color: var(--color-text);
+  }
+  & #meeting-form .compose-drop-target:is(:hover, :focus-visible, .is-dragging) {
+    border-color: var(--library-link);
+    background: color-mix(in srgb, var(--library-link) 5%, var(--color-surface));
+  }
+  & .compose-drop-symbol {
+    grid-area: 1/1/3/2;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    color: var(--library-link);
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: 13px;
+  }
+  & .compose-drop-symbol .interface-icon {
+    width: 21px;
+    height: 21px;
+    transition: translate var(--motion-state) var(--motion-ease-out);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    & .compose-drop-target:is(:hover, .is-dragging) .interface-icon {
+      translate: 0 -3px;
+    }
+  }
+  & .compose-drop-heading {
+    align-self: end;
+    font-size: 15px;
+  }
+  & .compose-drop-description {
+    align-self: start;
+    font-size: 12px;
+  }
+  & .compose-drop-target.has-file > * {
+    visibility: hidden;
+  }
+  & #meeting-form .compose-file-item:not([hidden]) {
+    grid-area: 1/1;
+    align-self: center;
+    position: relative;
+    background: transparent;
+    border: none;
+    pointer-events: none;
+    margin: 0;
+    padding: 10px 22px;
+    grid-template-columns: 44px minmax(0, 1fr) 28px;
+    & .compose-file-symbol {
+      border-radius: 12px;
+      color: var(--library-link);
+      height: 44px;
+    }
+    & button {
+      pointer-events: auto;
+    }
+    & strong {
+      font-size: 15px;
+    }
+  }
+  & #meeting-form .form-grid label:nth-child(2) {
+    grid-area: 4/1;
+    margin-left: 12px;
+  }
+  & #meeting-form label.import-date {
+    grid-area: 4/2;
+    font-size: 13px;
+    border-radius: 7px;
+    padding: 6px 8px 6px 28px;
+    white-space: nowrap;
+    max-width: 165px;
+    color: var(--color-text-muted);
+    & span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    &:is(:hover, :focus-within) {
+      background: var(--color-selected);
+    }
+  }
+  & #meeting-form .compose-processing:not([hidden]) {
+    display: contents;
+  }
+  & #meeting-form .compose-processing-fields {
+    min-width: 0;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    grid-area: 5/1/6/-1;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 10px 0 0;
+    & label {
+      display: flex;
+      align-items: center;
+      position: relative;
+      min-width: 0;
+      width: fit-content;
+      max-width: 220px;
+      gap: 0;
+      font-size: 0;
+      color: var(--color-text-muted);
+    }
+    & .flow-select-toggle {
+      font-size: 13px;
+      padding-right: 8px;
+    }
+    & .select-chevron {
+      display: none;
+    }
+    & .prepare-model-select {
+      order: -1;
+    }
+  }
+  & #meeting-form .compose-submit {
+    grid-area: 4/4;
+    gap: 7px;
+  }
+  & .compose-submit svg {
+    width: 15px;
+    height: 15px;
+  }
+  @media (max-width: 1020px) {
+    padding-inline: 18px;
+    & #meeting-form.compose-form {
+      column-gap: 3px;
+    }
   }
 }

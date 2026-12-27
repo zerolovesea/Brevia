@@ -44,7 +44,9 @@ function closeWorkspacePicker(restoreFocus = false) {
     BreviaMotion.leave(closing, () => closing.remove());
   }
   workspacePicker = null;
-  const selector = document.querySelector('#workspace-selector');
+  const selector = document.querySelector(
+    closing?.hasAttribute('data-moving') ? '[data-batch-move]' : '#workspace-selector',
+  );
   selector?.setAttribute('aria-expanded', 'false');
   if (restoreFocus) selector?.focus({ preventScroll: true });
 }
@@ -58,6 +60,7 @@ function workspaceMeetingCount(workspaceId) {
 }
 function renderWorkspacePickerItems() {
   if (!workspacePicker) return;
+  const current = workspacePicker.hasAttribute('data-moving') ? null : activeWorkspaceId;
   const query = workspacePicker.querySelector('input').value.trim().toLocaleLowerCase();
   const items = [{ id: '', name: t('公开工作区') }, ...workspaces].filter((item) =>
     item.name.toLocaleLowerCase().includes(query),
@@ -66,21 +69,26 @@ function renderWorkspacePickerItems() {
     items
       .map(
         (item) =>
-          `<button type="button" class="workspace-item${item.id === activeWorkspaceId ? ' active' : ''}" data-workspace-id="${escapeHtml(item.id)}" title="${escapeHtml(item.name)} (${workspaceMeetingCount(item.id)})" aria-current="${item.id === activeWorkspaceId}">${interfaceIcon('folder')}<span class="workspace-label">${escapeHtml(item.name)}</span>${item.id === activeWorkspaceId ? interfaceIcon('check') : ''}</button>`,
+          `<button type="button" class="workspace-item${item.id === current ? ' active' : ''}" data-workspace-id="${escapeHtml(item.id)}" title="${escapeHtml(item.name)} (${workspaceMeetingCount(item.id)})" aria-current="${item.id === current}">${interfaceIcon('folder')}<span class="workspace-label">${escapeHtml(item.name)}</span>${item.id === current ? interfaceIcon('check') : ''}</button>`,
       )
       .join('') || `<p class="page-empty">${escapeHtml(t('没有搜索结果'))}</p>`;
 }
 function positionWorkspacePicker(selector) {
   positionFloating(workspacePicker, selector, ['bottom-start', 'top-start']);
 }
-function toggleWorkspacePicker() {
-  if (workspacePicker) return closeWorkspacePicker(true);
-  const selector = document.querySelector('#workspace-selector');
+function toggleWorkspacePicker(moveButton) {
+  if (workspacePicker) {
+    const same = workspacePicker.hasAttribute('data-moving') === Boolean(moveButton);
+    closeWorkspacePicker(same);
+    if (same) return;
+  }
+  const selector = moveButton || document.querySelector('#workspace-selector');
   workspacePicker = document.createElement('section');
   workspacePicker.className = 'workspace-picker';
   workspacePicker.id = 'workspace-picker';
   workspacePicker.setAttribute('popover', 'manual');
-  workspacePicker.setAttribute('aria-label', t('工作区'));
+  workspacePicker.toggleAttribute('data-moving', Boolean(moveButton));
+  workspacePicker.setAttribute('aria-label', t(moveButton ? '移至工作区' : '工作区'));
   workspacePicker.innerHTML = `<label class="search">${interfaceIcon('search')}<input type="search" placeholder="${escapeHtml(t('搜索工作区'))}" aria-label="${escapeHtml(t('搜索工作区'))}" /></label><div class="workspace-picker-list"></div><button type="button" data-workspace-terms>${interfaceIcon('search')}${escapeHtml(t('工作区词典'))}</button><button type="button" data-new-workspace>${interfaceIcon('plus')}${escapeHtml(t('新建工作区'))}</button>`;
   // 浮层留在会议导航内，工作区切换不会改变当前工作面的宽度。
   document.querySelector('.library-panel').append(workspacePicker);
@@ -93,6 +101,12 @@ function toggleWorkspacePicker() {
       appActions.showToast(userFacingError(error.message), undefined, 'error'),
     );
   });
+  if (moveButton) {
+    workspacePicker
+      .querySelectorAll('[data-workspace-terms], [data-new-workspace]')
+      .forEach((button) => button.remove());
+    workspacePicker.querySelector('input').focus({ preventScroll: true });
+  }
   positionWorkspacePicker(selector);
   workspacePicker.querySelector('input').addEventListener('input', renderWorkspacePickerItems);
   workspacePicker.addEventListener('keydown', (event) => {
@@ -109,7 +123,7 @@ function toggleWorkspacePicker() {
     const index =
       event.key === 'Home'
         ? 0
-        : event.key === 'End'
+        : event.key === 'End' || (current === -1 && event.key === 'ArrowUp')
           ? choices.length - 1
           : (current + (event.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length;
     event.preventDefault();
@@ -122,14 +136,21 @@ function renderWorkspaceNav() {
   if (!container) return;
   container.classList.add('workspace-subnav');
   container.id = 'workspace-subnav';
-  container.innerHTML = `<div class="workspace-subnav-content"><div class="workspace-heading navigation-section-heading"><button id="workspace-selector" type="button" class="workspace-selector" aria-label="${escapeHtml(t('工作区'))}" aria-expanded="${Boolean(workspacePicker)}" aria-controls="workspace-picker"><span>${escapeHtml(t('工作区'))}</span>${interfaceIcon('chevron-down')}</button><button class="new-workspace" type="button" data-new-workspace aria-label="${escapeHtml(t('新建工作区'))}" title="${escapeHtml(t('新建工作区'))}">${interfaceIcon('plus')}</button></div></div>`;
+  container.innerHTML = `<div class="workspace-subnav-content"><div class="workspace-heading navigation-section-heading"><button id="workspace-selector" type="button" class="workspace-selector" aria-label="${escapeHtml(t('工作区'))}" aria-expanded="${Boolean(workspacePicker && !workspacePicker.hasAttribute('data-moving'))}" aria-controls="workspace-picker"><span>${escapeHtml(t('工作区'))}</span></button><button class="new-workspace" type="button" data-new-workspace aria-label="${escapeHtml(t('新建工作区'))}" title="${escapeHtml(t('新建工作区'))}">${interfaceIcon('plus')}</button></div></div>`;
   if (workspacePicker) {
     renderWorkspacePickerItems();
-    positionWorkspacePicker(container.querySelector('#workspace-selector'));
+    positionWorkspacePicker(
+      workspacePicker.hasAttribute('data-moving')
+        ? document.querySelector('[data-batch-move]')
+        : container.querySelector('#workspace-selector'),
+    );
   }
 }
 document.addEventListener('click', (event) => {
-  if (workspacePicker && !event.target.closest('.workspace-picker, #workspace-selector'))
+  if (
+    workspacePicker &&
+    !event.target.closest('.workspace-picker, #workspace-selector, [data-batch-move]')
+  )
     closeWorkspacePicker();
 });
 window.addEventListener('resize', () => closeWorkspacePicker());
@@ -161,7 +182,7 @@ function workspaceDropTarget(event) {
     !meeting ||
     meeting.deleted ||
     workspaceId === undefined ||
-    (meeting.workspaceId || '') === workspaceId ||
+    ((meeting.workspaceId || '') === workspaceId && !appActions.isMeetingSelected(meeting.id)) ||
     (workspaceId && !workspaces.some(({ id }) => id === workspaceId))
   )
     return null;
@@ -192,7 +213,9 @@ document.addEventListener('drop', async (event) => {
   if (!drop) return;
   event.preventDefault();
   closeWorkspacePicker();
-  await assignMeetingToWorkspace(drop.meeting.id, drop.workspaceId);
+  if (appActions.isMeetingSelected(drop.meeting.id))
+    await appActions.moveSelectedMeetings(drop.workspaceId);
+  else await assignMeetingToWorkspace(drop.meeting.id, drop.workspaceId);
 });
 
 // WebView2 的宿主文件拖放会拦截 HTML drop；侧栏用指针事件保留原生文件导入。
@@ -306,8 +329,7 @@ function showWorkspaceForm({ assignMeetingId, onCreated, trigger, workspace }) {
   document.querySelector('.workspace-create-popover:popover-open')?.hidePopover();
   let anchor = trigger;
   if (anchor?.closest('.workspace-picker')) anchor = document.querySelector('#workspace-selector');
-  if (anchor?.closest('.meeting-workspace-menu'))
-    anchor = document.querySelector(`[data-meeting-menu="${trigger.dataset.meetingIndex}"]`);
+  if (anchor?.closest('.meeting-workspace-menu')) anchor = meetingMenuTrigger(assignMeetingId);
   if (!anchor?.getClientRects().length || anchor === document.body)
     anchor = document.querySelector('.new-workspace');
   const selectName = anchor?.closest('.flow-select')?.querySelector('input[name]')?.name;
@@ -347,7 +369,7 @@ function showWorkspaceForm({ assignMeetingId, onCreated, trigger, workspace }) {
             <textarea name="description" maxlength="100" rows="2" aria-label="${t('描述')}">${escapeHtml(workspace?.description || '')}</textarea>
           </details>
           <div class="ui-dialog-actions">
-             ${workspace ? `<button type="button" class="ui-button ui-button-danger" data-delete-workspace>${t('删除工作区')}</button>` : ''}
+             ${workspace ? `<button type="button" class="ui-button ui-button-danger" data-hold="${escapeHtml(t('工作区内的会议将移至最近删除。恢复会议时将还原原工作区。此操作不能撤销。'))}" data-delete-workspace>${t('删除工作区')}</button>` : ''}
             <button type="submit" class="ui-button ui-button-primary">${t(workspace ? '保存更改' : '创建工作区')}</button>
           </div>
         </form>
@@ -401,33 +423,28 @@ function showWorkspaceForm({ assignMeetingId, onCreated, trigger, workspace }) {
   document.addEventListener('scroll', reposition, true);
 
   // 删除工作区
-  popover.querySelector('[data-delete-workspace]')?.addEventListener('click', (event) => {
+  popover.querySelector('[data-delete-workspace]')?.addEventListener('click', async (event) => {
     const deleteButton = event.currentTarget;
-    appActions.openConfirmation(
-      t('删除工作区'),
-      t('工作区内的会议将移至最近删除。恢复会议时将还原原工作区。此操作不能撤销。'),
-      async () => {
-        popover.inert = true;
-        try {
-          await window.brevia.workspace.delete({ workspace_id: workspace.id });
-          scheduleLibraryMetrics();
-          closeDialog();
-          workspaces = workspaces.filter((w) => w.id !== workspace.id);
-          if (activeWorkspaceId === workspace.id) void switchWorkspace('');
-          uiData.meetings = uiData.meetings.filter(
-            (meeting) => meeting.workspaceId !== workspace.id,
-          );
-          renderWorkspaceNav();
-          appActions.renderMeetingList();
-          appActions.showToast(t('工作区已删除'), undefined, 'success');
-        } catch (error) {
-          popover.inert = false;
-          deleteButton.focus({ preventScroll: true });
-          appActions.showToast(error.message, undefined, 'error');
-        }
-      },
-      deleteButton,
-    );
+    popover.inert = true;
+    try {
+      const ids = await appActions.deleteWorkspaceMeetings(workspace.id);
+      scheduleLibraryMetrics();
+      closeDialog();
+      workspaces = workspaces.filter((w) => w.id !== workspace.id);
+      if (activeWorkspaceId === workspace.id) void switchWorkspace('');
+      appActions.workspaceDeleted(workspace.id);
+      await reconcileMeetingList(ids, 'all-meetings', true);
+      renderWorkspaceNav();
+      appActions.showToast(t('工作区已删除'), undefined, 'deleted');
+    } catch (error) {
+      popover.inert = false;
+      deleteButton.focus({ preventScroll: true });
+      appActions.showToast(
+        error.code === 'error.meeting.editing' ? t('请先保存或取消当前编辑') : error.message,
+        undefined,
+        'error',
+      );
+    }
   });
 
   popover.querySelector('[data-workspace-form]').addEventListener('submit', async (e) => {
@@ -459,15 +476,20 @@ function showWorkspaceForm({ assignMeetingId, onCreated, trigger, workspace }) {
         appActions.showToast(t('工作区已更新'), undefined, 'success');
         return;
       }
+      if (assignMeetingId && !canAssignMeeting(assignMeetingId)) {
+        closeDialog();
+        return;
+      }
       const created = await window.brevia.workspace.create(payload);
       workspaces.push(created);
       workspaces.sort((a, b) => a.position - b.position);
-      if (assignMeetingId) await assignMeetingToWorkspace(assignMeetingId, created.id);
+      const assigned =
+        !assignMeetingId || (await assignMeetingToWorkspace(assignMeetingId, created.id));
       onCreated?.(created);
       renderWorkspaceNav();
       appActions.renderMeetingList();
       closeDialog();
-      appActions.showToast(t('工作区已创建'), undefined, 'success');
+      if (assigned) appActions.showToast(t('工作区已创建'), undefined, 'success');
     } catch (error) {
       appActions.showToast(error.message, undefined, 'error');
     } finally {
@@ -487,7 +509,7 @@ function showWorkspaceAssignMenu(meetingIndex, anchorRect) {
 
   const menu = document.createElement('div');
   menu.className = 'meeting-workspace-menu ui-menu';
-  menu.dataset.meetingIndex = meetingIndex;
+  menu.dataset.meetingId = meeting.id;
   menu.innerHTML = `
     <h3 class="ui-menu-caption">${escapeHtml(t('移至工作区'))}</h3><div class="menu-section">
       ${[{ id: '', name: t('公开工作区') }, ...workspaces]
@@ -495,7 +517,6 @@ function showWorkspaceAssignMenu(meetingIndex, anchorRect) {
           (workspace) => `
         <button type="button"
                 data-assign-workspace="${escapeHtml(workspace.id)}"
-                data-meeting-index="${meetingIndex}"
                 ${meeting.workspaceId === workspace.id ? 'class="active" aria-current="true"' : ''}>
           ${interfaceIcon('folder')}
           <span title="${escapeHtml(workspace.name)}">${escapeHtml(workspace.name)}</span>
@@ -506,7 +527,7 @@ function showWorkspaceAssignMenu(meetingIndex, anchorRect) {
         .join('')}
     </div>
     <div class="menu-separator"></div>
-    <button type="button" data-new-workspace-assign data-meeting-index="${meetingIndex}">
+    <button type="button" data-new-workspace-assign>
       ${interfaceIcon('plus')}<span>${escapeHtml(t('新建工作区'))}</span>
     </button>
   `;
@@ -518,18 +539,25 @@ function showWorkspaceAssignMenu(meetingIndex, anchorRect) {
     if (event.key === 'Escape') {
       event.preventDefault();
       menu.remove();
-      document.querySelector('[data-meeting-menu=\"' + meetingIndex + '\"]')?.focus();
+      meetingMenuTrigger(meeting.id)?.focus();
     }
   });
 
   return menu;
 }
 
+function meetingMenuTrigger(meetingId) {
+  const id = CSS.escape(meetingId);
+  const sidebar = document.querySelector(`[data-meeting-id="${id}"] [data-meeting-menu]`);
+  const home = document.querySelector(`[data-home-menu="${id}"]`);
+  return home?.getAttribute('aria-expanded') === 'true' ? home : sidebar || home;
+}
+
 // 滚动或缩放后重新读取主菜单位置，保持连接与键盘焦点。
 function positionWorkspaceAssignMenu(menu, fallbackRect) {
-  const action = document.querySelector(
-    `[data-meeting-action="workspace"][data-meeting-index="${menu.dataset.meetingIndex}"]`,
-  );
+  const action = meetingMenuTrigger(menu.dataset.meetingId)
+    ?.closest('.meeting-actions')
+    ?.querySelector('[data-meeting-action="workspace"]');
   const anchor = action?.getBoundingClientRect() || fallbackRect;
   const parent = action?.closest('.meeting-menu').getBoundingClientRect() || fallbackRect;
   if (!parent || !anchor) return;
@@ -546,45 +574,64 @@ function positionWorkspaceAssignMenu(menu, fallbackRect) {
   menu.classList.toggle('opens-left', opensLeft);
 }
 
+function canAssignMeeting(meetingId) {
+  if (uiData.meetings.some((meeting) => meeting.id === meetingId && !meeting.deleted)) return true;
+  closeMeetingMenus();
+  appActions.showToast(t('会议不存在'), undefined, 'error');
+  return false;
+}
+
 /**
  * 分配会议到工作区
  * @param {string} meetingId - 会议 ID
  * @param {string} workspaceId - 工作区 ID
  */
 async function assignMeetingToWorkspace(meetingId, workspaceId) {
+  if (!canAssignMeeting(meetingId)) return false;
+  if (workspaceId && !workspaces.some((workspace) => workspace.id === workspaceId)) {
+    closeMeetingMenus();
+    appActions.showToast(t('工作区已不存在，请重新选择'), undefined, 'error');
+    return false;
+  }
   if (uiData.meetings.find((meeting) => meeting.id === meetingId)?.workspaceId === workspaceId) {
     closeMeetingMenus();
-    document.querySelectorAll('.meeting-workspace-menu').forEach((menu) => menu.remove());
-    return;
+    return true;
   }
   try {
-    await window.brevia.workspace.assign({
-      meeting_id: meetingId,
-      workspace_id: workspaceId || null,
-    });
-
-    // 更新本地数据
-    const meeting = uiData.meetings.find((m) => m.id === meetingId);
-    if (meeting) {
-      meeting.workspaceId = workspaceId;
-      meeting.workspace = workspaceId
-        ? {
-            name: getWorkspaceName(workspaceId),
-          }
-        : null;
-    }
-
-    if (currentMeetingDetail?.id === meetingId) {
-      currentMeetingDetail.workspace_id = workspaceId || null;
-      currentMeetingDetail.workspace = meeting?.workspace || null;
-    }
-    collapsedSidebarWorkspaces.delete(workspaceId);
-    document.querySelectorAll('.meeting-workspace-menu').forEach((menu) => menu.remove());
+    await persistMeetingWorkspace(meetingId, workspaceId);
     closeMeetingMenus();
     renderWorkspaceNav();
     appActions.renderMeetingList();
     appActions.showToast(t('已移至') + ' ' + getWorkspaceName(workspaceId), undefined, 'success');
+    return true;
   } catch (error) {
     appActions.showToast(error.message, undefined, 'error');
+    return false;
   }
+}
+
+/** 单项和批量共用写入逻辑，批量完成后再刷新列表，避免逐项重绘和提示。 */
+async function persistMeetingWorkspace(meetingId, workspaceId) {
+  await window.brevia.workspace.assign({
+    meeting_id: meetingId,
+    workspace_id: workspaceId || null,
+  });
+
+  // 更新本地数据
+  const meeting = uiData.meetings.find((m) => m.id === meetingId);
+  if (meeting) {
+    meeting.workspaceId = workspaceId;
+    meeting.workspace = workspaceId
+      ? {
+          name: getWorkspaceName(workspaceId),
+        }
+      : null;
+  }
+
+  if (currentMeetingDetail?.id === meetingId) {
+    currentMeetingDetail.workspace_id = workspaceId || null;
+    currentMeetingDetail.workspace = meeting?.workspace || null;
+  }
+  appActions.meetingMoved(meetingId, workspaceId);
+  collapsedSidebarWorkspaces.delete(workspaceId);
 }

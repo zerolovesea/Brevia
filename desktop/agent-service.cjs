@@ -11,7 +11,14 @@ const { writeAtomicFile } = require('./main-logic');
 const settingsSchema = z
   .object({
     enabled: z.boolean(),
-    permissions: z.object({ read: z.boolean(), infer: z.boolean(), record: z.boolean() }).strict(),
+    permissions: z
+      .object({
+        read: z.boolean(),
+        infer: z.boolean(),
+        record: z.boolean(),
+        glossary: z.boolean().optional(),
+      })
+      .strict(),
   })
   .strict();
 
@@ -105,6 +112,14 @@ class AgentService {
             cancel_requested: Boolean(job.cancel_requested),
           }
         : job;
+    }
+    if (method === 'glossary.import') {
+      const result = await this.request(method, p);
+      // 写入凭据不应返回其他工作区数据或已有释义。
+      return {
+        ...result,
+        rows: result.rows.map(({ name, meaning, status }) => ({ name, meaning, status })),
+      };
     }
     if (method !== 'inference.run') return this.request(method, p);
     for (const [id, job] of this.jobs)
@@ -289,7 +304,10 @@ class AgentService {
         }
       }
       this.tokens = Object.fromEntries(
-        ['read', 'infer', 'record'].map((scope) => [scope, randomBytes(32).toString('hex')]),
+        ['read', 'infer', 'record', 'glossary'].map((scope) => [
+          scope,
+          randomBytes(32).toString('hex'),
+        ]),
       );
       // 不跟随凭据文件软链；每次启动轮换令牌。
       const temporary = this.paths.credentials + '.' + randomUUID();

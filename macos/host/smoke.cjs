@@ -84,7 +84,8 @@ async function smoke() {
           }
         : {}),
     };
-    child = spawn(host, [], { env, stdio: ['ignore', 'ignore', 'inherit'] });
+    const args = process.platform === 'darwin' ? ['-ApplePersistenceIgnoreState', 'YES'] : [];
+    child = spawn(host, args, { env, stdio: ['ignore', 'ignore', 'inherit'] });
     const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
     try {
       const [code, signal] = await once(child, 'exit');

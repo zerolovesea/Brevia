@@ -3,9 +3,39 @@ const { randomUUID } = require('node:crypto');
 // OpenCode Go 也使用带次版本号的模型名，例如 deepseek-v4.1-flash。
 const isDeepSeekV4 = (model) => /^deepseek-v4(?:\.\d+)?-(?:pro|flash)$/i.test(model);
 
-function providerError(status, text) {
+function providerErrorText(text) {
+  // 兼容纯文本及两种 API 的错误对象，不把回显的请求内容当成错误类型。
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  const fields = [];
+  const errorField =
+    /^(?:errors?|inner_?error|details?|cause|code|type|message|reason|param|status|error_?(?:code|message|description))$/i;
+  function collect(value, depth) {
+    if (depth > 6 || value == null) return;
+    if (typeof value === 'string') fields.push(value);
+    else if (Array.isArray(value)) {
+      for (const item of value) collect(item, depth + 1);
+    } else if (typeof value === 'object') {
+      for (const [key, item] of Object.entries(value))
+        if (errorField.test(key)) collect(item, depth + 1);
+    }
+  }
+  collect(data, 0);
+  return fields.join('\n');
+}
+
+function providerError(status, body) {
   // 响应可能回显逐字稿或密钥。只保留已识别的错误类型，供兼容重试和界面使用。
-  const contextLimit = /exceed.*context|context_length_exceeded|maximum context length/i.test(text);
+  const text = providerErrorText(body);
+  const reason = text.replace(/[_-]/g, ' ');
+  const contextLimit =
+    /exceed.*context|maximum context length|context (?:window|length) (?:limit )?(?:is )?exceeded|prompt (?:is )?too long/i.test(
+      reason,
+    );
   const outputLimit = /output[^\r\n]{0,80}limit|limit[^\r\n]{0,80}output/i.test(text);
   const auth =
     /error code:\s*1010|API key|Authorization header|invalid_api_key|authentication/i.test(text);
@@ -34,6 +64,24 @@ function endpointUrl(input, base) {
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
     throw new Error('Invalid LLM endpoint');
   return url;
+}
+
+function serviceEndpoint({ endpoint, format }, list = false) {
+  const anthropic = ['anthropic', 'claude'].includes((format || 'openai').toLowerCase());
+  const url = endpointUrl(endpoint);
+  const pathname = url.pathname.replace(/\/+$/, '');
+  if (anthropic) {
+    const base = pathname.replace(/\/(?:messages|models)$/, '');
+    url.pathname = (base.endsWith('/v1') ? base : base + '/v1') + (list ? '/models' : '/messages');
+  } else if (list) {
+    const base = pathname.replace(/\/(?:chat(?:\/completions)?|messages|models)$/, '');
+    url.pathname = (base || '/v1') + '/models';
+  } else if (!pathname || /\/v1(?:\/chat)?$/.test(pathname)) {
+    url.pathname = pathname.endsWith('/chat')
+      ? pathname + '/completions'
+      : (pathname || '/v1') + '/chat/completions';
+  }
+  return { url, anthropic };
 }
 
 // 云端推理只接受调用方已确认分享的文本，重定向不得跨越凭据所属来源。
@@ -79,14 +127,7 @@ async function post(endpoint, body, headers, signal) {
 async function complete(payload, prompt, { signal, timeout = 120, jsonMode = false } = {}) {
   if (typeof payload.model !== 'string' || !payload.model.trim())
     throw new Error('Model is required');
-  const anthropic = ['anthropic', 'claude'].includes((payload.format || 'openai').toLowerCase());
-  const url = endpointUrl(payload.endpoint);
-  const pathname = url.pathname.replace(/\/+$/, '');
-  if (anthropic && !pathname.endsWith('/v1/messages')) url.pathname = pathname + '/v1/messages';
-  if (!anthropic && (!pathname || /\/v1(?:\/chat)?$/.test(pathname)))
-    url.pathname = pathname.endsWith('/chat')
-      ? pathname + '/completions'
-      : (pathname || '/v1') + '/chat/completions';
+  const { url, anthropic } = serviceEndpoint(payload);
   const headers = { 'Content-Type': 'application/json', 'User-Agent': 'Brevia/1.0' };
   // OpenCode Go 按会话标识路由，同一会议的请求复用标识。
   if (payload.provider === 'opencode-go')
@@ -149,4 +190,41 @@ async function complete(payload, prompt, { signal, timeout = 120, jsonMode = fal
   throw new Error('LLM response does not contain text');
 }
 
-module.exports = { complete, isDeepSeekV4 };
+async function listModels(payload) {
+  const { url, anthropic } = serviceEndpoint(payload, true);
+  const headers = anthropic
+    ? { 'anthropic-version': '2023-06-01', 'x-api-key': payload.api_key }
+    : { Authorization: 'Bearer ' + payload.api_key };
+  const response = await fetch(url, {
+    headers,
+    redirect: 'error',
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('HTTP ' + response.status);
+  }
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    if (length > 8 * 1024 * 1024) throw new Error('Model list too large');
+    chunks.push(chunk);
+  }
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks, length).toString('utf8'));
+  } catch {
+    throw new SyntaxError('Model list is not valid JSON');
+  }
+  const data = body?.data ?? body?.models ?? body;
+  if (!Array.isArray(data)) return [];
+  return [
+    ...new Set(
+      data
+        .map((row) => (typeof row === 'string' ? row : (row?.id ?? row?.name)))
+        .filter((id) => typeof id === 'string' && id.trim() && id.length <= 128),
+    ),
+  ].sort();
+}
+module.exports = { complete, isDeepSeekV4, listModels };

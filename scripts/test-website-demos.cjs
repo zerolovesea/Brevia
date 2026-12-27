@@ -383,13 +383,19 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
               productMotion.seek(6000);
               const view = document.querySelector('#detail-view');
               const header = view.querySelector('.detail-layout').getBoundingClientRect().top - view.getBoundingClientRect().top;
-              return { header, roster: view.querySelectorAll('.detail-head .summary-participant-preview-person').length,
+              const toggle = view.querySelector('[data-summary-participants-toggle]');
+              const people = view.querySelector('#' + toggle.getAttribute('aria-controls'));
+              return { header, roster: people.querySelectorAll('.summary-participant-person').length,
+                count: toggle.querySelector('.summary-participant-count').textContent.trim(),
+                collapsed: toggle.getAttribute('aria-expanded') === 'false' && !people.matches(':popover-open'),
                 overflow: view.querySelector('.final-transcript').scrollWidth > view.querySelector('.final-transcript').clientWidth,
                 panel: view.querySelector('[data-detail-panel="summary"]').classList.contains('detail-summary-panel'),
                 opaque: [0,100,11990,12000].every(time => {productMotion.seek(time);return getComputedStyle(document.querySelector('#motion-stage')).opacity === '1'})};
             })()`);
           assert.ok(layout.header < 160, `${locale}: detail header must remain compact`);
-          assert.equal(layout.roster, 3);
+          assert.equal(layout.roster, 4);
+          assert.ok(layout.count.endsWith(' ' + layout.roster));
+          assert.ok(layout.collapsed, 'The roster is initially collapsed');
           assert.equal(layout.panel, true);
           assert.equal(layout.overflow, false);
           assert.equal(layout.opaque, true, 'Demo loops must never fade the entire app');
@@ -825,7 +831,11 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       const recognized = doc.querySelector('.segment-speaker').textContent;
       const translated = !!doc.querySelector('#transcript-scroll .translation')?.textContent;
       seek(11000);
-      const aiVisible = !doc.querySelector('[data-ai-suggestion]').hidden;
+      const aiVisible = !doc.querySelector('[data-live-notes-root] [data-ai-suggestion]').hidden;
+      const currentSidebar =
+        !!doc.querySelector('.sidebar-workspace-header .workspace-folder') &&
+        doc.querySelector('.navigation-meeting .library-activity time')?.textContent ===
+          doc.querySelector('#timer').textContent.slice(3);
       const contrast = (selector) => {
         const style = doc.defaultView.getComputedStyle(doc.querySelector(selector));
         const luminance = (color) =>
@@ -891,6 +901,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
         translationFollowsSource,
         translated,
         aiVisible,
+        currentSidebar,
         expanded,
         causes: !!doc.querySelector('.detail-cause-scroll'),
       };
@@ -914,6 +925,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       translationFollowsSource: true,
       translated: true,
       aiVisible: true,
+      currentSidebar: true,
       expanded: true,
       causes: true,
     });

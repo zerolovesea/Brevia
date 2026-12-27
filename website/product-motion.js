@@ -110,7 +110,13 @@ window.detailActiveTab = 'summary';
     );
     sidebar.className = 'sidebar';
     shell.querySelector('#desktop-statusbar')?.remove();
-    shell.querySelector('#library-toggle')?.remove();
+    const wordmark = element('strong', 'window-wordmark');
+    wordmark.translate = false;
+    wordmark.textContent = 'Brevia';
+    shell.querySelector('#library-toggle').replaceWith(wordmark);
+    const version = document.createElement('small');
+    version.id = 'app-version';
+    shell.querySelector('.window-actions').prepend(version);
 
     const prepare = shell.querySelector('#prepare-view');
     if (!prepare?.classList.contains('compose-page')) return;
@@ -305,7 +311,7 @@ window.detailActiveTab = 'summary';
     const textNodes = document.createTreeWalker(shell, NodeFilter.SHOW_TEXT);
     while (textNodes.nextNode()) {
       const node = textNodes.currentNode;
-      if (node.parentElement?.closest('.brand-name, [translate="no"]')) continue;
+      if (node.parentElement?.closest('[translate="no"]')) continue;
       const label = node.textContent.trim();
       if (label) node.textContent = node.textContent.replace(label, t(label.replace(/\s+/g, ' ')));
     }
@@ -597,7 +603,6 @@ window.detailActiveTab = 'summary';
     const toggle = stage.querySelector('[data-toggle-task-stack]');
     toggle.hidden = !started;
     toggle.querySelector('[data-task-count]').textContent = `${t('任务')} · 1`;
-    stage.querySelector('.app-shell').style.setProperty('--task-progress', progress);
     renderToast(
       complete && seconds < 7
         ? t('会议纪要已生成')

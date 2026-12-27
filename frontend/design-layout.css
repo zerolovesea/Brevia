@@ -2,16 +2,12 @@
   display: none !important;
 }
 :root {
-  --control-height: 44px;
-  --control-radius: 8px;
-  --menu-row-height: 48px;
   --progress-height: 6px;
   --progress-track: #e5e5e9;
 }
 html[data-theme="dark"] {
   --progress-track: #4a4a4a;
 }
-body,
 .app-shell,
 .workspace {
   background: var(--color-surface);
@@ -19,15 +15,12 @@ body,
 }
 /* 已确认设计稿的页面结构。业务状态由原有控制器管理；此处只拥有布局与视觉。 */
 .interface-icon {
-  width: 24px;
-  height: 24px;
   flex: none;
   vertical-align: middle;
 }
 .back {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
 }
 .back .interface-icon {
   width: 20px;
@@ -37,7 +30,6 @@ body,
 
 .primary-action:hover:not(:disabled),
 .modal-action:not(.modal-danger):hover:not(:disabled) {
-  background: #3a3a3a;
   opacity: 1;
 }
 .modal-danger {
@@ -73,12 +65,14 @@ body,
 .workspace-form input[type="text"],
 .workspace-form textarea {
   padding: 12px;
-  min-height: 48px;
   border: 1px solid var(--color-line);
   border-radius: 8px;
   color: var(--color-text);
   background: var(--color-surface);
   font-size: 16px;
+}
+.workspace-form input[type="text"] {
+  min-height: 48px;
 }
 .workspace-form textarea {
   min-height: 96px;
@@ -187,13 +181,6 @@ html[data-theme="dark"] .modal-danger {
   border-color: var(--color-danger);
 }
 
-.app-shell.is-live-meeting .brand-name {
-  display: none;
-}
-.app-shell.is-live-meeting:has(.sidebar:hover, .sidebar:focus-within) .brand-name {
-  display: block;
-}
-
 #home-view .page-head {
   gap: 12px;
   margin-bottom: 24px;
@@ -242,7 +229,6 @@ html[data-theme="dark"] .modal-danger {
   padding: 2px 6px;
   border: 1px solid var(--color-line);
   border-radius: 6px;
-  font-size: 11px;
   font-weight: 400;
   color: var(--color-text-muted);
   white-space: nowrap;
@@ -297,12 +283,6 @@ html[data-theme="dark"] .modal-danger {
   width: 20px;
   height: 20px;
 }
-.app-shell.is-live-meeting .workspace-subnav {
-  display: none;
-}
-.app-shell.is-live-meeting:has(.sidebar:hover, .sidebar:focus-within) .workspace-subnav {
-  display: grid;
-}
 .mobile-sidebar-card {
   margin-top: auto;
   padding: 14px 8px;
@@ -323,8 +303,7 @@ html[data-theme="dark"] .modal-danger {
   width: 22px;
   height: 22px;
 }
-.processing-bar,
-.mini-playback .processing-bar {
+.processing-bar {
   height: var(--progress-height);
   border: 0;
   border-radius: 3px;
@@ -353,10 +332,6 @@ html[data-theme="dark"] .modal-danger {
   color: var(--color-white);
   font-size: 14px;
 }
-.mini-playback strong,
-.mini-playback p {
-  font-size: 14px;
-}
 .select-chevron .interface-icon {
   width: 16px;
   height: 16px;
@@ -371,14 +346,6 @@ html[data-theme="dark"] .modal-danger {
 .sidebar .import-recording:hover {
   background: var(--color-selected);
 }
-.app-shell.is-live-meeting .sidebar .new-meeting,
-.app-shell.is-live-meeting .sidebar .import-recording {
-  background: transparent;
-  color: var(--color-text);
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .sidebar .nav-item {
-  font-size: 0;
-}
 
 #prepare-view[data-mode="import"] .prepare-extra-settings {
   display: none;
@@ -390,17 +357,8 @@ html[data-theme="dark"] .modal-danger {
   min-height: 44px;
   font-size: 16px;
 }
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-.flow-select-toggle {
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
   border-radius: 8px;
-}
-::selection {
-  background: var(--color-selected);
-  color: var(--color-text);
-}
-* {
-  scrollbar-color: var(--color-text-subtle) transparent;
-  scrollbar-width: thin;
 }
 input,
 textarea,
@@ -461,10 +419,6 @@ textarea,
   font-size: 15px;
   color: var(--color-text-muted);
 }
-.sidebar :is(.new-meeting, .import-recording) {
-  color: var(--color-text);
-  background: transparent;
-}
 .permission-status {
   display: inline-flex;
   align-items: center;
@@ -476,9 +430,11 @@ textarea,
 .permission-status.is-denied {
   color: var(--color-warning);
 }
+.permission-status.is-granted {
+  color: var(--color-success);
+}
 .permission-status.is-granted,
 .permission-badge.is-granted {
-  color: var(--color-success);
   font-weight: 600;
 }
 .permission-status.is-granted .check-icon,
@@ -491,17 +447,9 @@ textarea,
   color: #fff;
 }
 
-.capture-status .input-meter::after {
-  background: var(--color-success);
-}
-
 .settings-navigation button:hover,
 .settings-navigation [aria-current="page"] {
   background: var(--color-selected);
-}
-
-.settings-page .config-fields label {
-  font-size: 14px;
 }
 
 .settings-page .modal-action,
@@ -534,10 +482,6 @@ textarea,
   padding: 20px 0;
   border-bottom: 1px solid var(--color-line);
 }
-#transcript-scroll .segment p {
-  font-size: 17px;
-  line-height: 1.75;
-}
 #transcript-scroll .segment-meta {
   font-size: 13px;
   color: var(--color-text-subtle);
@@ -555,24 +499,15 @@ html[data-theme="dark"] .settings-page > .modal-panel {
   background: var(--color-white);
 }
 html[data-theme="dark"] {
-  --color-black: #f2f2f2;
   --color-white: #191919;
 }
 @media (max-width: 850px) {
-  #meeting-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  #meeting-form .meeting-name-field,
-  #meeting-form .prepare-fields,
-  #meeting-form fieldset,
-  #meeting-form > .primary-action {
+  #meeting-form .meeting-name-field {
     grid-column: 1;
     grid-row: auto;
   }
   #meeting-form fieldset {
-    padding: 24px 0 0;
     border-left: 0;
-    border-top: 1px solid var(--color-line);
   }
 }
 @media (max-width: 600px) {
@@ -580,19 +515,10 @@ html[data-theme="dark"] {
     flex-direction: column;
   }
   .settings-navigation {
-    flex-direction: row;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 8px;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-line);
   }
-  .settings-navigation h2,
   .settings-navigation .interface-icon {
     display: none;
-  }
-  .settings-navigation button {
-    flex: none;
   }
   .settings-page > .modal-panel {
     flex: 1;
@@ -611,11 +537,6 @@ html[data-theme="dark"] {
   max-width: none;
   white-space: normal;
   line-height: 1.4;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .new-meeting-label,
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .import-recording-label {
-  display: none;
 }
 
 /* 录音来源与导入面板共用原有表单字段。 */
@@ -684,14 +605,13 @@ html[data-theme="dark"] {
   color: var(--color-text);
 }
 @media (max-width: 850px) {
-  #prepare-view[data-mode="import"] #meeting-form {
-    grid-template-columns: minmax(0, 1fr);
+  #prepare-view[data-mode="import"] #meeting-form .meeting-name-field {
+    grid-column: 1;
+    grid-row: auto;
   }
   #prepare-view[data-mode="import"] #meeting-form .prepare-fields,
   #prepare-view[data-mode="import"] #meeting-form > .primary-action,
   #prepare-view[data-mode="import"] #meeting-form .meeting-name-field {
-    grid-column: 1;
-    grid-row: auto;
     padding-left: 0;
     border-left: 0;
   }
@@ -704,13 +624,6 @@ html[data-theme="dark"] {
 #prepare-view .capture-settings > label:first-child .flow-select-options {
   font-size: 16px;
 }
-#prepare-view .capture-status {
-  flex-wrap: wrap;
-}
-#prepare-view .capture-status > span {
-  white-space: nowrap;
-}
-
 /* 共用 AI 服务配置表面；引导的紧凑尺寸在对应上下文中校准。 */
 .modal-backdrop:is(.summary-model-modal, .ai-assist-modal):not(.settings-page) {
   overflow: clip;
@@ -759,22 +672,6 @@ html[data-theme="dark"] {
 .mini-meeting .task-kind-icon {
   color: var(--color-recording);
 }
-#prepare-view .capture-status {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 8px;
-  font-size: 13px;
-}
-#prepare-view .capture-status > span {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-#prepare-view .capture-status strong {
-  display: flex;
-  gap: 12px;
-}
-
 .sidebar .new-workspace {
   font-size: 14px;
 }
@@ -798,7 +695,6 @@ html[data-theme="dark"] {
 }
 .config-fields label,
 .settings-page .config-fields label {
-  font-size: 16px;
   color: var(--color-text);
 }
 .config-fields input,
@@ -818,9 +714,6 @@ html[data-theme="dark"] {
 /* 逐页还原：共用尺寸、阅读面与状态，业务仍由原控制器持有。 */
 html[data-theme="light"] {
   color-scheme: light;
-}
-html[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 .window-bar #crumb {
@@ -850,7 +743,7 @@ input[type="radio"] {
   background: transparent;
   flex: none;
 }
-input[type="radio"]:checked {
+input[type="radio"]:where(:not(.language-choice *)):checked {
   border: 6px solid var(--color-text);
 }
 input[type="checkbox"] {
@@ -872,7 +765,6 @@ summary:focus-visible {
 }
 button:disabled {
   opacity: 0.45;
-  cursor: not-allowed;
 }
 .modal-panel {
   border-radius: 12px;
@@ -955,17 +847,19 @@ html[data-theme="dark"] .modal-backdrop:not(.settings-page) > .modal-panel {
 #detail-view .final-transcript,
 #detail-view .notes {
   position: static;
-  min-width: 0;
   width: auto;
   height: auto;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
   transform: none;
   opacity: 1;
   visibility: visible;
+}
+
+#detail-view .notes {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  border-radius: 0;
 }
 
 .tabbar-tabs {
@@ -1054,14 +948,8 @@ html[data-theme="dark"] .modal-backdrop:not(.settings-page) > .modal-panel {
 #detail-view .player-track {
   position: static;
   height: 20px;
-  grid-column: 3;
-  grid-row: 1;
   width: auto;
   margin: 0;
-}
-#detail-view .player-meta {
-  grid-column: 4;
-  grid-row: 1;
 }
 #detail-view .player .flow-select-toggle {
   border: 0;
@@ -1087,10 +975,6 @@ html[data-theme="dark"] .modal-backdrop:not(.settings-page) > .modal-panel {
   font-size: 20px;
   font-variant-numeric: tabular-nums;
 }
-
-#live-view .live-captions {
-  border: 1px solid var(--color-line);
-}
 .live-section-head {
   flex-wrap: wrap;
   flex: none;
@@ -1102,8 +986,7 @@ html[data-theme="dark"] .modal-backdrop:not(.settings-page) > .modal-panel {
   padding: 0 0 12px;
 }
 
-#live-view .notes-editor p,
-#transcript-scroll .segment p {
+#live-view .notes-editor p {
   font-size: 17px;
   line-height: 1.65;
 }
@@ -1206,18 +1089,6 @@ html[data-theme="dark"] .modal-backdrop:not(.settings-page) > .modal-panel {
   max-width: none;
 }
 
-#mic-device-setting[hidden] {
-  display: flex !important;
-  visibility: hidden;
-}
-
-.capture-status > span {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  white-space: normal !important;
-}
-
 .prepare-error {
   grid-column: 2;
   grid-row: 3;
@@ -1294,46 +1165,15 @@ html[data-theme="dark"] .modal-backdrop:not(.settings-page) > .modal-panel {
   margin-bottom: 24px;
   font-size: 18px;
 }
-.summary-enabled-control input[type="checkbox"] {
-  appearance: none;
-  width: 44px;
-  height: 26px;
-  min-height: 26px;
-  border: 0;
-  border-radius: 20px;
-  background: var(--color-line);
-  background-image: none;
-  padding: 3px;
-}
-.summary-enabled-control input[type="checkbox"]::after {
-  content: "";
-  display: block;
-  height: 20px;
-  width: 20px;
-  background: var(--color-white);
-  border-radius: 50%;
-}
-.summary-enabled-control input:checked {
-  background: var(--color-text);
-}
-.summary-enabled-control input:checked::after {
-  transform: translateX(18px);
-}
-html[data-theme="dark"] .summary-enabled-control input[type="checkbox"]:checked {
-  background-image: none;
-}
-html[data-theme="dark"] .summary-enabled-control input[type="checkbox"]:checked::after {
-  background: var(--color-text-inverse);
-}
 .ai-assist-level {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 8px !important;
+  padding: 8px;
   margin: 0;
-  border: 0 !important;
+  border: 0;
   border-radius: 6px;
   background: transparent;
   font-size: 16px;
@@ -1494,7 +1334,6 @@ details.advanced-settings-section[open]::details-content {
   font-weight: 600;
 }
 .advanced-fields small {
-  font-size: 13px;
   color: var(--color-text-muted);
 }
 .advanced-settings-subgroup {
@@ -1898,8 +1737,6 @@ details.advanced-settings-section[open]::details-content {
   border-bottom: 1px solid var(--color-line);
 }
 #home-view .library-group h2 {
-  font-size: 20px;
-  font-weight: 600;
   margin: 0;
 }
 .library-group span {
@@ -1909,23 +1746,12 @@ details.advanced-settings-section[open]::details-content {
 
 .meeting-row-checkbox {
   grid-column: 1;
-  width: 20px;
-  height: 20px;
 }
 .meeting-row .meeting-row-icon {
   grid-column: 2;
 }
-.meeting-row:has(.meeting-row-checkbox[hidden]) {
-  grid-template-columns: 56px minmax(0, 1fr) minmax(140px, 0.55fr) minmax(180px, 0.88fr) 40px;
-}
-.meeting-row:has(.meeting-row-checkbox[hidden]) .meeting-row-icon {
-  grid-column: 1;
-}
 .meeting-row .meeting-main {
   grid-column: 3;
-}
-.meeting-row:has(.meeting-row-checkbox[hidden]) .meeting-main {
-  grid-column: 2;
 }
 .meeting-row .meeting-status {
   grid-column: -3;
@@ -2070,10 +1896,6 @@ details.advanced-settings-section[open]::details-content {
 .required-models-card li > .processing-bar {
   grid-column: 1/-1;
 }
-.live-transcription-unavailable-body {
-  font-size: 14px;
-  line-height: 1.6;
-}
 
 @media (max-width: 1100px) {
   #meeting-form,
@@ -2131,9 +1953,6 @@ details.advanced-settings-section[open]::details-content {
   .prepare-processing {
     border-top: 1px solid var(--color-line);
     padding-top: 24px;
-  }
-  #mic-device-setting[hidden] {
-    display: none !important;
   }
   .mobile-device-grid,
   .mobile-install-platforms,
@@ -2212,7 +2031,6 @@ details.advanced-settings-section[open]::details-content {
 /* 阅读区和控制条在同一视口网格中，避免旧视图高度把操作推到窗外。 */
 #home-view.active,
 #settings-view.active {
-  padding: 32px 40px;
   overflow-y: auto;
 }
 #home-eyebrow:disabled {
@@ -2222,9 +2040,6 @@ details.advanced-settings-section[open]::details-content {
 #home-view .page-head {
   position: relative;
 }
-#trash-back:not([hidden]) {
-  margin-right: 12px;
-}
 #live-view .ai-assist-toggle {
   color: var(--color-text-muted);
 }
@@ -2232,11 +2047,8 @@ details.advanced-settings-section[open]::details-content {
   color: var(--color-text);
 }
 #detail-view .player.floating-control-bar {
-  width: calc(100% + 2 * var(--detail-inset, 32px));
   margin-left: calc(-1 * var(--detail-inset, 32px));
   justify-self: start;
-  grid-template-columns: auto auto minmax(100px, 1fr) auto;
-  padding: 12px var(--detail-inset, 32px);
 }
 .task-target {
   display: block;
@@ -2277,33 +2089,11 @@ details.advanced-settings-section[open]::details-content {
   font-size: 14px;
   color: var(--color-text-muted);
 }
-
-#detail-view .detail-layout.is-summary-mode .final-transcript {
-  border: 0;
-  padding: 0;
-}
 .mobile-install-platform:has(a[href$="/android/Brevia-android.apk"]) {
   order: -1;
 }
 
-.window-wordmark {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  color: var(--color-text-muted);
-  font-size: 14px;
-  font-weight: 700;
-}
-.window-bar #crumb {
-  visibility: hidden;
-}
-.window-actions #app-version {
-  display: block;
-  font: inherit;
-  letter-spacing: normal;
-}
-
-.flow-select-options.is-floating {
+.flow-select-options.is-floating:where(:not(.ui-select-list)) {
   min-width: 0;
   overflow-x: hidden;
   position: fixed;
@@ -2465,7 +2255,7 @@ details.advanced-settings-section[open]::details-content {
   padding-inline: 12px;
 }
 .onboarding-permissions-page > header {
-  margin-bottom: 24px !important;
+  margin-bottom: 24px;
 }
 
 .onboarding-permission-copy {
@@ -2499,13 +2289,6 @@ details.advanced-settings-section[open]::details-content {
   border-radius: 50%;
   background: var(--color-warning);
   color: var(--color-white);
-}
-.onboarding-page .onboarding-permission-action {
-  min-height: 44px;
-  min-width: 116px;
-  padding: 8px 16px;
-  font-size: 16px;
-  border-radius: 8px;
 }
 .onboarding-privacy-hint {
   display: flex;
@@ -2632,6 +2415,9 @@ details.advanced-settings-section[open]::details-content {
   background: var(--color-white);
   border-color: var(--color-line);
 }
+.onboarding-model-card:has(input:disabled) {
+  cursor: default;
+}
 .onboarding-model-card input {
   width: 22px;
   height: 22px;
@@ -2719,10 +2505,6 @@ details.advanced-settings-section[open]::details-content {
 
 .onboarding-ai-feature-head {
   gap: 16px;
-}
-.onboarding-page .onboarding-ai-feature-head h2 {
-  font-size: 18px;
-  font-weight: 700;
 }
 .onboarding-ai-icon {
   width: 32px;
@@ -3121,27 +2903,13 @@ body:has(.onboarding-page)
   height: 40px;
   font-size: 16px;
 }
-/* 1280×800 原生画布：以下每个默认选择器只拥有一份布局定义。 */
 html {
-  font-size: 16px;
   font-family: var(--font-sans);
 }
 body {
-  font-size: 16px;
   line-height: 1.5;
   font-weight: 400;
   letter-spacing: normal;
-}
-.app-shell {
-  height: 100dvh;
-  min-height: 0;
-  grid-template-columns: 240px minmax(0, 1fr);
-}
-.app-shell.is-live-meeting {
-  grid-template-columns: 72px minmax(0, 1fr);
-}
-.app-shell.is-live-meeting:has(.sidebar:hover, .sidebar:focus-within) {
-  grid-template-columns: 240px minmax(0, 1fr);
 }
 .sidebar {
   padding: 56px 12px 20px;
@@ -3174,10 +2942,6 @@ body {
 .sidebar .workspace-container:empty {
   display: none;
 }
-.sidebar :is(.mobile-sidebar-card, .sidebar-settings) {
-  order: 2;
-  flex: none;
-}
 .sidebar .brand {
   padding-inline: 12px;
 }
@@ -3193,10 +2957,6 @@ body {
   display: block;
   width: 100%;
   height: 100%;
-}
-.brand-name img {
-  width: 50px;
-  height: auto;
 }
 .sidebar .new-meeting {
   margin-top: 22px;
@@ -3284,27 +3044,8 @@ body {
   line-height: 1.4;
   font-weight: 700;
 }
-.primary-action,
-.modal-action,
-.secondary {
-  min-height: 44px;
-  border-radius: 8px;
-  font-size: 16px;
-  padding: 10px 18px;
-  line-height: 1.4;
-  font-weight: 400;
-}
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]),
-textarea,
-.flow-select-toggle {
-  min-height: 44px;
-  font-size: 16px;
-  border-radius: 8px;
-}
 #home-view.active {
-  height: 100%;
   grid-template-rows: auto auto auto minmax(0, 1fr);
-  padding: 56px 32px 32px 48px;
 }
 #home-eyebrow {
   max-width: 100%;
@@ -3403,11 +3144,12 @@ textarea,
   font-size: 24px;
   font-weight: 700;
   padding: 0;
-  margin-bottom: 20px;
-  float: left;
-  width: 100%;
   line-height: 1.3;
   margin: 0 0 12px;
+}
+#meeting-form fieldset legend {
+  float: left;
+  width: 100%;
 }
 .prepare-source-description {
   clear: both;
@@ -3421,10 +3163,6 @@ textarea,
   font-weight: 600;
   gap: 6px;
   color: var(--color-text);
-}
-#meeting-form :is(input, .flow-select-toggle, .flow-select-options button) {
-  font-size: 16px;
-  font-weight: 400;
 }
 #meeting-form .form-grid .flow-select-toggle {
   min-height: 44px;
@@ -3531,25 +3269,6 @@ textarea,
 #prepare-view.is-compact .capture-source-list .flow-select-options small {
   font-size: 12px;
   line-height: 1.4;
-}
-#prepare-view.is-compact .capture-status .input-meter {
-  width: 100px;
-}
-.capture-status {
-  display: grid !important;
-  gap: 10px;
-  margin: 0;
-  border-top: 1px solid var(--color-line);
-  padding-top: 12px;
-  font-size: 13px;
-}
-.capture-status .input-meter {
-  width: min(240px, 15vw);
-  height: 16px;
-  border-radius: 0;
-  background: var(--color-selected);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='12'%3E%3Crect width='6' height='12' rx='2'/%3E%3C/svg%3E")
-    repeat left center / 10px 100%;
 }
 .prepare-extra-settings {
   display: grid;
@@ -3669,11 +3388,7 @@ textarea,
   border-radius: 8px;
 }
 #detail-view.active {
-  --detail-inset: 32px;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 8px 12px;
-  padding: 12px var(--detail-inset, 32px) 0;
   height: 100%;
   position: relative;
   overflow: hidden;
@@ -3686,14 +3401,10 @@ textarea,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 24px;
-  font-weight: 700;
   margin: 0;
-  line-height: 1.3;
 }
 #detail-view .detail-meta {
   margin: 0;
-  font-size: 14px;
   color: var(--color-text-muted);
   line-height: 1.5;
 }
@@ -3704,18 +3415,12 @@ textarea,
   justify-self: end;
   align-self: start;
 }
-#detail-view .detail-actions > button {
-  min-height: 40px;
-  padding: 8px 18px;
-  font-size: 14px;
-}
 #detail-view .detail-layout {
   grid-column: 1 / -1;
   grid-row: 2;
   display: grid;
   grid-template-columns: var(--detail-columns);
   grid-template-rows: minmax(0, 1fr);
-  gap: 24px;
   min-height: 0;
   height: auto;
   position: relative;
@@ -3762,38 +3467,8 @@ textarea,
   height: 16px;
   margin-inline-start: auto;
 }
-.summary-participants > button[aria-expanded="true"] > svg {
+.summary-participants > button[aria-expanded="true"] > svg:last-child {
   transform: rotate(180deg);
-}
-.summary-participant-avatars {
-  display: flex;
-  align-items: center;
-  margin-inline-start: 8px;
-  gap: 12px;
-  min-width: 0;
-  overflow: hidden;
-}
-.summary-participant-preview-person {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.summary-participant-preview-person > span {
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.summary-participant-avatars .speaker-avatar {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  font-size: 11px;
-  font-style: normal;
-}
-.summary-participant-avatars small {
-  margin-inline-start: 6px;
 }
 .meeting-popover {
   position: fixed;
@@ -3874,9 +3549,6 @@ textarea,
   line-height: 1.5;
   padding-top: 16px;
 }
-#detail-view .summary-body :is(p, li) {
-  font-size: 16px;
-}
 #detail-view .summary-body h1 {
   margin-bottom: 16px;
   font-size: 32px;
@@ -3942,27 +3614,11 @@ textarea,
   height: 8px;
   background: var(--color-text-muted);
 }
-.save-state[data-save-state="saving"] .save-state-mark {
-  border: 2px solid var(--color-line);
-  border-top-color: var(--color-text);
-  border-right-color: var(--color-text);
-  animation: save-state-spin 0.8s linear infinite;
-}
 .save-state[data-save-state="failed"] .save-state-mark {
   background: var(--color-danger);
   color: white;
   font-size: 13px;
   font-weight: 700;
-}
-@keyframes save-state-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .save-state[data-save-state="saving"] .save-state-mark {
-    animation: none;
-  }
 }
 #detail-view .tabbar {
   flex-wrap: wrap;
@@ -3979,10 +3635,11 @@ textarea,
 .summary-inline-edit .notes-toolbar {
   border: 1px solid var(--color-line);
   border-radius: 8px;
+}
+
+.summary-inline-edit .notes-toolbar {
   padding: 4px;
   margin-bottom: 16px;
-}
-.summary-inline-edit .notes-toolbar {
   gap: 0;
 }
 .summary-inline-edit .notes-toolbar button {
@@ -4072,9 +3729,7 @@ textarea,
   white-space: nowrap;
 }
 #detail-view .transcript-body .segment {
-  padding: 10px 12px;
   border: 0;
-  border-radius: 8px;
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr);
   gap: 0 12px;
@@ -4133,7 +3788,8 @@ textarea,
 .detail-search-results {
   position: absolute;
   z-index: 20;
-  inset: 56px 0 0 auto;
+  inset: calc(var(--detail-navigation-height, 56px) + var(--title-space, 0px)) 0 0 auto;
+  transition: top var(--motion-state);
   width: min(340px, 100%);
   background: var(--color-surface);
   min-height: 0;
@@ -4175,6 +3831,7 @@ textarea,
   color: var(--color-text-muted);
 }
 .transcript-search-result {
+  overflow-wrap: anywhere;
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   gap: 12px;
@@ -4208,31 +3865,19 @@ textarea,
   background: var(--color-overlay);
   box-shadow: 0 8px 24px #00000014;
 }
-#detail-view .refine-menu {
-  width: 320px;
-  padding: 16px;
-  gap: 16px;
-}
 #detail-view .refine-menu-speakers {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
   padding: 0;
   border: 0;
-}
-#detail-view .refine-menu-speakers > span {
-  font-size: 14px;
 }
 #detail-view .refine-menu-speakers .flow-select,
 #detail-view .refine-menu-speakers :is(input, .flow-select-toggle) {
   width: 100%;
-  min-height: 44px;
   height: auto;
-  font-size: 16px;
   line-height: 1.4;
-  padding: 10px 12px;
 }
 #detail-view .refine-menu-speakers .flow-select {
+  font-size: 16px;
   padding: 0;
 }
 #detail-view .refine-menu > button {
@@ -4247,9 +3892,6 @@ textarea,
   padding: 4px;
 }
 #detail-view .detail-translation-menu button {
-  min-height: var(--menu-row-height);
-  padding: 10px 12px;
-  font-size: 16px;
   color: var(--color-text);
   border-radius: 4px;
 }
@@ -4261,10 +3903,9 @@ textarea,
   font-size: 17px;
   line-height: 1.65;
 }
-#detail-view .detail-notes-content :is(p, li),
-#detail-view .notes-editor :is(p, li, td, th) {
-  font-size: 16px;
-  line-height: 1.65;
+.notes-editor::highlight(notes-find) {
+  background: Highlight;
+  color: HighlightText;
 }
 #detail-view .detail-notes-content h1,
 #detail-view .notes-editor h1 {
@@ -4315,14 +3956,7 @@ textarea,
   padding: 10px 0;
   min-height: 56px;
 }
-#detail-view .player-actions {
-  grid-column: 1;
-  grid-row: 1;
-  gap: 4px;
-}
 #detail-view .player .play {
-  width: 36px;
-  height: 36px;
   border-radius: 50%;
   order: -1;
 }
@@ -4339,15 +3973,11 @@ textarea,
   display: flex;
   align-items: center;
   gap: 4px;
-  grid-column: 2;
-  grid-row: 1;
-  font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 #detail-view .player-meta {
   display: flex;
-  gap: 8px;
   width: auto;
 }
 #detail-view .player-icon-button {
@@ -4392,16 +4022,12 @@ textarea,
 #live-view.active {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 0;
   height: 100%;
-  padding: 24px 24px 0;
   overflow: hidden;
 }
 #live-view .live-header {
   position: static;
   display: flex;
-  padding: 0 16px 16px;
-  min-height: 84px;
   height: auto;
 }
 .live-title {
@@ -4432,9 +4058,6 @@ textarea,
   visibility: visible;
 }
 #live-view .live-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 6px;
   min-height: 0;
   height: auto;
   position: relative;
@@ -4454,9 +4077,10 @@ textarea,
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+#live-view .notes-editor {
   padding: 16px 4px 20px 0;
 }
-#live-view .notes-editor :is(p, li),
 #transcript-scroll .segment p {
   font-size: 16px;
   line-height: 1.65;
@@ -4466,18 +4090,11 @@ textarea,
   left: auto;
   bottom: auto;
   transform: none;
-  width: 100%;
   max-width: none;
   margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 16px;
-  padding: 12px 16px;
-  border: 0;
-  border-radius: 0;
-  min-height: 72px;
   border-top: 1px solid var(--color-line);
-  background: var(--color-surface);
 }
 .live-control-bar .control-primary {
   margin: 0;
@@ -4732,7 +4349,6 @@ textarea,
 }
 #mobile-pair-dialog {
   overflow-y: auto;
-  background: var(--color-overlay);
   color: var(--color-text);
 }
 .mobile-pair-header h2 {
@@ -4770,7 +4386,6 @@ textarea,
   margin: 0;
 }
 .onboarding-page.onboarding-active {
-  --onboarding-rail-width: 41.25%;
   grid-template-columns: var(--onboarding-rail-width) minmax(0, 1fr);
   grid-template-rows: 40px minmax(0, 1fr);
   height: 100dvh;
@@ -4791,7 +4406,6 @@ textarea,
 }
 .onboarding-page .onboarding-rail p {
   margin: 0;
-  font-size: 18px;
   line-height: 1.6;
   color: var(--color-text-muted);
   max-width: 360px;
@@ -4864,15 +4478,12 @@ textarea,
 }
 .onboarding-page h1 {
   color: var(--color-text);
-  font-size: 36px;
   line-height: 1.25;
   margin: 0;
-  font-weight: 700;
   letter-spacing: -0.02em;
 }
 .onboarding-page .onboarding-intro p,
 .onboarding-language-page .onboarding-page-copy p {
-  font-size: 18px;
   line-height: 1.6;
   color: var(--color-text-muted);
 }
@@ -4923,13 +4534,7 @@ textarea,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  height: 52px;
-  min-height: 52px;
-  padding: 10px 20px;
-  font-size: 17px;
   line-height: 1.4;
-  border-radius: 8px;
 }
 .onboarding-page .onboarding-actions .modal-action {
   min-width: 172px;
@@ -4937,11 +4542,7 @@ textarea,
 .onboarding-page .onboarding-permission {
   display: flex;
   align-items: center;
-  gap: 20px;
-  min-height: 104px;
-  padding: 20px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
 }
 .onboarding-permission b {
   font-size: 20px;
@@ -5025,10 +4626,12 @@ textarea,
 .onboarding-page .onboarding-ai-setup-page,
 .ai-features-content {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 12px;
   min-height: 0;
   height: 100%;
+}
+.onboarding-page .onboarding-ai-setup-page {
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .ai-features-content {
   grid-template-rows: minmax(0, 1fr) auto;
@@ -5066,9 +4669,6 @@ textarea,
 .onboarding-ai-setup-page > header {
   gap: 8px;
 }
-.onboarding-ai-setup-page > header h1 {
-  font-size: 32px;
-}
 .onboarding-ai-setup-page > header .onboarding-intro p {
   font-size: 16px;
   line-height: 1.5;
@@ -5099,7 +4699,6 @@ textarea,
 }
 .onboarding-page .onboarding-ai-feature-desc {
   margin: 8px 0 12px;
-  font-size: 14px;
   line-height: 1.5;
   color: var(--color-text-muted);
 }
@@ -5234,11 +4833,6 @@ textarea,
   width: 36px;
   height: 36px;
 }
-.onboarding-mobile-downloads .mobile-install-qr,
-.onboarding-mobile-downloads .mobile-install-qr img {
-  width: 112px;
-  height: 112px;
-}
 .onboarding-mobile-downloads .mobile-install-qr {
   flex: none;
   width: 112px;
@@ -5300,16 +4894,10 @@ textarea,
 }
 /* 图册共享控件：菜单、角标与浮层不再继承旧版密度。 */
 .flow-select-options button {
-  min-height: var(--menu-row-height);
-  padding: 10px 12px;
-  font-size: 16px;
   line-height: 1.4;
   color: var(--color-text);
-}
-.flow-select-options button {
   display: flex;
   align-items: center;
-  gap: 8px;
 }
 .flow-select-options button[aria-current] {
   background: var(--color-selected);
@@ -5349,29 +4937,6 @@ textarea,
 .select-value-icon .interface-icon {
   width: 20px;
   height: 20px;
-}
-.meeting-menu,
-.segment-context-menu {
-  border-color: var(--color-line);
-  background: var(--color-overlay);
-  min-width: 224px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
-  padding: 4px;
-  border-radius: var(--control-radius);
-}
-#home-view:has(#trash-back:not([hidden])) .page-head {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-#home-view:has(#trash-back:not([hidden])) .page-head > div {
-  flex: 1;
-}
-#home-view:has(#trash-back:not([hidden])) #trash-back {
-  width: 100%;
-  display: flex;
-  justify-content: flex-start;
-  gap: 8px;
-  margin: 0;
 }
 #detail-view .detail-summary-panel {
   flex: 1;
@@ -5952,8 +5517,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
     min-height: 64px;
   }
 }
-
-/* D05/D25：导航、工作区、任务、固定入口分别占位，不让旧控件撑大侧栏分区。 */
 .sidebar :is(.new-meeting, .import-recording, .nav-item, .workspace-item) {
   border-radius: 8px;
   gap: 12px;
@@ -5981,10 +5544,7 @@ body:has(.app-shell.is-live-meeting) .export-modal {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.sidebar .sidebar-settings {
-  margin-top: 4px;
-}
-/* D24/D25/D26：任务内容自然占位；收起侧栏由 D51 底部汇总入口负责。 */
+/* 任务卡片 */
 .sidebar .task-stack-toggle {
   order: 1;
   flex: none;
@@ -6008,12 +5568,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 }
 .sidebar:has(.task-cards:not(.is-collapsed) > :not([hidden])) nav {
   min-height: 0;
-}
-.sidebar:has(.task-cards:not(.is-collapsed) > :not([hidden])) .workspace-subnav {
-  margin-top: 12px;
-}
-.sidebar:has(.task-cards:not(.is-collapsed) > :not([hidden])) .workspace-heading {
-  padding: 4px 12px;
 }
 .sidebar .task-cards {
   position: relative;
@@ -6074,10 +5628,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 .sidebar .task-kind-icon .interface-icon {
   width: 22px;
   height: 22px;
-}
-.sidebar .mini-playback .task-kind-icon .interface-icon {
-  width: 32px;
-  height: 32px;
 }
 .sidebar .task-card-heading > p {
   grid-area: 1 / 2;
@@ -6160,8 +5710,7 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 .sidebar .task-cards .task-target {
   display: none;
 }
-.sidebar .task-cards .task-card-progress,
-.sidebar .mini-playback-controls {
+.sidebar .task-cards .task-card-progress {
   position: static;
   display: flex;
   align-items: center;
@@ -6169,8 +5718,7 @@ body:has(.app-shell.is-live-meeting) .export-modal {
   margin: 0 0 0 32px;
   min-height: 4px;
 }
-.sidebar .task-card-progress .processing-bar,
-.sidebar .mini-playback-seek {
+.sidebar .task-card-progress .processing-bar {
   flex: 1;
   margin: 0;
   min-width: 0;
@@ -6179,16 +5727,8 @@ body:has(.app-shell.is-live-meeting) .export-modal {
   margin-top: 0;
   height: var(--progress-height);
 }
-.sidebar .mini-playback-seek {
-  height: var(--progress-height);
-  border-radius: 3px;
-  overflow: hidden;
-}
 
 .sidebar .task-cards .is-task-card-back .task-card-progress {
-  display: flex;
-}
-.sidebar .task-cards .is-task-card-back .mini-playback-controls {
   display: flex;
 }
 .sidebar .task-cards .is-task-card-back .task-card-actions {
@@ -6199,9 +5739,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 }
 .sidebar .mini-meeting .mini-recording {
   color: var(--color-text);
-}
-.sidebar .task-cards > .mini-playback {
-  border-color: var(--color-text-muted);
 }
 .sidebar .mini-meeting .mini-recording > i {
   display: none;
@@ -6261,10 +5798,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 .sidebar .required-models-card li .processing-bar {
   margin-top: 4px;
 }
-.sidebar .live-transcription-unavailable .live-transcription-unavailable-body {
-  margin: 0;
-  font-size: 12px;
-}
 @media (max-height: 700px) {
   .sidebar:has(.task-cards:not(.is-collapsed) > :not([hidden])) nav {
     min-height: 0;
@@ -6274,78 +5807,8 @@ body:has(.app-shell.is-live-meeting) .export-modal {
     gap: 4px;
   }
 }
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .brand-mark {
-  background: transparent;
-  color: var(--color-text);
-  font-size: 36px;
-  width: 44px;
-  height: 44px;
-  border-radius: 0;
-}
-/* D51：收起侧栏只显示底部单张52×44汇总卡；hover/focus恢复真实任务列表。 */
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .sidebar {
-  padding-bottom: 8px;
-  padding-inline: 10px;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .mobile-sidebar-card {
-  min-height: 44px;
-  padding: 8px 0 0;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .sidebar-settings {
-  min-height: 40px;
-  height: 40px;
-  margin-top: 0;
-  padding: 8px;
-}
 .task-summary {
   display: none;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  :is(.task-stack-toggle, .task-cards) {
-  display: none;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .task-summary:not([hidden]),
-.app-shell.is-live-meeting .task-summary:focus {
-  display: grid;
-  gap: 2px;
-  width: 52px;
-  height: 44px;
-  flex: none;
-  order: 0;
-  margin: auto auto 14px;
-  padding: 5px;
-  max-width: 100%;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: var(--color-surface);
-  text-align: left;
-  font-size: 12px;
-  line-height: 16px;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .task-summary:not([hidden]) {
-    display: grid;
-    gap: 2px;
-    width: 52px;
-    height: 44px;
-    flex: none;
-    order: 0;
-    margin: auto auto 14px;
-    padding: 5px;
-    max-width: 100%;
-    border: 1px solid var(--color-line);
-    border-radius: 8px;
-    background: var(--color-surface);
-    text-align: left;
-    font-size: 12px;
-    line-height: 16px;
-  }
-}
-
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .mobile-sidebar-card {
-  margin-top: auto;
 }
 .task-summary > span {
   display: flex;
@@ -6396,25 +5859,6 @@ body:has(.app-shell.is-live-meeting) .export-modal {
 .task-summary.has-errors [data-task-summary-count] {
   color: var(--color-danger);
 }
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) .sidebar nav {
-  min-height: 0;
-  overflow-y: auto;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .sidebar:has(.task-summary:not([hidden]))
-  .mobile-sidebar-card {
-  margin-top: 0;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .sidebar:has(.task-summary:not([hidden]))
-    .mobile-sidebar-card {
-    margin-top: 0;
-  }
-}
-.app-shell.is-live-meeting .sidebar::after {
-  content: none;
-}
 
 /* 所有真实输入电平使用同一分段条，零输入不绘制活动段。 */
 .input-meter,
@@ -6461,26 +5905,6 @@ html[data-theme] .input-meter::after,
 .onboarding-shared-service b {
   font-size: 16px;
   font-weight: 600;
-}
-.window-bar .window-actions {
-  gap: 16px;
-  align-items: center;
-}
-.window-actions #app-version {
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--color-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-.window-actions .icon-button {
-  width: 28px;
-  height: 28px;
-  padding: 4px;
-  color: var(--color-text);
-}
-.window-actions :is(svg, .interface-icon) {
-  width: 20px;
-  height: 20px;
 }
 /* D37 的单行工具栏与文档层次，保留真实第三个内容标签及全部编辑命令。 */
 #detail-meta {
@@ -6654,63 +6078,6 @@ html[data-theme] .input-meter::after,
     width: 116px;
   }
 }
-/* 临时通知采用 D33 的控件表面，操作与错误仍由真实结果触发。 */
-html[data-theme] .toast,
-.toast {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  right: 24px;
-  bottom: 24px;
-  max-width: min(480px, calc(100vw - 48px));
-  padding: 12px 16px;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-size: 14px;
-  line-height: 1.5;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 8%);
-  transition: opacity 160ms ease;
-}
-.toast > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.toast-status-mark {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  color: var(--color-text-muted);
-}
-.toast-status-mark .interface-icon {
-  width: 20px;
-  height: 20px;
-}
-.toast[data-tone="success"] .toast-status-mark {
-  padding: 3px;
-  border-radius: 50%;
-  background: var(--color-success);
-  color: white;
-}
-.toast[data-tone="success"] .toast-status-mark .interface-icon {
-  width: 14px;
-  height: 14px;
-}
-.toast[data-tone="error"] .toast-status-mark {
-  color: var(--color-danger);
-}
-.toast button {
-  min-height: 36px;
-  border: 0;
-  border-radius: 8px;
-  padding: 8px 12px;
-  background: var(--color-text);
-  color: var(--color-text-inverse);
-  font-size: 14px;
-}
 #detail-view .detail-notes-panel:has(.detail-notes-edit) {
   padding-top: 16px;
   padding-right: 0;
@@ -6720,11 +6087,6 @@ html[data-theme] .toast,
   gap: 0;
 }
 /* 后层明确按标题、元信息和底边进度排布，避免旧 Grid 自动行把标题压成 0px。 */
-.sidebar .workspace-heading {
-  min-height: 36px;
-  height: 36px;
-  padding: 0 12px 8px;
-}
 .sidebar .workspace-heading h3 {
   margin: 0;
 }
@@ -6850,10 +6212,6 @@ html[data-theme] .toast,
 #detail-view .detail-summary-panel .summary-reading-section > div > :last-child {
   margin-bottom: 0;
 }
-#detail-view .detail-summary-panel .summary-reading-section :is(p, li) {
-  font-size: 16px;
-  line-height: 1.6;
-}
 @media (max-width: 1050px) {
   #detail-view .detail-summary-panel .summary-reading-section {
     grid-template-columns: minmax(0, 1fr);
@@ -6898,11 +6256,7 @@ html[data-theme] .toast,
   margin-bottom: 8px;
 }
 .settings-page #mobile-dialog .mobile-service-heading {
-  display: flex;
   justify-content: flex-start;
-  align-items: center;
-  gap: 16px;
-  margin: 0 0 12px;
 }
 .mobile-service-heading > div {
   flex: 0 1 280px;
@@ -6982,12 +6336,6 @@ html[data-theme] .toast,
   position: fixed;
   inset: 0;
   margin: auto;
-  width: 620px;
-  max-width: calc(100vw - 48px);
-  padding: 24px 24px 0;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
-  max-height: calc(100dvh - 48px);
   overflow: auto;
 }
 #mobile-pair-title {
@@ -7005,11 +6353,7 @@ html[data-theme] .toast,
   font-size: 13px;
 }
 #mobile-pair-dialog #mobile-pairing:not([hidden]) {
-  padding: 0;
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
-  gap: 24px;
-  margin: 16px 0;
 }
 .mobile-pair-qr {
   display: flex;
@@ -7029,17 +6373,10 @@ html[data-theme] .toast,
   color: var(--color-text-muted);
 }
 #mobile-pair-dialog .mobile-pair-code {
-  padding-left: 32px;
   border-left: 1px solid var(--color-line);
   display: flex;
   flex-direction: column;
   justify-content: center;
-}
-#mobile-pair-dialog .mobile-pin-field {
-  background: var(--color-selected);
-  border: 0;
-  border-radius: 8px;
-  min-height: 56px;
 }
 #mobile-pin {
   font-size: 26px;
@@ -7125,9 +6462,6 @@ html[data-theme] .toast,
   text-align: center;
 }
 #mobile-pair-dialog .mobile-pair-actions {
-  padding: 16px 0;
-  border-top: 1px solid var(--color-line);
-  margin: 0 -24px;
   padding-right: 24px;
 }
 @media (max-width: 1050px) {
@@ -7175,8 +6509,6 @@ html[data-theme] .toast,
 .batch-results footer > span {
   margin-right: auto;
 }
-
-/* D25/D50：固定工作区选择器，菜单和任务分别滚动，底部入口始终可达。 */
 .sidebar .workspace-subnav,
 .sidebar:has(.task-cards:not(.is-collapsed) > :not([hidden])) .workspace-subnav {
   margin-top: 10px;
@@ -7325,8 +6657,6 @@ html[data-theme] .toast,
   border-radius: 8px;
 }
 #detail-view .final-transcript .segment-text-input:focus {
-  border-color: var(--color-text);
-  outline: none;
   outline-offset: 0;
 }
 #detail-view .final-transcript .segment-text-input[aria-invalid="true"] {
@@ -7390,17 +6720,11 @@ html[data-theme] .toast,
 .meeting-menu,
 .segment-context-menu {
   min-width: 248px;
-  border-radius: 8px;
-  padding: 8px;
 }
 .meeting-menu button,
 .segment-context-menu > button {
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-height: 40px;
-  padding: 8px 12px;
-  font-size: 16px;
   text-align: left;
 }
 .meeting-menu button > .interface-icon,
@@ -7547,20 +6871,6 @@ html[data-theme] .toast,
 #mobile-pair-waiting .loading-spinner {
   width: 18px;
   height: 18px;
-  border: 2px solid var(--color-line);
-  border-top-color: var(--color-text);
-  border-radius: 50%;
-  animation: pairing-spin 1s linear infinite;
-}
-@keyframes pairing-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #mobile-pair-waiting .loading-spinner {
-    animation: none;
-  }
 }
 
 /* 配对与审批共用居中对话框，避免引导旧的固定纵坐标裁切审批按钮。 */
@@ -7568,11 +6878,6 @@ html[data-theme] .toast,
 .batch-modal .modal-panel {
   width: 640px;
   max-width: calc(100vw - 48px);
-}
-
-/* 返回普通页面时直接恢复完整侧栏，避免宽度动画将任务内容挤出视口。 */
-.app-shell:not(.is-live-meeting) {
-  transition-property: opacity, background-color, color;
 }
 .batch-toolbar button:disabled {
   color: var(--color-text-subtle);
@@ -7903,10 +7208,7 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
     border-color 150ms ease;
 }
 #mobile-dialog .mobile-install {
-  padding: 20px;
-  border: 1px solid var(--color-line);
   border-radius: 8px;
-  margin: 0 0 24px;
 }
 #mobile-dialog .mobile-install > summary {
   display: none;
@@ -7927,7 +7229,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   line-height: 20px;
 }
 #home-view .page-head > :is(.secondary, .primary-action) {
-  font-size: 14px;
   height: 44px;
   min-height: 44px;
   align-self: start;
@@ -7940,153 +7241,9 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 .sidebar .workspace-picker .search input:focus-visible {
   outline: 0;
 }
-
-/* 宽窗口保持主导航展开，与设置设计稿一致；窄窗口保留图标导航。 */
-.app-shell.is-settings-view {
-  grid-template-columns: 240px minmax(0, 1fr);
-}
-.app-shell.is-settings-view:not([inert]) .sidebar {
-  z-index: 61;
-}
-@media (max-width: 1100px) {
-  /* 设置保留主导航图标，把空间留给设置导航和内容。 */
-  .app-shell.is-settings-view {
-    grid-template-columns: 72px minmax(0, 1fr);
-  }
-  .app-shell.is-settings-view:has(.sidebar:hover, .sidebar:focus-within) {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
-  /* 设置浮层首次显示时也不能遮住正在收起的主导航。 */
-  .app-shell.is-settings-view:not([inert]) .sidebar {
-    z-index: 61;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within)) .sidebar {
-    padding-inline: 10px;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within)) .brand {
-    justify-content: center;
-    padding-inline: 0;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    :is(
-      .brand-name,
-      .new-meeting-label,
-      .import-recording-label,
-      .workspace-subnav,
-      .task-stack-toggle,
-      .task-cards,
-      .mobile-sidebar-heading strong,
-      #mobile-sidebar-status
-    ) {
-    display: none;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .sidebar
-    :is(.new-meeting, .import-recording, .nav-item, .mobile-sidebar-card) {
-    justify-content: center;
-    padding-inline: 8px;
-    gap: 0;
-    font-size: 0;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .sidebar
-    :is(.new-meeting-icon, .import-recording-icon) {
-    margin: 0;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .mobile-sidebar-card {
-    min-height: 44px;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .mobile-sidebar-heading {
-    justify-content: center;
-  }
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within)) .sidebar-settings {
-    min-height: 40px;
-  }
-  body:has(.app-shell.is-settings-view) .settings-page {
-    left: 72px;
-    transition:
-      left 220ms ease-out,
-      opacity 220ms ease-out;
-  }
-  body:has(.app-shell.is-settings-view):has(.sidebar:hover, .sidebar:focus-within) .settings-page {
-    left: 240px;
-  }
-  @media (max-width: 850px) {
-    body:has(.app-shell.is-settings-view) .settings-page {
-      left: 0;
-    }
-  }
-}
-.app-shell:is(.is-live-meeting, .is-settings-view) {
-  transition:
-    grid-template-columns 220ms ease-out,
-    opacity 260ms ease,
-    background-color 300ms ease,
-    color 300ms ease;
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .sidebar
-  :is(.mobile-sidebar-card, .sidebar-settings) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  height: 44px;
-  padding: 8px;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .sidebar
-    :is(.mobile-sidebar-card, .sidebar-settings) {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    height: 44px;
-    padding: 8px;
-  }
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .mobile-sidebar-heading {
-  position: relative;
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  gap: 0;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .mobile-sidebar-heading {
-    position: relative;
-    display: flex;
-    justify-content: center;
-    width: 100%;
-    gap: 0;
-  }
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within)) #mobile-nav-dot {
-  position: absolute;
-  right: 0;
-  top: 0;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within)) #mobile-nav-dot {
-    position: absolute;
-    right: 0;
-    top: 0;
-  }
-}
 .settings-page .settings-back,
 .ai-features-modal.settings-page [data-close-ai-features] {
   display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .app-shell:is(.is-live-meeting, .is-settings-view),
-  body:has(.app-shell.is-settings-view) .settings-page {
-    transition: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .onboarding-folder-section::details-content {
@@ -8294,19 +7451,28 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   margin: 0;
   min-height: 32px;
 }
-.ai-assist-modal:not(.settings-page) .modal-body {
-  padding: 0;
-}
+.ai-assist-modal:not(.settings-page) .modal-body,
 .ai-assist-modal:not(.settings-page) .ai-assist-config-form {
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
+}
+.ai-assist-modal:not(.settings-page) .scenario-picker {
+  flex: none;
+}
+.ai-assist-fields {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .ai-assist-modal:not(.settings-page) .config-fields {
   gap: 10px;
 }
-.ai-assist-modal:not(.settings-page) .config-fields label {
+.ai-assist-modal:not(.settings-page) .config-fields > .preference-row {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
-  align-items: center;
   gap: 12px;
   font-size: 14px;
 }
@@ -8327,6 +7493,8 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   font-size: 12px;
 }
 .ai-assist-modal:not(.settings-page) .modal-form-actions {
+  flex: none;
+  flex-wrap: wrap;
   gap: 8px;
   padding-top: 12px;
   margin-top: 0;
@@ -8340,50 +7508,9 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   .ai-assist-modal:not(.settings-page) > .modal-panel {
     padding: 16px;
   }
-  .ai-assist-modal:not(.settings-page) .config-fields label {
+  .ai-assist-modal:not(.settings-page) .config-fields > .preference-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
-  }
-}
-/* 收起后所有入口共享完整按钮盒，嵌套的设备标题不再参与水平分配。 */
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .sidebar
-  :is(.nav-item, .new-meeting, .import-recording, .mobile-sidebar-card) {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  padding-inline: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .sidebar
-    :is(.nav-item, .new-meeting, .import-recording, .mobile-sidebar-card) {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    padding-inline: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0;
-  }
-}
-.app-shell.is-live-meeting:not(:has(.sidebar:hover, .sidebar:focus-within))
-  .sidebar
-  .mobile-sidebar-heading {
-  flex: none;
-  width: auto;
-}
-@media (max-width: 1100px) {
-  .app-shell.is-settings-view:not(:has(.sidebar:hover, .sidebar:focus-within))
-    .sidebar
-    .mobile-sidebar-heading {
-    flex: none;
-    width: auto;
   }
 }
 
@@ -8834,15 +7961,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   min-width: 0;
   width: 100%;
 }
-#detail-view .detail-head .summary-participants > button {
-  min-height: 32px;
-  padding: 4px 0;
-  width: fit-content;
-  max-width: 100%;
-}
-#detail-view .detail-head .summary-participant-avatars {
-  flex: 0 1 auto;
-}
 #detail-view .detail-head .summary-participants > button > svg {
   margin-inline-start: 0;
 }
@@ -8851,9 +7969,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 }
 #detail-view :is(.summary-body, .detail-notes-content, .notes-editor) h2 {
   border-top: 0;
-}
-#detail-view .summary-body :is(p, li) {
-  line-height: 1.65;
 }
 
 /* 精修稿的阅读表格保留行关系，去掉密集竖线。 */
@@ -8886,18 +8001,12 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 .correction-panel {
   position: fixed;
   z-index: 70;
-  top: 40px;
-  right: 0;
-  bottom: 76px;
-  width: min(460px, calc(100vw - 72px));
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--color-overlay);
   color: var(--color-text);
   border-left: 1px solid var(--color-line);
-  box-shadow: -6px 2px 16px rgb(0 0 0 / 0.05);
-  font-size: 16px;
 }
 .correction-panel[hidden] {
   display: none;
@@ -8907,62 +8016,39 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 24px 12px;
 }
 .correction-panel h2 {
   margin: 0;
-  font-size: 24px;
   font-weight: 600;
 }
 .correction-fields {
-  padding: 0 24px 16px;
   border-bottom: 1px solid var(--color-line);
 }
 .correction-fields label {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 12px;
   align-items: center;
-  margin: 8px 0;
-  font-size: 16px;
   font-weight: 400;
 }
 .correction-fields input {
   min-width: 0;
-  height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text);
   font: inherit;
 }
 .correction-match-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 20px 24px 8px;
   gap: 12px;
 }
 .correction-results {
-  flex: 1;
-  min-height: 0;
   overflow: auto;
-  padding: 0 24px;
   overscroll-behavior: contain;
 }
 .correction-match {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 16px;
-  padding: 10px 0;
   border-bottom: 1px solid var(--color-line);
 }
 .correction-match input,
 .correction-future input {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--color-text);
   cursor: pointer;
 }
 .correction-match p {
@@ -8973,6 +8059,8 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 .correction-match small,
 .correction-time {
   color: var(--color-text-muted);
+}
+.correction-time {
   font-size: 14px;
 }
 .correction-match mark {
@@ -8997,19 +8085,14 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   color: #fff1c9;
 }
 .correction-panel .text-button {
-  text-decoration: underline;
   text-underline-offset: 3px;
 }
 .correction-time.text-button {
   padding: 0;
-  min-height: 24px;
   text-decoration: none;
 }
 .correction-future {
   display: flex;
-  gap: 16px;
-  padding: 12px 24px 4px;
-  font-size: 16px;
   font-weight: 400;
   border-top: 1px solid var(--color-line);
   cursor: pointer;
@@ -9017,22 +8100,16 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 .correction-panel > footer {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
-  padding: 8px 24px 16px;
 }
 .correction-panel > footer button {
-  min-height: 40px;
-  padding: 8px 16px;
   border-radius: 8px;
 }
 .correction-error {
   color: var(--color-danger);
   margin: 4px 24px;
-  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .correction-empty {
-  padding: 24px 0;
   color: var(--color-text-muted);
 }
 .correction-rule {
@@ -9211,10 +8288,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 }
 
 /* 笔记、逐字稿、纪要共用两行页头，专属操作不再改变公共按钮的位置。 */
-#detail-view .detail-content-header {
-  flex: none;
-  min-width: 0;
-}
 #detail-view .detail-content-header .tabbar {
   display: flex;
   justify-content: space-between;
@@ -9229,10 +8302,7 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 }
 #detail-view .detail-content-status {
   min-width: 0;
-  margin-left: auto;
-  max-width: 45%;
   color: var(--color-text-muted);
-  font-size: 14px;
 }
 #detail-view .detail-content-status :is(.save-state, .refine-state) {
   display: block;
@@ -9240,7 +8310,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
 }
 #detail-view .detail-content-status .save-state {
   display: inline-flex;
@@ -9250,15 +8319,11 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  min-height: 48px;
-  padding: 8px 0;
   border-bottom: 1px solid var(--color-line);
 }
 #detail-view :is(.detail-content-actions, .detail-content-context) {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 #detail-view .detail-content-actions {
@@ -9270,27 +8335,19 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 #detail-view .detail-content-actions [data-correction-rules] {
   order: 1;
 }
-#detail-view .detail-content-context {
-  flex: 1 1 auto;
-  justify-content: flex-end;
-}
 #detail-view
   .detail-content-toolbar
   :is(.tabbar-action, .detail-icon-action, [data-open-correction], [data-correction-rules]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 32px;
   min-width: 32px;
   height: auto;
   width: auto;
-  padding: 6px 8px;
   border: 0;
   border-radius: var(--control-radius);
   background: transparent;
   color: var(--color-text);
-  font-size: 14px;
   font-weight: 400;
   line-height: 20px;
   white-space: nowrap;
@@ -9309,8 +8366,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   .detail-content-toolbar
   :is(.tabbar-action, .detail-icon-action, [data-open-correction], [data-correction-rules])
   svg {
-  width: 18px;
-  height: 18px;
   flex: none;
 }
 #detail-view .detail-content-toolbar .tabbar-action.is-save {
@@ -9319,19 +8374,17 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   padding-inline: 12px;
 }
 #detail-view .detail-content-context .search {
-  flex: 1;
   min-width: 96px;
-  max-width: 192px;
   height: 32px;
   padding-block: 0;
   padding-inline: 8px;
 }
 #detail-view .detail-content-context .search input {
   height: 30px;
-  min-height: 0 !important;
+  min-height: 0;
   padding: 0;
   line-height: 20px;
-  font-size: 14px !important;
+  font-size: 14px;
 }
 #detail-view .detail-content-context .search svg {
   width: 18px;
@@ -9352,23 +8405,11 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   overflow: hidden;
   clip-path: inset(50%);
 }
-#detail-view :is(.detail-notes-panel, .transcript-body, .summary-body, .summary-inline-edit) {
-  padding: 16px 16px 24px 0;
-}
-#detail-view .detail-notes-panel:has(.detail-notes-edit) {
-  padding: 16px 16px 24px 0;
-}
 #detail-view :is(.detail-notes-content, .detail-notes-edit) {
   padding-top: 0;
 }
 #detail-view .detail-notes-content > :first-child {
   margin-top: 0;
-}
-#detail-view :is(.detail-notes-content, .summary-body, .notes-editor) h1 {
-  font-size: 32px;
-  line-height: 1.25;
-  font-weight: 700;
-  margin: 0 0 24px;
 }
 #detail-view .summary-empty {
   margin: 0;
@@ -9407,27 +8448,13 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 #home-view .library-toolbar {
   margin-top: 0;
 }
-#live-view .live-layout {
-  gap: 4px;
-}
-#live-view :is(.live-notes, .live-captions) {
-  border: 1px solid var(--color-line);
-  border-radius: 4px;
-  padding: 18px 16px 0;
-}
-#live-view .live-section-head {
-  min-height: 42px;
-}
-#live-view .transcript-scroll {
-  padding: 18px 0 24px;
-}
 #transcript-scroll .segment:not(.is-editing) {
   border: 0;
   padding: 14px 0 20px;
   column-gap: 16px;
   background: transparent;
 }
-#transcript-scroll .segment .segment-copy > p {
+#transcript-scroll .segment .segment-copy > p:where(:not(.translation)) {
   line-height: 1.75;
 }
 #transcript-scroll .segment .translation {
@@ -9443,7 +8470,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 #live-view .ai-suggestion-card {
   background: var(--color-navigation);
   border-radius: 6px;
-  padding: 14px 16px;
 }
 #live-view .back-to-latest {
   bottom: 24px;
@@ -9461,16 +8487,12 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   color: var(--color-text-muted);
 }
 #detail-view .summary-body .summary-reading-section {
-  display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
   gap: 24px;
-  padding: 24px 0;
   border-bottom: 1px solid var(--color-line);
 }
 #detail-view .summary-body .summary-reading-section > :is(h1, h2) {
-  font-size: 20px;
   line-height: 1.5;
-  margin: 0;
 }
 #detail-view .summary-body .summary-reading-section > div > :first-child {
   margin-top: 0;
@@ -9506,7 +8528,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 }
 #live-view .live-section-head {
   flex-wrap: nowrap;
-  gap: 8px;
 }
 #live-view .live-section-head > .eyebrow {
   flex: 1;
@@ -9571,8 +8592,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 #live-view [data-live-notes-root] > .ai-suggestion {
   order: 2;
   flex: none;
-  padding: 12px 14px;
-  margin: 12px 0 16px;
 }
 #live-view .ai-suggestion-card {
   display: grid;
@@ -9588,7 +8607,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   grid-column: 1;
   grid-row: 2;
   margin: 0;
-  font-size: 14px;
   line-height: 1.6;
 }
 #live-view .ai-suggestion-card .ai-suggestion-actions {
@@ -9639,9 +8657,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   padding: 12px;
   border-radius: 8px;
 }
-#home-view .meeting-row:has(.meeting-row-checkbox[hidden]) {
-  grid-template-columns: 36px minmax(0, 1fr) minmax(0, 0.32fr) minmax(128px, 0.42fr) 32px;
-}
 #home-view .meeting-row .meeting-row-icon {
   width: 36px;
   height: 36px;
@@ -9682,9 +8697,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
   #home-view .meeting-row {
     grid-template-columns: 20px 32px minmax(0, 1fr) 0 minmax(100px, 0.4fr) 32px;
     gap: 8px;
-  }
-  #home-view .meeting-row:has(.meeting-row-checkbox[hidden]) {
-    grid-template-columns: 32px minmax(0, 1fr) 0 minmax(100px, 0.4fr) 32px;
   }
   #home-view .meeting-workspace {
     display: none;

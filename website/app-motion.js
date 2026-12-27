@@ -40,6 +40,7 @@ const editingMeetingIndex = null;
       'motion.js',
       'ui-components.js',
       'meeting-evidence.js',
+      'transcript-corrections.js',
       'glossary-markdown.js',
       'glossary.js',
       'desktop-mobile-preview.js',
@@ -98,20 +99,27 @@ const editingMeetingIndex = null;
     ],
   ];
   const action = locale === 'en' ? lines[2][2] : lines[2][1];
-  const notes = createNotesEditor(shell.querySelector('[data-live-notes-root]'));
+  const notesRoot = shell.querySelector('[data-live-notes-root]');
+  notesRoot.append(shell.querySelector('[data-ai-suggestion]'));
+  const notes = createNotesEditor(notesRoot);
+  for (const [section, scope] of [
+    ['live-notes', 'notes'],
+    ['live-captions', 'transcript'],
+  ]) {
+    shell
+      .querySelector(`.${section} .live-section-head`)
+      .insertAdjacentHTML('beforeend', correctionControls(currentMeetingDetail, scope));
+  }
+  shell.querySelector('#theme-toggle').innerHTML = interfaceIcon('sun');
   shell.querySelector('#live-name').textContent = title;
   shell.querySelector('#detail-view h1').textContent = title;
-  shell.querySelector('#detail-meta').textContent = pick(
-    '手机麦克风 · 12 分钟',
-    'Phone microphone · 12 min',
-  );
   shell.querySelector('#player-duration').textContent = '12:08';
   shell.querySelector('[data-status-version]').textContent =
     new URLSearchParams(location.search).get('version') || '';
   shell.querySelector('#mobile-sidebar-status').textContent = t('等待设备连接');
   shell.querySelector('.workspace-container').classList.add('workspace-subnav');
   shell.querySelector('.workspace-container').innerHTML =
-    `<div class="workspace-subnav-content"><div class="workspace-heading navigation-section-heading"><button class="workspace-selector"><span>${t('工作区')}</span>${interfaceIcon('chevron-down')}</button><button class="new-workspace">${interfaceIcon('plus')}</button></div></div>`;
+    `<div class="workspace-subnav-content"><div class="workspace-heading navigation-section-heading"><button class="workspace-selector"><span>${t('工作区')}</span></button><button class="new-workspace">${interfaceIcon('plus')}</button></div></div>`;
   const groups = [
     [
       pick('产品团队', 'Product team'),
@@ -141,7 +149,7 @@ const editingMeetingIndex = null;
   shell.querySelector('.meeting-list').innerHTML = groups
     .map(
       ([name, titles], group) =>
-        `<section class="sidebar-workspace"><header class="sidebar-workspace-header"><button class="workspace-item sidebar-workspace-toggle" aria-expanded="true">${interfaceIcon('chevron-right')}${interfaceIcon('folder')}<span class="workspace-label">${name}</span></button></header><div class="sidebar-workspace-meetings">${titles.map((name, i) => renderNavigationMeeting({ id: `demo-${group}-${i}`, title: name, tags: [], status: { label: t('已完成') }, statusCode: 'completed' }, i)).join('')}</div></section>`,
+        `<section class="sidebar-workspace"><header class="sidebar-workspace-header"><button class="workspace-item sidebar-workspace-toggle" aria-expanded="true" aria-pressed="${group === 0}"><span class="workspace-folder">${interfaceIcon('folder')}${interfaceIcon('folder-open')}</span><span class="workspace-label">${name}</span></button><button class="sidebar-workspace-add">${interfaceIcon('plus')}</button></header><div class="sidebar-workspace-meetings">${titles.map((name, i) => renderNavigationMeeting({ id: `demo-${group}-${i}`, title: name, createdAt: new Date(2026, 10, 7 - group * 4 - i), tags: [], status: { label: t('已完成') }, statusCode: 'completed' }, i)).join('')}</div></section>`,
     )
     .join('');
   shell.querySelector('.navigation-meeting').classList.add('is-current');
@@ -196,7 +204,7 @@ const editingMeetingIndex = null;
     pick('手机协同', 'Phone and desktop'),
     pick('可信的会议纪要', 'Trustworthy meeting notes'),
   ];
-  const markdown = `# ${title}\n\n${headings.map((heading, i) => `## ${heading}\n\n### ${pick('决定', 'Decision')}\n\n- ${decisions[i]}\n\n${pick('团队将在本周验证完整流程，保留已有录音和手动笔记。', 'The team will validate the complete flow this week, preserving recordings and handwritten notes.')}`).join('\n\n')}\n\n## ${pick('行动项', 'Action items')}\n\n- [ ] ${pick('林晓：周五前完成新版原型。', 'Alex: updated prototype by Friday.')}\n- [ ] ${pick('陈默：验证手机连接和离线补传。', 'Sam: validate phone pairing and offline upload.')}`;
+  const markdown = `${headings.map((heading, i) => `## ${heading}\n\n- ${decisions[i]}`).join('\n\n')}\n\n## ${pick('行动项', 'Action items')}\n\n- [ ] ${pick('林晓：周五前完成新版原型。', 'Alex: updated prototype by Friday.')}\n- [ ] ${pick('陈默：验证手机连接和离线补传。', 'Sam: validate phone pairing and offline upload.')}`;
   shell.querySelector('[data-library-metrics]').innerHTML = renderLibraryMetricsItems(
     {
       meeting_count: groups.reduce((count, [, meetings]) => count + meetings.length, 0),
@@ -282,6 +290,7 @@ const editingMeetingIndex = null;
       }),
     );
   });
+  const participants = lines.slice(0, 2).map(([name], i) => ({ id: String(i), name }));
   const detail = shell.querySelector('.final-transcript');
   shell.querySelector('#detail-view .detail-layout').classList.add('is-summary-mode');
   shell.querySelector('#detail-view').append(shell.querySelector('.detail-actions'));
@@ -355,6 +364,12 @@ const editingMeetingIndex = null;
   let reveals = [];
   let textReveals = [];
 
+  const agenda = pick(
+    '## 新手体验\n\n- 简化首次录音流程\n- 确认原型交付时间',
+    '## Onboarding\n\n- Simplify the first recording\n- Agree on a prototype deadline',
+  );
+  notes.setMarkdown(agenda);
+  const activity = shell.querySelector('.navigation-meeting .library-activity');
   let noteSaved = false;
   let phaseBefore = -1;
   let capsuleShown = false;
@@ -416,11 +431,12 @@ const editingMeetingIndex = null;
       shell
         .querySelectorAll('.workspace > .view')
         .forEach((el) => el.classList.toggle('active', el.id === view));
-      shell.classList.toggle('is-live-meeting', phase === 1 || phase === 2);
+      const recording = phase === 1 || phase === 2;
+      shell.classList.toggle('is-live-meeting', recording);
+      activity.innerHTML = recording ? interfaceIcon('waveform') + '<time></time>' : '';
       shell.classList.toggle('is-library-hidden', innerWidth <= 740);
       shell.classList.toggle('is-settings-view', phase === 4);
-      shell.querySelector('#crumb').textContent =
-        phase === 4 ? t('设置') : reviewing ? t('会议详情') : title;
+      shell.querySelector('#crumb').textContent = phase === 4 ? t('设置') : title;
     }
     const sideBySide = phase === 0 && innerWidth > 740;
     shell.style.width = sideBySide ? 'calc(100% - 380px)' : '';
@@ -480,6 +496,8 @@ const editingMeetingIndex = null;
         ? `00:00:${String(42 + Math.max(0, Math.floor((local - 4700) / 1000))).padStart(2, '0')}`
         : `00:00:${String(Math.floor(clock / 1000) + 4).padStart(2, '0')}`,
     );
+    if (activity.firstChild)
+      write(activity.lastElementChild, shell.querySelector('#timer').textContent.slice(3));
     if (phase === 1 || (phase !== 0 && phaseBefore !== phase)) {
       segments.forEach(({ row, label, text, translation }, i) => {
         row.hidden = phase === 1 && local < i * 2200;
@@ -503,13 +521,13 @@ const editingMeetingIndex = null;
       noteSaved = accepted;
       notes.setMarkdown(
         phase >= 2 && (phase > 2 || local >= 3500)
-          ? `## ${pick('下一步', 'Next step')}\n\n- [ ] ${lines[2][0]} · ${pick('周五前完成新版原型', 'Updated prototype by Friday')}`
-          : '',
+          ? `${agenda}\n\n## ${pick('下一步', 'Next step')}\n\n- [ ] ${lines[2][0]} · ${pick('周五前完成新版原型', 'Updated prototype by Friday')}`
+          : agenda,
       );
     }
     if (reviewing) {
       const glossary = phase === 5;
-      const done = local >= (glossary ? 6200 : 8200);
+      const done = local >= (glossary ? 6200 : 7850);
       const stage = phase + ':' + done;
       if (stage !== summaryStage) {
         const entering = !summaryStage.startsWith(phase + ':');
@@ -523,9 +541,13 @@ const editingMeetingIndex = null;
             renderMeetingSummary({
               markdown: uiData.detail.summary.markdown,
               claims: glossary ? [] : claims,
+              participants,
             }) +
             '</div>' +
             (glossary ? '' : renderDetailCauseRail(claims, markdown, 'demo'));
+          const heading = shell.querySelector('#detail-view .detail-title');
+          heading.querySelector('.summary-participants')?.remove();
+          heading.append(detail.querySelector('.summary-participants'));
           reveals = glossary
             ? []
             : [

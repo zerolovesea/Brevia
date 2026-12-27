@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import 'i18n.dart';
 
 final _jsonWrites = <String, Future<void>>{};
+bool hasPendingJsonWrite(File file) => _jsonWrites.containsKey(file.path);
 
 Future<void> writeJson(File file, Object value) async {
   final contents = jsonEncode(value);
@@ -34,6 +35,43 @@ Future<void> _replaceJson(File file, String contents) async {
     if (await tmp.exists()) await tmp.delete();
     rethrow;
   }
+}
+
+// 快照可从原电脑重新获取。损坏的副本不应阻止读取分片、恢复录音或打开其他会议。
+Future<Map<String, dynamic>> readCachedSnapshot(File file) async {
+  if (!await file.exists()) return {};
+  // readAsString 会把截断的 UTF-8 也报告为文件读取失败。只容忍缓存内容损坏。
+  final bytes = await file.readAsBytes();
+  try {
+    final data = jsonDecode(utf8.decode(bytes));
+    if (data is! Map<String, dynamic>) return {};
+    final segments = data['segments'];
+    if (segments != null) {
+      if (segments is! List) return {};
+      for (final segment in segments) {
+        if (segment is! Map ||
+            (segment['start_ms'] != null && segment['start_ms'] is! num)) {
+          return {};
+        }
+      }
+    }
+    if ((data['notes'] == null || data['notes'] is String) &&
+        (data['task'] == null || data['task'] is Map)) {
+      return data;
+    }
+  } on FormatException {
+    // 只忽略缓存解析错误，文件本身保留至下次成功同步。
+  }
+  return {};
+}
+
+Future<Map<String, dynamic>?> readPhoneDraft(File file) async {
+  if (!await file.exists()) return null;
+  final value = jsonDecode(await file.readAsString());
+  // 旧版用空字符串表示没有笔记。新版对象中的空文本则可能是待同步的删除。
+  if (value is String) return value.isEmpty ? null : {'text': value};
+  if (value is Map<String, dynamic> && value['text'] is String) return value;
+  throw FormatException(tr('本机数据暂时无法读取，请重试。'));
 }
 
 class RecordingStore {
@@ -92,9 +130,13 @@ class RecordingStore {
     await writeJson(File('${directory.path}/session.json'), meta);
   }
 
-  static Future<Map<String, dynamic>> metadata(Directory dir) async =>
-      jsonDecode(await File('${dir.path}/session.json').readAsString())
-          as Map<String, dynamic>;
+  static Future<Map<String, dynamic>> metadata(Directory dir) async {
+    final data = jsonDecode(
+      await File('${dir.path}/session.json').readAsString(),
+    );
+    if (data is Map<String, dynamic>) return data;
+    throw FormatException(tr('本机数据暂时无法读取，请重试。'));
+  }
 
   static Future<RecordingStore> load(Directory dir) async {
     final meta = await metadata(dir);
@@ -115,6 +157,8 @@ class RecordingStore {
 
   Future<File> wav(Directory output) async {
     final file = File('${output.path}/${meta['id']}.wav');
+    final tmp = File('${file.path}.${const Uuid().v4()}.tmp');
+    final chunkCount = count;
     final h = ByteData(44);
     for (final pair in {0: 'RIFF', 8: 'WAVE', 12: 'fmt ', 36: 'data'}.entries) {
       for (var i = 0; i < pair.value.length; i++) {
@@ -130,17 +174,23 @@ class RecordingStore {
     h.setUint16(32, 2, Endian.little);
     h.setUint16(34, 16, Endian.little);
     h.setUint32(40, samples * 2, Endian.little);
-    final out = await file.open(mode: FileMode.write);
     try {
-      await out.writeFrom(h.buffer.asUint8List());
-      for (var i = 0; i < count; i++) {
-        await out.writeFrom(await chunk(i).readAsBytes());
+      final out = await tmp.open(mode: FileMode.write);
+      try {
+        await out.writeFrom(h.buffer.asUint8List());
+        for (var i = 0; i < chunkCount; i++) {
+          await out.writeFrom(await chunk(i).readAsBytes());
+        }
+        await out.flush();
+      } finally {
+        await out.close();
       }
-      await out.flush();
-    } finally {
-      await out.close();
+      // 音频播放和分享共用目标文件，只替换已完整写好的 WAV。
+      return await tmp.rename(file.path);
+    } catch (_) {
+      if (await tmp.exists()) await tmp.delete();
+      rethrow;
     }
-    return file;
   }
 }
 
