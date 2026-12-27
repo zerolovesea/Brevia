@@ -82,7 +82,8 @@ done\n`,
     startupError(error);
     for (const request of requests.values()) request.reject(error);
   });
-  createInterface({ input: child.stdout }).on('line', (line) => {
+  const messages = createInterface({ input: child.stdout });
+  const onMessage = (line) => {
     const msg = JSON.parse(line);
     if ('native' in msg) {
       write({ native: msg.native, result: true });
@@ -98,7 +99,8 @@ done\n`,
         request.reject(new Error(msg.error || msg.result.__brevia_error.detail));
       else request.resolve(msg.result);
     }
-  });
+  };
+  messages.on('line', onMessage);
   try {
     await start;
     const state = await call('app.initialize');
@@ -200,6 +202,8 @@ done\n`,
     );
   } finally {
     clearTimeout(timer);
+    // 退出时仍可能收到宿主请求。继续排空 stdout，但不再向已关闭的 stdin 写回响应。
+    messages.off('line', onMessage);
     child.stdin.end();
     const kill = setTimeout(() => child.kill('SIGKILL'), 5000);
     await exited;
