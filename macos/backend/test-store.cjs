@@ -2337,29 +2337,33 @@ test('同库不同连接的读取能看到最新提交，预览不占用写锁�
   const { root, store } = setup(t);
   const id = store.createMeeting({ title: 'Before', language: 'zh', refined_model_id: 'test' }).id;
   const other = new Store(root);
-  t.after(() => other.close());
-  other.db.exec('PRAGMA busy_timeout=0');
-  assert.equal(other.getMeeting(id).title, 'Before');
-  store.transaction(() => {
-    store.run("UPDATE meetings SET title='After' WHERE id=?", id);
+  // Windows 删除临时库前必须先关闭此测试额外打开的连接。
+  try {
+    other.db.exec('PRAGMA busy_timeout=0');
     assert.equal(other.getMeeting(id).title, 'Before');
+    store.transaction(() => {
+      store.run("UPDATE meetings SET title='After' WHERE id=?", id);
+      assert.equal(other.getMeeting(id).title, 'Before');
+      assert.equal(
+        other.transferGlossary({ workspace_id: 'public', entries: [{ name: 'R', meaning: 'r' }] })
+          .success,
+        1,
+      );
+    });
+    assert.equal(other.getMeeting(id).title, 'After');
+    store.softDelete(id);
     assert.equal(
-      other.transferGlossary({ workspace_id: 'public', entries: [{ name: 'R', meaning: 'r' }] })
-        .success,
-      1,
+      other.saveSummary(id, { markdown: 'late' }, '', {
+        selection: { template: 'general', snapshot: { name: 'late', text: 'late' } },
+      }),
+      false,
     );
-  });
-  assert.equal(other.getMeeting(id).title, 'After');
-  store.softDelete(id);
-  assert.equal(
-    other.saveSummary(id, { markdown: 'late' }, '', {
-      selection: { template: 'general', snapshot: { name: 'late', text: 'late' } },
-    }),
-    false,
-  );
-  assert.equal(store.summarySnapshot(id), null);
-  assert.equal(store.getMeeting(id).summary, null);
-  assert.deepEqual(store.query('PRAGMA foreign_key_check'), []);
+    assert.equal(store.summarySnapshot(id), null);
+    assert.equal(store.getMeeting(id).summary, null);
+    assert.deepEqual(store.query('PRAGMA foreign_key_check'), []);
+  } finally {
+    other.close();
+  }
 });
 
 test('录音短写后继续写足，失败回滚整段并允许从同一样本重试', (t) => {

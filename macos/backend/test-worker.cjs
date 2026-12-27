@@ -657,45 +657,49 @@ test('重新精修失败不会提前写入匹配声纹或覆盖成功状态，�
   const profile = w.store.saveSpeakerProfileSample('Alex', [1, 0], 'test');
   const { Store } = require('./store.cjs');
   const other = new Store(root);
-  t.after(() => other.close());
-  const acquire = w.store.beginRefinement.bind(w.store);
-  const race = t.mock.method(w.store, 'beginRefinement', (...args) => {
-    other.writeStatus('session', 'refining');
-    return acquire(...args);
-  });
-  await assert.rejects(
-    w.handlers['meeting.refine']({ meeting_id: 'session', target_language: 'fr' }),
-    { code: 'error.tasks.running' },
-  );
-  race.mock.restore();
-  assert.equal(other.getMeeting('session').target_language, before.target_language);
-  assert.equal(other.getMeeting('session').status, 'refining');
-  other.writeStatus('session', 'refined');
-  const stub = t.mock.method(w.store, 'replaceSpeakerTurns', () => {
-    assert.equal(
-      w.store.one('SELECT name FROM speakers WHERE profile_id=?', profile.id)?.name,
-      'Alex',
+  // Windows 删除临时库前必须先关闭此测试额外打开的连接。
+  try {
+    const acquire = w.store.beginRefinement.bind(w.store);
+    const race = t.mock.method(w.store, 'beginRefinement', (...args) => {
+      other.writeStatus('session', 'refining');
+      return acquire(...args);
+    });
+    await assert.rejects(
+      w.handlers['meeting.refine']({ meeting_id: 'session', target_language: 'fr' }),
+      { code: 'error.tasks.running' },
     );
-    assert.deepEqual(other.getMeeting('session').speakers, before.speakers);
-    throw new Error('commit failed');
-  });
-  await assert.rejects(refine(), /commit failed/);
-  assert.equal(stub.mock.callCount(), 1);
-  assert.deepEqual(other.getMeeting('session'), before);
-  stub.mock.restore();
-  await refine();
-  assert.ok(other.getMeeting('session').speakers.some((s) => s.profile_id === profile.id));
-  const prior = other.getMeeting('session');
-  const pending = refine();
-  w.handlers['task.cancel']({ meeting_id: 'session', task: 'meeting.refine' });
-  assert.equal((await pending).cancelled, true);
-  assert.deepEqual(other.getMeeting('session'), prior);
-  const original = w.store.speakerProfileMatcher.bind(w.store);
-  t.mock.method(w.store, 'speakerProfileMatcher', () => {
-    const match = original();
-    other.deleteSpeakerProfile(profile.id);
-    return match;
-  });
-  await assert.rejects(refine(), { code: 'error.transcript_conflict' });
-  assert.deepEqual(other.getMeeting('session'), prior);
+    race.mock.restore();
+    assert.equal(other.getMeeting('session').target_language, before.target_language);
+    assert.equal(other.getMeeting('session').status, 'refining');
+    other.writeStatus('session', 'refined');
+    const stub = t.mock.method(w.store, 'replaceSpeakerTurns', () => {
+      assert.equal(
+        w.store.one('SELECT name FROM speakers WHERE profile_id=?', profile.id)?.name,
+        'Alex',
+      );
+      assert.deepEqual(other.getMeeting('session').speakers, before.speakers);
+      throw new Error('commit failed');
+    });
+    await assert.rejects(refine(), /commit failed/);
+    assert.equal(stub.mock.callCount(), 1);
+    assert.deepEqual(other.getMeeting('session'), before);
+    stub.mock.restore();
+    await refine();
+    assert.ok(other.getMeeting('session').speakers.some((s) => s.profile_id === profile.id));
+    const prior = other.getMeeting('session');
+    const pending = refine();
+    w.handlers['task.cancel']({ meeting_id: 'session', task: 'meeting.refine' });
+    assert.equal((await pending).cancelled, true);
+    assert.deepEqual(other.getMeeting('session'), prior);
+    const original = w.store.speakerProfileMatcher.bind(w.store);
+    t.mock.method(w.store, 'speakerProfileMatcher', () => {
+      const match = original();
+      other.deleteSpeakerProfile(profile.id);
+      return match;
+    });
+    await assert.rejects(refine(), { code: 'error.transcript_conflict' });
+    assert.deepEqual(other.getMeeting('session'), prior);
+  } finally {
+    other.close();
+  }
 });
