@@ -18,7 +18,6 @@ const {
 } = require('./platform.cjs');
 const { execFile, spawn } = require('node:child_process');
 const {
-  appendFile,
   copyFile,
   lstat,
   mkdir,
@@ -50,6 +49,8 @@ const { DesktopController } = require('./desktop-controller');
 const { selectedMeetingApp } = require('./meeting-app.cjs');
 const {
   createLineBuffer,
+  createLogWriter,
+  logText,
   audioFileURL,
   isNewerVersion,
   migrateLegacyData,
@@ -220,20 +221,7 @@ const isWithin = (root, target) => {
   return foldPath(target).startsWith(`${base}${path.sep}`);
 };
 const legacyDataDir = () => app.getPath('userData');
-const logsDir = () => path.join(dataDir(), 'logs');
-const logFile = () => path.join(logsDir(), 'brevia.log');
-const logText = (value) =>
-  value instanceof Error
-    ? value.stack || value.message
-    : typeof value === 'string'
-      ? value
-      : JSON.stringify(value);
-const writeLog = (level, value) => {
-  const line = `${new Date().toISOString()} [${level}] ${logText(value).trim()}\n`;
-  void mkdir(logsDir(), { recursive: true })
-    .then(() => appendFile(logFile(), line, { encoding: 'utf8', mode: 0o600 }))
-    .catch((error) => console.error('Log write failed', error));
-};
+const writeLog = createLogWriter(() => path.join(dataDir(), 'logs', 'brevia.log'));
 const stoppingProcessGroups = new Set();
 const stopProcess = (child, graceMs = 5000) => {
   if (!child?.pid) return;
@@ -615,7 +603,7 @@ class WorkerClient {
       buffer = lines.pop();
       lines.filter(Boolean).forEach((line) => {
         try {
-          this.receive(workerMessage.parse(JSON.parse(line)));
+          this.receiveLine(line);
         } catch (error) {
           writeLog('ERROR', error);
           this.fail(error);
@@ -643,6 +631,17 @@ class WorkerClient {
     });
     child.on('exit', (code, signal) => this.closed(code, signal, child));
     return this.starting;
+  }
+
+  receiveLine(line) {
+    let message;
+    try {
+      message = workerMessage.parse(JSON.parse(line));
+    } catch {
+      // 解析诊断可能包含转写正文或其他私密字段，禁止传给日志、请求方和渲染层。
+      throw new Error('Invalid worker response');
+    }
+    this.receive(message);
   }
 
   receive(message) {

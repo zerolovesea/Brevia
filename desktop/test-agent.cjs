@@ -40,7 +40,8 @@ test('local service requires authentication and separates read, inference and re
     transport(credentials(root, 'infer'), 'meeting.get', { meeting_id: 'bad' }),
     { code: 'forbidden' },
   );
-  await assert.rejects(transport(read, 'meeting.delete', {}), { code: 'unknown_method' });
+  for (const method of ['meeting.delete', 'constructor', 'toString'])
+    await assert.rejects(transport(read, method, {}), { code: 'unknown_method' });
 });
 test('recording stop transport permits the full application finalization deadline', async (t) => {
   const { root } = await setup(t);

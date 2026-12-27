@@ -72,7 +72,8 @@ class AgentService {
       job.progress = { event: type, stage: p.stage, completed: p.completed, total: p.total };
   }
   async invoke(method, payload, scope) {
-    if (!schemas[method]) throw failure('unknown_method', 'Unknown method: ' + method);
+    if (typeof method !== 'string' || !Object.hasOwn(schemas, method))
+      throw failure('unknown_method', 'Unknown method: ' + method);
     if (scope !== scopeFor(method) && !(method === 'task.get' && scope === 'infer'))
       throw failure('forbidden', 'Required permission: ' + scopeFor(method));
     const stopping =
@@ -187,6 +188,7 @@ class AgentService {
     // 此监听同时是所有桌面入口的数据锁，必须先于 Worker 和数据库启动。
     this.server = http.createServer(async (req, res) => {
       res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Cache-Control', 'no-store');
       try {
         if (req.method !== 'POST' || req.url !== '/v1' || req.headers.origin)
           throw failure('forbidden', 'Only authenticated local POST requests are allowed');
@@ -205,7 +207,13 @@ class AgentService {
           if (size > 2 * 1024 * 1024) throw failure('too_large', 'Request exceeds 2 MiB');
           chunks.push(part);
         }
-        const { method, params = {} } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        let command;
+        try {
+          command = JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
+        } catch {
+          throw failure('invalid_request', 'Invalid request JSON');
+        }
+        const { method, params = {} } = command ?? {};
         res.end(JSON.stringify({ ok: true, result: await this.invoke(method, params, scope) }));
       } catch (error) {
         res.statusCode = ['unauthorized', 'forbidden'].includes(error.code) ? 403 : 400;

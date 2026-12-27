@@ -30,7 +30,7 @@ const { MobileServer } = require('./mobile-server');
           workspace_id: null,
           segments: [{ id: 'one', text: 'private transcript', translation: 'outdated' }],
           correction: { stale_translations: ['one'] },
-          summary: { text: 'private summary' },
+          summary: { data: { markdown: 'shared' }, raw_response: 'private summary' },
           audio: '/private/path',
         };
       if (type === 'mobile.library') return [];
@@ -284,6 +284,7 @@ const { MobileServer } = require('./mobile-server');
     assert.equal(snapshot.body.workspace_id, null);
     assert.equal(snapshot.body.segments[0].translation, null);
     assert.equal(snapshot.body.audio, undefined);
+    assert.deepEqual(snapshot.body.summary, { data: { markdown: 'shared' } });
     assert.equal(
       (await call('POST', `/meetings/${id}/end`, { count: 1, samples: 2 }, token)).status,
       200,

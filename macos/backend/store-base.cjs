@@ -56,34 +56,53 @@ class StoreBase {
     this.dbPath = path.join(this.root, 'brevia.db');
     this.db = new DatabaseSync(this.dbPath);
     this.db.exec('PRAGMA busy_timeout=5000');
+    this.transactionDepth = 0;
     this.db.exec(schema);
     this.transaction(() => this.migrate());
+    this.readStatements = new Map();
+  }
+  // 只在当前连接复用编译结果。查询仍在调用时绑定参数并读取当前事务快照。
+  readStatement(sql) {
+    const cache = this.readStatements;
+    if (!cache) return this.db.prepare(sql);
+    if (cache.has(sql)) return cache.get(sql);
+    const statement = this.db.prepare(sql);
+    if (cache.size >= 96) cache.delete(cache.keys().next().value);
+    cache.set(sql, statement);
+    return statement;
   }
   query(sql, ...params) {
-    return this.db
-      .prepare(sql)
+    return this.readStatement(sql)
       .all(...params)
       .map((row) => ({ ...row }));
   }
   one(sql, ...params) {
-    const row = this.db.prepare(sql).get(...params);
+    const row = this.readStatement(sql).get(...params);
     return row ? { ...row } : null;
   }
   run(sql, ...params) {
     return this.db.prepare(sql).run(...params);
   }
   transaction(fn, { readOnly = false } = {}) {
-    const nested = (this.transactionDepth || 0) > 0;
+    // 内层写入失败即使被调用方捕获，也不能随外层事务一起提交。
+    const nested = this.transactionDepth > 0;
+    const savepoint = nested && !readOnly;
     if (!nested) this.db.exec(readOnly ? 'BEGIN' : 'BEGIN IMMEDIATE');
-    this.transactionDepth = (this.transactionDepth || 0) + 1;
+    else if (savepoint) this.db.exec('SAVEPOINT nested_write');
+    this.transactionDepth++;
     try {
       const value = fn();
       if (value && typeof value.then === 'function')
         throw new Error('Storage transactions must be synchronous');
       if (!nested) this.db.exec('COMMIT');
+      else if (savepoint) this.db.exec('RELEASE nested_write');
       return value;
     } catch (error) {
-      if (!nested) this.db.exec('ROLLBACK');
+      // SQLite 遇到磁盘写满等错误可能已自动回滚，保留原始错误。
+      if (this.db.isTransaction !== false) {
+        if (!nested) this.db.exec('ROLLBACK');
+        else if (savepoint) this.db.exec('ROLLBACK TO nested_write; RELEASE nested_write');
+      }
       throw error;
     } finally {
       this.transactionDepth--;
@@ -93,8 +112,12 @@ class StoreBase {
     return safeChild(this.meetingsDir, id, 'meeting id');
   }
   close() {
-    this.closeAudioSessions?.();
-    this.db.close();
+    try {
+      this.closeAudioSessions?.();
+    } finally {
+      this.readStatements.clear();
+      this.db.close();
+    }
   }
   migrate() {
     if (!this.one("SELECT 1 FROM app_meta WHERE key='glossary_examples_v1'")) {
@@ -210,6 +233,12 @@ class StoreBase {
       "CREATE INDEX IF NOT EXISTS segments_refinement_revision ON segments(meeting_id,revision DESC) WHERE version GLOB 'postprocess*' AND TRIM(text)<>''",
     );
     this.db.exec(
+      'CREATE INDEX IF NOT EXISTS segments_meeting_speaker ON segments(meeting_id,speaker,version,track)',
+    );
+    this.db.exec(
+      'CREATE INDEX IF NOT EXISTS meetings_workspace_deleted ON meetings(workspace_id,deleted_at)',
+    );
+    this.db.exec(
       'CREATE INDEX IF NOT EXISTS speaker_profile_samples_by_profile ON speaker_profile_samples(profile_id,created_at DESC,duration_ms)',
     );
     if (!this.one("SELECT 1 FROM app_meta WHERE key='correction_undo_entries_v1'")) {
@@ -246,9 +275,9 @@ class StoreBase {
   }
 }
 // 系统／混合轨的实时 spk-1 是占位值；精修编号及人工登记的身份仍有效。
-const unidentifiedSpeakerSql =
-  "s.version='live' AND s.track IN('mix','system') AND s.speaker='spk-1' AND p.id IS NULL";
-const speakerNameSql = `CASE WHEN ${unidentifiedSpeakerSql} THEN 'Unknown speaker' ELSE COALESCE(p.name,s.speaker) END`;
+const placeholderSpeakerSql =
+  "s.speaker='spk-1' AND s.version='live' AND s.track IN('mix','system')";
+const speakerNameSql = `CASE WHEN ${placeholderSpeakerSql} AND p.id IS NULL THEN 'Unknown speaker' ELSE COALESCE(p.name,s.speaker) END`;
 module.exports = {
   StoreBase,
   safeChild,
@@ -256,5 +285,5 @@ module.exports = {
   atomicWrite,
   utcNow,
   speakerNameSql,
-  unidentifiedSpeakerSql,
+  placeholderSpeakerSql,
 };

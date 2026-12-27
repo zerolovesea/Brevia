@@ -67,6 +67,25 @@ test('all four expirations are server assigned, unguessable and enforced on ever
   }
   assert.equal(env.rows.size, 4);
 });
+test('损坏的到期时间和保护信息不会返回分享正文或计入访问量', async () => {
+  const env = environment();
+  const { url } = await (await upload(env, 3)).json();
+  const row = env.rows.values().next().value;
+  const valid = row.value;
+  for (const fields of [
+    { expiresAt: undefined },
+    { expiresAt: 'bad' },
+    { password: null },
+    { password: { salt: 'test', hash: [] } },
+  ]) {
+    row.value = { ...valid, ...fields };
+    const response = await worker.fetch(new Request(url.replace('/s/', '/api/shares/')), env);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.ok(!(await response.text()).includes(snapshot.markdown));
+  }
+  assert.equal(env.counts.size, 0);
+});
 test('reject invalid TTL, malformed input, oversized bodies, and rate-limited uploads', async () => {
   const env = environment();
   for (const days of [0, 1, 4, 31, '7', null]) assert.equal((await upload(env, days)).status, 400);

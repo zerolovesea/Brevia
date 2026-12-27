@@ -3,6 +3,8 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { createDeflateRaw } = require('node:zlib');
 
+const { writeAll } = require('./file-io.cjs');
+
 const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
   for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
   return value >>> 0;
@@ -20,8 +22,7 @@ async function writeZip(destination, entries, checkpoint = async () => {}) {
     records = [];
   let position = 0;
   const write = (bytes) => {
-    for (let offset = 0; offset < bytes.length; )
-      offset += fs.writeSync(fd, bytes, offset, bytes.length - offset);
+    writeAll(fd, bytes);
     position += bytes.length;
   };
   try {

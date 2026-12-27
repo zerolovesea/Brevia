@@ -2277,7 +2277,11 @@ assert.match(text(js), /const DEFAULT_REFINED_MODEL_ID = 'funasr-nano-int8';/);
 assert.match(text(desktopMain), /path\.join\(app\.getPath\('home'\), 'brevia'\)/);
 assert.match(
   text(desktopMain),
-  /appendFile\(logFile\(\), line, \{ encoding: 'utf8', mode: 0o600 \}\)/,
+  /createLogWriter\(\(\) => path\.join\(dataDir\(\), 'logs', 'brevia\.log'\)\)/,
+);
+assert.match(
+  text(await readFile('../desktop/main-logic.js')),
+  /appendFile\(file, batch, \{ encoding: 'utf8', mode: 0o600 \}\)/,
 );
 assert.match(text(desktopMain), /await migrateDataDir\(\)/);
 // 「语言 → 默认模型」现在只由 models.json 的 default_for_languages 决定，

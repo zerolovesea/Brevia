@@ -1,5 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+
+const { decodePCM } = require('./audio-mixer.cjs');
+const { writeAll } = require('./file-io.cjs');
 const { atomicWrite, resolveExisting } = require('./store-base.cjs');
 function wavInfo(file) {
   const fd = fs.openSync(file, 'r');
@@ -89,7 +92,7 @@ function streamCopyWav(sources, destination, checkpoint = () => {}) {
   let bytes = 0;
   const out = fs.openSync(temporary, 'w', 0o600);
   try {
-    fs.writeSync(out, wavHeader(0, first.sampleRate, first.channels));
+    writeAll(out, wavHeader(0, first.sampleRate, first.channels));
     const buffer = Buffer.alloc(1024 * 1024);
     for (const source of sources) {
       const info = wavInfo(source);
@@ -108,7 +111,7 @@ function streamCopyWav(sources, destination, checkpoint = () => {}) {
             info.offset + at,
           );
           if (!n) throw new Error('Truncated audio');
-          fs.writeSync(out, buffer, 0, n);
+          writeAll(out, buffer.subarray(0, n));
           bytes += n;
           at += n;
         }
@@ -116,7 +119,7 @@ function streamCopyWav(sources, destination, checkpoint = () => {}) {
         fs.closeSync(input);
       }
     }
-    fs.writeSync(out, wavHeader(bytes, first.sampleRate, first.channels), 0, 44, 0);
+    writeAll(out, wavHeader(bytes, first.sampleRate, first.channels), 0);
     fs.fsyncSync(out);
   } catch (e) {
     fs.rmSync(temporary, { force: true });
@@ -127,25 +130,45 @@ function streamCopyWav(sources, destination, checkpoint = () => {}) {
   fs.renameSync(temporary, destination);
 }
 const methods = {
-  appendAudio(mid, track, encoded, sampleRate = this.settings.audio.sample_rate, startMs = 0) {
+  appendAudio(
+    mid,
+    track,
+    encoded,
+    sampleRate = this.settings.audio.sample_rate,
+    startMs = 0,
+    replayable = false,
+  ) {
     if (!['mic', 'system'].includes(track)) throw new Error('Invalid audio track');
-    if (
-      typeof encoded === 'string' &&
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)
-    )
-      throw new Error('Invalid PCM encoding');
-    const pcm = Buffer.isBuffer(encoded) ? encoded : Buffer.from(encoded, 'base64');
+    const pcm = Buffer.isBuffer(encoded) ? encoded : decodePCM(encoded);
     if (pcm.length % 2) throw new Error('PCM16 audio has an invalid byte length');
+    const target = Math.round((Math.max(0, startMs) * sampleRate) / 1000);
+    if (!Number.isSafeInteger(target)) throw new Error('Invalid audio timing');
     let session = this.audioSessions.get(mid);
     if (!session) {
       const manifest = this.readManifest(mid);
       manifest.tracks ||= {};
-      for (const state of Object.values(manifest.tracks))
-        state.samples = (state.chunks || []).reduce(
-          (n, name) => n + this.wavSamples(this.checkedAudioPath(mid, name)),
-          0,
-        );
-      session = { manifest, writers: new Map(), checkpoint: -Infinity };
+      // 进程可能在创建新分片后、更新清单前退出。恢复时以磁盘上的录音为准。
+      const files = this.audioFiles(mid);
+      const tails = {};
+      for (const source of ['mic', 'system']) {
+        const prior = manifest.tracks[source];
+        if (!prior && !files[source].length) continue;
+        const chunks = files[source].map((file) => path.basename(file));
+        if (prior?.chunks?.some((name, index) => chunks[index] !== name))
+          throw new Error('Missing recorded audio chunk');
+        const parts = files[source].map(wavInfo);
+        const state = (manifest.tracks[source] ||= { sample_rate: parts[0].sampleRate });
+        state.chunks = chunks;
+        state.samples = parts.reduce((n, info) => n + info.frames, 0);
+        tails[source] = parts.at(-1)?.frames ?? 0;
+      }
+      session = {
+        manifest,
+        tails,
+        chunkSeconds: this.settings.audio.chunk_seconds,
+        writers: new Map(),
+        checkpoint: -Infinity,
+      };
       this.audioSessions.set(mid, session);
     }
     const state = (session.manifest.tracks[track] ||= {
@@ -154,37 +177,68 @@ const methods = {
       chunks: [],
     });
     if (state.sample_rate !== sampleRate) throw new Error('Sample rate changed during recording');
-    const chunkSamples = sampleRate * this.settings.audio.chunk_seconds;
+    const chunkSamples = sampleRate * session.chunkSeconds;
+    if (!Number.isSafeInteger(chunkSamples) || chunkSamples <= 0)
+      throw new Error('Invalid audio timing');
     const append = (data) => {
       let at = 0;
       while (at < data.length) {
-        const index = Math.floor(state.samples / chunkSamples),
-          take = Math.min((chunkSamples - (state.samples % chunkSamples)) * 2, data.length - at),
-          name = track + '-' + String(index).padStart(5, '0') + '.wav',
-          file = this.checkedAudioPath(mid, name);
+        // 分片配置可以在重启前后改变，用末片实际长度续写，不用总时长反推文件名。
+        const tail = session.tails[track] || 0;
+        const fresh = !state.chunks.length || tail >= chunkSamples;
+        const offset = fresh ? 0 : tail;
+        const take = Math.min((chunkSamples - offset) * 2, data.length - at);
+        const name = fresh
+          ? track + '-' + String(state.chunks.length).padStart(5, '0') + '.wav'
+          : state.chunks.at(-1);
         let fd = session.writers.get(name);
         if (fd === undefined) {
-          if (!fs.existsSync(file))
-            fs.writeFileSync(file, wavHeader(0, sampleRate), { flag: 'wx' });
+          const file = this.checkedAudioPath(mid, name);
+          if (fresh) fs.writeFileSync(file, wavHeader(0, sampleRate), { flag: 'wx', mode: 0o600 });
+          else {
+            const info = wavInfo(file);
+            if (
+              info.offset !== 44 ||
+              info.channels !== 1 ||
+              info.sampleRate !== sampleRate ||
+              info.frames !== offset
+            )
+              throw new Error('Inconsistent recorded audio chunk');
+          }
           fd = fs.openSync(file, 'r+');
           session.writers.set(name, fd);
         }
-        const size = fs.fstatSync(fd).size;
-        fs.writeSync(fd, data, at, take, size);
-        fs.writeSync(fd, wavHeader(size + take - 44, sampleRate), 0, 44, 0);
-        if (!state.chunks.includes(name)) {
+        const size = 44 + offset * 2;
+        const actual = fs.fstatSync(fd).size;
+        if (actual !== size) {
+          // 手机有可重放的原始分片，未写入 WAV 头的尾部必须从断点重传。其他录音保留现场。
+          if (actual < size || !replayable) throw new Error('Incomplete recorded audio chunk');
+          fs.ftruncateSync(fd, size);
+        }
+        const full = offset + take / 2 === chunkSamples;
+        try {
+          writeAll(fd, data.subarray(at, at + take), size);
+          writeAll(fd, wavHeader(size + take - 44, sampleRate), 0);
+          // 整片关闭后不会再出现在 flushAudio 的待同步集合中。
+          if (full) fs.fsyncSync(fd);
+        } catch (error) {
+          fs.ftruncateSync(fd, size);
+          writeAll(fd, wavHeader(size - 44, sampleRate), 0);
+          throw error;
+        }
+        if (fresh) {
           state.chunks.push(name);
           session.checkpoint = -Infinity;
         }
+        session.tails[track] = offset + take / 2;
         state.samples += take / 2;
         at += take;
-        if (state.samples % chunkSamples === 0) {
+        if (full) {
           fs.closeSync(fd);
           session.writers.delete(name);
         }
       }
     };
-    const target = Math.round((Math.max(0, startMs) * sampleRate) / 1000);
     while (state.samples < target)
       append(Buffer.alloc(Math.min(target - state.samples, chunkSamples) * 2));
     append(pcm);
@@ -213,21 +267,42 @@ const methods = {
     const session = this.audioSessions.get(mid);
     if (!session) return;
     const now = performance.now();
-    if (force) for (const fd of session.writers.values()) fs.fsyncSync(fd);
+    if (force || close) for (const fd of session.writers.values()) fs.fsyncSync(fd);
     if (force || now - session.checkpoint >= 1000) {
       this.writeManifest(mid, session.manifest);
       session.checkpoint = now;
     }
-    if (close) {
-      for (const fd of session.writers.values()) {
-        fs.fsyncSync(fd);
+    if (close) this.releaseAudioSession(mid);
+  },
+  releaseAudioSession(mid) {
+    const session = this.audioSessions.get(mid);
+    if (!session) return;
+    this.audioSessions.delete(mid);
+    let failure;
+    for (const fd of session.writers.values()) {
+      try {
         fs.closeSync(fd);
+      } catch (error) {
+        failure ||= error;
       }
-      this.audioSessions.delete(mid);
     }
+    if (failure) throw failure;
   },
   closeAudioSessions() {
-    for (const mid of this.audioSessions.keys()) this.flushAudio(mid, true, true);
+    let failure;
+    for (const mid of this.audioSessions.keys()) {
+      try {
+        this.flushAudio(mid, true);
+      } catch (error) {
+        failure ||= error;
+      }
+      try {
+        this.releaseAudioSession(mid);
+      } catch (error) {
+        failure ||= error;
+      }
+    }
+    if (failure) throw failure;
   },
   audioFiles(mid) {
     const audio = path.join(this.meetingDir(mid), 'audio');
@@ -320,16 +395,16 @@ module.exports.buildMixSync = function (mid, progress, checkpoint = () => {}) {
     for (const frame of frames) {
       const targetFrame = Math.round((frame.start_ms * rate) / 1000);
       if (targetFrame > samplesWritten) {
-        fs.writeSync(output, Buffer.alloc((targetFrame - samplesWritten) * 2));
+        writeAll(output, Buffer.alloc((targetFrame - samplesWritten) * 2));
         samplesWritten = targetFrame;
       }
       const bytes = floatPCM(frame.samples);
-      fs.writeSync(output, bytes);
+      writeAll(output, bytes);
       samplesWritten += frame.samples.length;
     }
   };
   try {
-    fs.writeSync(output, wavHeader(0, rate));
+    writeAll(output, wavHeader(0, rate));
     for (const source of sources) source.fd = fs.openSync(source.file, 'r');
     const buffer = Buffer.alloc(rate * 2);
     const max = Math.max(...sources.map((s) => s.info.bytes));
@@ -355,7 +430,7 @@ module.exports.buildMixSync = function (mid, progress, checkpoint = () => {}) {
       progress?.(Math.min(1, (offset + buffer.length) / max));
     }
     write(mixer.flush());
-    fs.writeSync(output, wavHeader(samplesWritten * 2, rate), 0, 44, 0);
+    writeAll(output, wavHeader(samplesWritten * 2, rate), 0);
     fs.fsyncSync(output);
   } catch (error) {
     fs.rmSync(temp, { force: true });

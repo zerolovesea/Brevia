@@ -1,5 +1,4 @@
 const { randomUUID } = require('node:crypto');
-const { setTimeout: delay } = require('node:timers/promises');
 
 class TaskCancelled extends Error {
   constructor() {
@@ -9,8 +8,17 @@ class TaskCancelled extends Error {
 }
 class TaskControl {
   constructor() {
-    this.paused = false;
     this.controller = new AbortController();
+  }
+  get paused() {
+    return Boolean(this.pause);
+  }
+  set paused(value) {
+    if (value && !this.cancelled) this.pause ??= Promise.withResolvers();
+    else {
+      this.pause?.resolve();
+      this.pause = null;
+    }
   }
   get signal() {
     return this.controller.signal;
@@ -23,8 +31,9 @@ class TaskControl {
     this.controller.abort(new TaskCancelled());
   }
   async wait() {
-    while (this.paused && !this.cancelled) await delay(50);
-    if (this.cancelled) throw new TaskCancelled();
+    // 所有等待中的分块共用一个唤醒信号，恢复后仍需核对是否再次暂停或取消。
+    while (this.pause) await this.pause.promise;
+    this.signal.throwIfAborted();
   }
 }
 class TaskRegistry {

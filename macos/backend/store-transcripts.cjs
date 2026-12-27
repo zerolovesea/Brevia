@@ -150,6 +150,23 @@ module.exports = {
       );
     });
   },
+  beginRefinement(mid, status, target) {
+    return this.transaction(() => {
+      if (
+        !this.run(
+          "UPDATE meetings SET status='refining' WHERE id=? AND status=? AND status NOT IN ('recording','refining') AND deleted_at IS NULL",
+          mid,
+          status,
+        ).changes
+      )
+        return false;
+      if (target !== undefined) {
+        this.invalidateOtherTranslations(mid, target);
+        this.run('UPDATE meetings SET target_language=? WHERE id=?', target, mid);
+      }
+      return true;
+    });
+  },
   nextRefinementVersion(mid) {
     const value = this.one(
       "SELECT MAX(revision) AS n FROM segments WHERE meeting_id=? AND(version='postprocess' OR version GLOB 'postprocess-*')",
@@ -341,6 +358,9 @@ module.exports = {
     });
     return this.getMeeting(mid, true).summary.data;
   },
+  trimSummaryChunks(mid, count) {
+    this.run('DELETE FROM summary_chunks WHERE meeting_id=? AND position>=?', mid, count);
+  },
   saveSummary(mid, data, raw, { expected_revision = null, expected_document = null } = {}) {
     return this.transaction(() => {
       if (expected_document !== null) {
@@ -354,21 +374,19 @@ module.exports = {
           normalizeSummaryMarkdown(base.markdown) !== expected_document[1]
         )
           throw conflict();
-      }
+      } else if (!this.meetingExists(mid)) return false;
       const state = this.correctionState(mid);
       state.summary_stale =
         expected_revision !== null && (state.revision || 0) !== expected_revision;
-      if (this.meetingExists(mid)) this.saveCorrectionState(mid, state);
-      return (
-        this.run(
-          'INSERT INTO summaries(meeting_id,data,raw_response,created_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM meetings WHERE id=? AND deleted_at IS NULL) ON CONFLICT(meeting_id) DO UPDATE SET data=excluded.data,raw_response=excluded.raw_response,created_at=excluded.created_at',
-          mid,
-          data ? JSON.stringify(data) : null,
-          raw,
-          utcNow(),
-          mid,
-        ).changes > 0
+      this.saveCorrectionState(mid, state);
+      this.run(
+        'INSERT INTO summaries(meeting_id,data,raw_response,created_at) VALUES(?,?,?,?) ON CONFLICT(meeting_id) DO UPDATE SET data=excluded.data,raw_response=excluded.raw_response,created_at=excluded.created_at',
+        mid,
+        data ? JSON.stringify(data) : null,
+        raw,
+        utcNow(),
       );
+      return true;
     });
   },
 };

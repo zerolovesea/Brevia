@@ -1857,3 +1857,163 @@ test('切换翻译语言时保留旧译文并标注过期，失败的更新不�
   store.updateMeeting(mid, { target_language: 'fr' });
   assert.deepEqual(stale(), ['a', 'b']);
 });
+
+test('嵌套写入失败只撤销内层变动，磁盘清单写入失败不提交会议状态', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Before', language: 'zh', refined_model_id: 'test' }).id;
+  store.transaction(() => {
+    store.run('UPDATE meetings SET title=? WHERE id=?', 'After', id);
+    assert.throws(
+      () =>
+        store.transaction(() => {
+          store.run("UPDATE meetings SET notes='partial' WHERE id=?", id);
+          throw new Error('cancel');
+        }),
+      /cancel/,
+    );
+  });
+  const before = store.getMeeting(id);
+  assert.equal(before.title, 'After');
+  assert.equal(before.notes, '');
+  t.mock.method(store, 'writeManifest', () => {
+    throw new Error('Disk full');
+  });
+  assert.throws(() => store.finishImportedMeeting(id, 2345), /Disk full/);
+  assert.deepEqual(store.getMeeting(id), before);
+  assert.equal(store.readManifest(id).closed, false);
+  assert.doesNotThrow(() => store.transaction(() => store.writeStatus(id, 'ready')));
+});
+
+test('同库不同连接的读取能看到最新提交，已删除会议拒绝更新纪要', (t) => {
+  const { root, store } = setup(t);
+  const id = store.createMeeting({ title: 'Before', language: 'zh', refined_model_id: 'test' }).id;
+  const other = new Store(root);
+  t.after(() => other.close());
+  other.db.exec('PRAGMA busy_timeout=0');
+  assert.equal(other.getMeeting(id).title, 'Before');
+  store.transaction(() => {
+    store.run("UPDATE meetings SET title='After' WHERE id=?", id);
+    assert.equal(other.getMeeting(id).title, 'Before');
+  });
+  assert.equal(other.getMeeting(id).title, 'After');
+  store.softDelete(id);
+  assert.equal(other.saveSummary(id, { markdown: 'late' }, ''), false);
+  assert.equal(store.getMeeting(id).summary, null);
+  assert.deepEqual(store.query('PRAGMA foreign_key_check'), []);
+});
+
+test('录音短写后继续写足，失败回滚整段并允许从同一样本重试', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'PCM', language: 'zh', refined_model_id: 'test' }).id;
+  const append = (b) => store.appendAudio(id, 'mic', b);
+  const first = Buffer.alloc(32, 1);
+  const second = Buffer.alloc(64, 2);
+  append(first);
+  const file = store.audioFiles(id).mic[0];
+  const fd = store.audioSessions.get(id).writers.values().next().value;
+  const write = fs.writeSync;
+  let fail = true;
+  t.mock.method(fs, 'writeSync', (target, bytes, offset, length, position) => {
+    if (target !== fd) return write(target, bytes, offset, length, position);
+    if (fail && offset > 0) {
+      fail = false;
+      return 0;
+    }
+    return write(target, bytes, offset, Math.min(length, 7), position);
+  });
+  assert.throws(() => append(second), /Incomplete file write/);
+  assert.equal(wavInfo(file).frames, first.length / 2);
+  assert.equal(store.readManifest(id).tracks.mic.samples, first.length / 2);
+  assert.equal(append(second), 48);
+  store.closeAudioSessions();
+  assert.deepEqual(fs.readFileSync(file).subarray(44), Buffer.concat([first, second]));
+  assert.equal(wavInfo(file).frames, 48);
+});
+
+test('录音跨分片同步，清单落后一个分片时重启续录不重复补静音', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Resume', language: 'zh', refined_model_id: 'test' }).id;
+  store.settings = { ...store.settings, audio: { ...store.settings.audio, chunk_seconds: 1 } };
+  const sync = t.mock.method(fs, 'fsyncSync');
+  const pcm = Buffer.alloc(32004, 3);
+  store.appendAudio(id, 'mic', pcm);
+  assert.ok(sync.mock.callCount() >= 2);
+  store.closeAudioSessions();
+  const manifest = store.readManifest(id);
+  manifest.tracks.mic.chunks.pop();
+  manifest.tracks.mic.samples = 16000;
+  store.writeManifest(id, manifest);
+  store.settings.audio.chunk_seconds = 2;
+  store.appendAudio(id, 'mic', Buffer.from([4, 5]), 16000, 16002 / 16);
+  store.closeAudioSessions();
+  const last = store.audioFiles(id).mic[1];
+  assert.deepEqual(fs.readFileSync(last).subarray(44), Buffer.from([3, 3, 3, 3, 4, 5]));
+  assert.equal(store.readManifest(id).tracks.mic.samples, 16003);
+});
+
+test('暂停期间所有等待者在继续或取消时唤醒，快速再次暂停仍然有效', async () => {
+  const control = new TaskControl();
+  control.paused = true;
+  let done = 0;
+  const waiting = Array.from({ length: 3 }, () => control.wait().then(() => done++));
+  control.paused = false;
+  control.paused = true;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(done, 0);
+  control.paused = false;
+  await Promise.all(waiting);
+  assert.equal(done, 3);
+  control.paused = true;
+  const next = control.wait();
+  control.cancel();
+  await assert.rejects(next, { name: 'TaskCancelled' });
+  assert.equal(control.paused, false);
+});
+
+test('手机重传从 WAV 已确认帧续写，缺失已登记分片时停止写入', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Replay', language: 'zh', refined_model_id: 'test' }).id;
+  const append = () => store.appendAudio(id, 'mic', Buffer.from([1, 2, 3, 4]), 16000, 0, true);
+  append();
+  store.closeAudioSessions();
+  const file = store.audioFiles(id).mic[0];
+  fs.appendFileSync(file, Buffer.from([6, 6, 7]));
+  assert.equal(append(), 4);
+  store.closeAudioSessions();
+  assert.equal(wavInfo(file).frames, 4);
+  assert.deepEqual(fs.readFileSync(file).subarray(44), Buffer.from([1, 2, 3, 4, 1, 2, 3, 4]));
+  fs.unlinkSync(file);
+  assert.throws(append, /Missing recorded audio/);
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('导入清单已关闭但数据库尚未提交时按回放音频恢复时长', async (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Restart', language: 'zh', refined_model_id: 'test' }).id;
+  const file = store.checkedAudioPath(id, 'playback-mic.wav');
+  fs.writeFileSync(file, Buffer.concat([store.wavHeader(32000), Buffer.alloc(32000)]));
+  store.writeManifest(id, { meeting_id: id, source: 'audio_import', closed: true, tracks: {} });
+  await store.recoverInterruptedMeetings();
+  const meeting = store.getMeeting(id);
+  assert.equal(meeting.duration_ms, 1000);
+  assert.equal(meeting.status, 'ready');
+  assert.ok(meeting.ended_at);
+});
+
+test('最终退出即使录音同步失败也释放文件和数据库', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-close-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = new Store(root);
+  const id = store.createMeeting({ title: 'Close', language: 'zh', refined_model_id: 'test' }).id;
+  store.appendAudio(id, 'mic', Buffer.alloc(32));
+  const fd = store.audioSessions.get(id).writers.values().next().value;
+  const sync = fs.fsyncSync;
+  t.mock.method(fs, 'fsyncSync', (target) => {
+    if (target === fd) throw new Error('sync failed');
+    return sync(target);
+  });
+  assert.throws(() => store.close(), /sync failed/);
+  assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+  assert.throws(() => store.one('SELECT 1'), /closed|not open/i);
+  assert.equal(store.audioSessions.size, 0);
+});

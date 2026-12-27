@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { ModelNotInstalled, modelSupportsLanguage } = require('./models.cjs');
-const { AlignedAudioMixer, pcmFloats, floatPCM } = require('./audio-mixer.cjs');
+const { AlignedAudioMixer, decodePCM, pcmFloats, floatPCM } = require('./audio-mixer.cjs');
 const { cleanText, LiveSubtitles } = require('./subtitles.cjs');
 const { convertToPCM, wavInfo } = require('./audio-io.cjs');
 const { SentenceVAD } = require('./sentence-vad.cjs');
@@ -14,16 +14,6 @@ function attachRecording(worker) {
     const result = worker.recordingTail.then(fn);
     worker.recordingTail = result.catch(() => {});
     return result;
-  };
-  worker.decodePCM = (value) => {
-    if (
-      typeof value !== 'string' ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
-    )
-      throw new Error('Invalid PCM');
-    const pcm = Buffer.from(value, 'base64');
-    if (pcm.length % 2) throw new Error('PCM16 audio has an invalid byte length');
-    return pcm;
   };
   worker.sentencePayload = (payload) => {
     const language = payload.language || 'auto';
@@ -304,7 +294,7 @@ function attachRecording(worker) {
       if (preview) queuePreview(session, track, preview, recognition);
     }
   }
-  worker.recordAudio = async (payload) => {
+  worker.recordAudio = async (payload, replayPCM) => {
     worker.requireActive(payload.meeting_id);
     if (
       !['mic', 'system', 'mix'].includes(payload.track) ||
@@ -314,11 +304,18 @@ function attachRecording(worker) {
     )
       throw new Error('Invalid audio track, sample rate or timestamp');
     const session = worker.session,
-      pcm = worker.decodePCM(payload.pcm);
+      pcm = replayPCM ?? decodePCM(payload.pcm);
     const total =
       payload.track === 'mix' || !pcm.length
         ? 0
-        : worker.store.appendAudio(worker.active, payload.track, pcm, 16000, payload.start_ms);
+        : worker.store.appendAudio(
+            worker.active,
+            payload.track,
+            pcm,
+            16000,
+            payload.start_ms,
+            replayPCM !== undefined,
+          );
     if (session?.recognition && !session.overloaded && session.preprocessingQueued >= 64) {
       session.overloaded = true;
       worker.emit('worker.warning', {

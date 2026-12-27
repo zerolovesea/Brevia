@@ -37,15 +37,20 @@ const createSession = z.object({
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
 async function atomicJSON(file, value) {
-  const tmp = `${file}.tmp`;
-  const handle = await fs.open(tmp, 'w', 0o600);
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  const handle = await fs.open(tmp, 'wx', 0o600);
   try {
-    await handle.writeFile(JSON.stringify(value));
-    await handle.sync();
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(JSON.stringify(value));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    await fs.rename(tmp, file);
+  } catch (error) {
+    await fs.rm(tmp, { force: true });
+    throw error;
   }
-  await fs.rename(tmp, file);
   // Flush directory metadata where the platform supports it.
   try {
     const d = await fs.open(path.dirname(file), 'r');
@@ -1024,7 +1029,8 @@ class MobileServer {
         /* Durable spool can exist before worker creation. */
       }
       this.assertAccess(owner, s.id);
-      // Never expose PC filesystem paths or unrelated meeting data to a phone.
+      const stale = new Set(meeting?.correction?.stale_translations);
+      // 不向手机传输本地路径和未筛选的模型响应。
       return {
         id: s.id,
         next: s.next,
@@ -1044,11 +1050,11 @@ class MobileServer {
         title: meeting?.title || s.title,
         notes: meeting?.notes || '',
         segments: (meeting?.segments || []).map((segment) =>
-          meeting.correction?.stale_translations?.includes(segment.id)
-            ? { ...segment, translation: null }
-            : segment,
+          stale.has(segment.id) ? { ...segment, translation: null } : segment,
         ),
-        summary: meeting?.summary || null,
+        summary: meeting?.summary
+          ? { data: meeting.summary.data, created_at: meeting.summary.created_at }
+          : null,
         accepted_claims: meeting?.accepted_claims || [],
       };
     }
@@ -1197,7 +1203,8 @@ class MobileServer {
           ? meeting
           : await this.request('meeting.refine', { meeting_id: s.id });
       if (result?.model_required) throw fail(409, '请先在电脑安装所需模型');
-      if (result?.status !== 'refined') throw fail(409, '电脑已取消任务，请重试');
+      if (result?.cancelled || result?.status !== 'refined')
+        throw fail(409, '电脑已取消任务，请重试');
       await this.serial(() => this.saveTask(s.id, { ...task, state: 'done' }));
     } catch (error) {
       await this.serial(() =>
@@ -1250,7 +1257,6 @@ class MobileServer {
             tags: ['手机录音'],
             desktop_capture: s.desktopCapture === true,
           });
-        // ponytail: one worker and ordered replay; separate processing workers if concurrent meetings become a requirement.
         if (s.processed < s.next) {
           const chunk = await readJSON(
             path.join(this.directory, s.id, `${s.processed}.json`),
@@ -1259,6 +1265,7 @@ class MobileServer {
           if (!chunk) throw new Error('电脑音频缓存缺失，请保留手机录音并导出');
           await this.request('mobile.apply', { ...chunk, meeting_id: s.id, action: 'chunk' });
           await this.serial(async () => {
+            if (this.sessions.get(s.id) !== s || s.deleted) return;
             const next = { ...s, processed: s.processed + 1, error: null };
             await this.save(next);
             Object.assign(s, next);
@@ -1268,7 +1275,8 @@ class MobileServer {
           });
         } else if (s.ended) {
           await this.serial(async () => {
-            if (!s.ended || s.processed !== s.next) return;
+            if (this.sessions.get(s.id) !== s || s.deleted || !s.ended || s.processed !== s.next)
+              return;
             await this.request('mobile.apply', {
               action: 'end',
               meeting_id: s.id,

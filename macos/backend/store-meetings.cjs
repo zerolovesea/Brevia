@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { currentTranscriptSql } = require('./store-current.cjs');
-const { utcNow, speakerNameSql, unidentifiedSpeakerSql } = require('./store-base.cjs');
+const { utcNow, speakerNameSql, placeholderSpeakerSql } = require('./store-base.cjs');
 const {
   TEMPLATES,
   confirmedDate,
@@ -16,14 +16,22 @@ const metadata = `m.id,m.title,m.language,m.target_language,m.refined_model_id,m
   m.speaker_segmentation_model_id,m.vad_model_id,m.num_speakers,m.workspace_id,m.previous_workspace_id,
   m.category,m.tags,m.status,m.created_at,m.started_at,m.meeting_date,m.summary_template,m.ended_at,
   m.duration_ms,m.archived_at,m.deleted_at,m.is_example,m.example_locale`;
-const counts =
-  "CASE WHEN EXISTS(SELECT 1 FROM speaker_turns st WHERE st.meeting_id=m.id AND st.version='postprocess') THEN (SELECT COUNT(DISTINCT speaker) FROM speaker_turns st WHERE st.meeting_id=m.id AND st.version='postprocess') ELSE (SELECT COUNT(DISTINCT speaker) FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker WHERE s.meeting_id=m.id AND NOT (" +
-  unidentifiedSpeakerSql +
-  ')) END AS speaker_count,EXISTS(SELECT 1 FROM summaries s WHERE s.meeting_id=m.id AND s.data IS NOT NULL) AS has_summary';
+// 仅实时占位身份需要查名字，其他说话人直接从索引去重。
+const counts = `CASE WHEN EXISTS(
+    SELECT 1 FROM speaker_turns st WHERE st.meeting_id=m.id AND st.version='postprocess'
+  ) THEN (
+    SELECT COUNT(DISTINCT speaker) FROM speaker_turns st WHERE st.meeting_id=m.id AND st.version='postprocess'
+  ) ELSE (
+    SELECT COUNT(DISTINCT s.speaker) FROM segments s WHERE s.meeting_id=m.id
+      AND (NOT (${placeholderSpeakerSql}) OR EXISTS(
+        SELECT 1 FROM speakers p WHERE p.meeting_id=s.meeting_id AND p.id=s.speaker
+      ))
+  ) END AS speaker_count,
+  EXISTS(SELECT 1 FROM summaries s WHERE s.meeting_id=m.id AND s.data IS NOT NULL) AS has_summary`;
 const meetingRow = (row) => ({ ...row, tags: JSON.parse(row.tags) });
 const like = (value) => '%' + value.replace(/[\\%_]/g, '\\$&') + '%';
 module.exports = {
-  createMeeting(payload) {
+  createMeeting(payload, { mobileImport = false } = {}) {
     const mid = payload.meeting_id || randomUUID(),
       now = utcNow(),
       speakers = payload.num_speakers ?? -1,
@@ -34,10 +42,17 @@ module.exports = {
       throw new Error('Invalid speaker count');
     const folder = this.meetingDir(mid);
     if (fs.existsSync(folder)) throw new Error('Meeting data already exists');
+    // 独占创建目录，清理失败的创建过程时只能移除自己取得的目录。
+    fs.mkdirSync(folder);
     try {
-      fs.mkdirSync(path.join(folder, 'audio'), { recursive: true });
+      fs.mkdirSync(path.join(folder, 'audio'));
       fs.mkdirSync(path.join(folder, 'exports'));
-      this.writeManifest(mid, { meeting_id: mid, closed: false, tracks: {} });
+      this.writeManifest(mid, {
+        meeting_id: mid,
+        closed: false,
+        tracks: {},
+        ...(mobileImport ? { mobile_import: mid } : {}),
+      });
       this.transaction(() => {
         if (
           payload.workspace_id &&
@@ -106,7 +121,14 @@ module.exports = {
       [null, q],
       ...[...aliases].flatMap(([wid, words]) => [...words].sort().map((word) => [wid, word])),
     ];
-    // 匹配正文一次，按时间取前三条。一个段落命中多个别名时优先保留原查询词。
+    // 常规搜索无需逐段遍历和排序别名；有别名时仍按原词优先、工作区隔离匹配。
+    const match =
+      terms.length === 1
+        ? `CASE WHEN instr(lower(s.text),lower(?)) OR instr(lower(p.name),lower(?)) THEN ? END`
+        : `(SELECT k.term FROM terms k
+           WHERE (k.workspace IS NULL OR k.workspace=COALESCE(s.workspace_id,''))
+             AND (instr(lower(s.text),lower(k.term)) OR instr(lower(p.name),lower(k.term)))
+           ORDER BY k.priority LIMIT 1)`;
     const rows = this.query(
       `WITH ${currentTranscriptSql()},
        terms AS MATERIALIZED (
@@ -114,10 +136,7 @@ module.exports = {
          FROM json_each(?)
        ), matches AS (
          SELECT s.meeting_id,s.start_ms,s.end_ms,s.text,${speakerNameSql} speaker_name,
-           (SELECT k.term FROM terms k
-             WHERE (k.workspace IS NULL OR k.workspace=COALESCE(s.workspace_id,''))
-               AND (instr(lower(s.text),lower(k.term)) OR instr(lower(p.name),lower(k.term)))
-             ORDER BY k.priority LIMIT 1) matched_term
+           ${match} matched_term
          FROM current_transcript s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker
        ), ranked AS (
          SELECT *, ROW_NUMBER() OVER(PARTITION BY meeting_id ORDER BY start_ms) position
@@ -134,6 +153,7 @@ module.exports = {
            AND (instr(lower(m.title),lower(k.term)) OR instr(lower(m.tags),lower(k.term)))
        )) ORDER BY m.created_at DESC`,
       JSON.stringify(terms),
+      ...(terms.length === 1 ? [q, q, q] : []),
     );
     return rows.map((row) => ({ ...meetingRow(row), snippets: JSON.parse(row.snippets || '[]') }));
   },
@@ -172,7 +192,7 @@ module.exports = {
             return { ...s, word_timestamps: words };
           };
         const summary = this.one(
-            'SELECT data,raw_response,created_at FROM summaries WHERE meeting_id=?',
+            `SELECT data,${compact ? '' : 'raw_response,'}created_at FROM summaries WHERE meeting_id=?`,
             mid,
           ),
           correction = this.correctionState(mid);
@@ -227,7 +247,6 @@ module.exports = {
           audio: this.audioFiles(mid),
         };
         if (compact) {
-          if (result.summary) delete result.summary.raw_response;
           if (revision !== null)
             result.original_segments = all.filter((s) => s.version === 'live').map(data);
         } else result.current_segments = current.map(data);
@@ -309,33 +328,24 @@ module.exports = {
   async finishMeeting(mid, duration) {
     this.flushAudio(mid, true, true);
     await this.buildAudio(mid);
-    this.run(
-      "UPDATE meetings SET status='ready',ended_at=?,duration_ms=? WHERE id=?",
-      utcNow(),
-      Math.max(0, Math.trunc(duration)),
-      mid,
-    );
-    const manifest = this.readManifest(mid);
-    manifest.closed = true;
-    try {
-      this.writeManifest(mid, manifest);
-    } catch (e) {
-      this.run(
-        "UPDATE meetings SET status='recording',ended_at=NULL,duration_ms=0 WHERE id=?",
-        mid,
-      );
-      throw e;
-    }
-    return this.getMeeting(mid);
+    return this.completeMeeting(mid, duration);
   },
   finishImportedMeeting(mid, duration) {
-    this.run(
-      "UPDATE meetings SET status='ready',ended_at=?,duration_ms=? WHERE id=?",
-      utcNow(),
-      Math.max(0, Math.trunc(duration)),
-      mid,
-    );
-    this.writeManifest(mid, { ...this.readManifest(mid), source: 'audio_import', closed: true });
+    return this.completeMeeting(mid, duration, { source: 'audio_import' });
+  },
+  completeMeeting(mid, duration, changes = {}) {
+    // 音频处理已完成，只在更新清单时持有写锁。清单写入失败时还原数据库原值。
+    const manifest = { ...this.readManifest(mid), ...changes, closed: true };
+    this.transaction(() => {
+      const result = this.run(
+        "UPDATE meetings SET status='ready',ended_at=?,duration_ms=? WHERE id=? AND deleted_at IS NULL",
+        utcNow(),
+        Math.max(0, Math.trunc(duration)),
+        mid,
+      );
+      if (!result.changes) throw new Error('Meeting not found');
+      this.writeManifest(mid, manifest);
+    });
     return this.getMeeting(mid);
   },
   async recoverInterruptedMeetings() {
@@ -345,12 +355,16 @@ module.exports = {
     for (const row of rows) {
       if (row.status === 'recording') {
         try {
-          await this.finishMeeting(row.id, this.recordedDurationMs(row.id));
+          if (this.readManifest(row.id).source === 'audio_import') {
+            // 导入只有回放文件。清单落盘后数据库尚未提交时，按实际帧数恢复。
+            const info = this.wavInfo(this.checkedAudioPath(row.id, 'playback-mic.wav'));
+            this.finishImportedMeeting(row.id, (info.frames * 1000) / info.sampleRate);
+          } else await this.finishMeeting(row.id, this.recordedDurationMs(row.id));
         } catch (error) {
-          console.error(error);
-          this.setStatus(row.id, 'ready');
+          console.error('Meeting recovery failed', row.id, error.code || error.name);
+          this.writeStatus(row.id, 'ready');
         }
-      } else this.setStatus(row.id, 'ready');
+      } else this.writeStatus(row.id, 'ready');
     }
     return rows.map((r) => r.id);
   },

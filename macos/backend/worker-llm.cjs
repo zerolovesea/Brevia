@@ -606,11 +606,6 @@ function createLLMHandlers(worker) {
                 ? Math.max(128, Math.ceil(transcriptCost / 2))
                 : Math.min(factBudget, budget + estimatedTokens(overhead));
             const chunks = splitByBudget(transcript, chunkBudget);
-            worker.store.run?.(
-              'DELETE FROM summary_chunks WHERE meeting_id=? AND position>=?',
-              meeting.id,
-              chunks.length,
-            );
             let completed = 0;
             const summaries = await mapChunks(chunks, async (chunk, index) => {
               await control.wait();
@@ -682,6 +677,7 @@ function createLLMHandlers(worker) {
               progress(meeting.id, 60 + Math.floor((30 * ++completed) / chunks.length));
               return summary;
             });
+            worker.store.trimSummaryChunks?.(meeting.id, chunks.length);
             {
               let blocks = summaries.join('\n\n---\n\n');
               const writeMinutes = async (facts) =>

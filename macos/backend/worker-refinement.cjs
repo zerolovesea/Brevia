@@ -351,7 +351,7 @@ function createRefinementHandlers(worker) {
     }
     return turns;
   }
-  async function assignSpeakers(meeting, turns, numSpeakers, control) {
+  async function assignSpeakers(profiles, turns, numSpeakers, control) {
     const known = turns.map((t, i) => (t._embedding ? i : -1)).filter((i) => i >= 0),
       labels =
         known.length < 2
@@ -390,15 +390,13 @@ function createRefinementHandlers(worker) {
         representatives.set(turn.speaker, turn);
     }
     const replacements = new Map();
+    const match = store.speakerProfileMatcher();
     for (const [speaker, turn] of representatives) {
       if (!turn._embedding) continue;
-      const profile = store.matchSpeakerProfile(
-        turn._embedding,
-        settings.diarization.voiceprint_similarity_threshold,
-      );
-      if (profile && profile.score - profile.runner_up_score >= 0.08) {
-        replacements.set(speaker, 'profile-' + profile.id);
-        store.renameSpeaker(meeting.id, 'profile-' + profile.id, profile.name, false, profile.id);
+      const profile = match(turn._embedding, settings.diarization.voiceprint_similarity_threshold);
+      if (profile) {
+        replacements.set(speaker, 'profile-' + profile);
+        profiles.add(profile);
       }
     }
     return turns.map(({ _embedding, ...t }) => ({
@@ -409,14 +407,11 @@ function createRefinementHandlers(worker) {
   async function refine(payload, control) {
     let meeting = store.getMeeting(payload.meeting_id, true);
     if (meeting.status === 'recording') throw new Error('Stop the meeting before refinement');
+    if (meeting.deleted_at) throw new Error('Meeting not found');
+    const busy = () =>
+      Object.assign(new Error('Task is already running'), { code: 'error.tasks.running' });
+    if (meeting.status === 'refining') throw busy();
     const language = payload.language || meeting.language;
-    if ('target_language' in payload)
-      meeting = store.updateMeeting(
-        meeting.id,
-        { target_language: payload.target_language },
-        undefined,
-        true,
-      );
     let modelId = payload.refined_model_id || meeting.refined_model_id,
       model = worker.models.isKnown(modelId) ? worker.models.get(modelId) : null;
     if (
@@ -475,8 +470,12 @@ function createRefinementHandlers(worker) {
     const speakerReady =
         worker.models.isReady(segmentation) && worker.models.isReady(EMBEDDING_MODEL),
       recognizer = worker.newEngine(model.runtime);
-    worker.emit('refinement.started', { meeting_id: meeting.id, total: 0, stage: '准备精修' });
+    let acquired = false;
     try {
+      // 桌面和 Agent 可由不同 Worker 发起。用短事务取得处理权，推理期间不持有写锁。
+      acquired = store.beginRefinement(meeting.id, meeting.status, payload.target_language);
+      if (!acquired) throw busy();
+      worker.emit('refinement.started', { meeting_id: meeting.id, total: 0, stage: '准备精修' });
       if (merge) {
         await control.wait();
         await store.buildMix(
@@ -491,6 +490,7 @@ function createRefinementHandlers(worker) {
         meeting = { ...meeting, audio: store.audioFiles(meeting.id) };
       }
       const sources = new Map(),
+        profiles = new Set(),
         metadata = [];
       for (const track of tracks) {
         await control.wait();
@@ -501,7 +501,7 @@ function createRefinementHandlers(worker) {
         let turns =
           required || (speakerReady && !flatImport)
             ? await assignSpeakers(
-                meeting,
+                profiles,
                 await diarize(
                   meeting,
                   file,
@@ -570,14 +570,17 @@ function createRefinementHandlers(worker) {
         );
         total += source.windows.length;
       }
-      const lockedIds = new Set(meeting.speakers.filter((s) => s.locked).map((s) => s.id)),
+      const lockedIds = new Set(
+          store
+            .query('SELECT id FROM speakers WHERE meeting_id=? AND locked<>0', meeting.id)
+            .map((s) => s.id),
+        ),
         latest = store.currentSegments(meeting.id),
         locked = latest.filter((s) => s.user_edited || lockedIds.has(s.speaker)),
         segments = [],
         ids = new Set(),
         previousText = new Map();
       let completed = 0;
-      store.writeStatus(meeting.id, 'refining');
       for (const [track, source] of sources)
         for (let index = 0; index < source.windows.length; index++) {
           await control.wait();
@@ -646,21 +649,29 @@ function createRefinementHandlers(worker) {
       progress(meeting.id, '整理结果', total, total);
       await control.wait();
       const paragraphs = assembleUtterances(
-          segments.sort(
-            (a, b) =>
-              a.track.localeCompare(b.track) || a.start_ms - b.start_ms || a.end_ms - b.end_ms,
-          ),
-          settings.asr.refined_window_seconds * 2000,
-        ).flatMap((event) =>
-          sentenceSubtitles(event, event.text, false).map((p) => ({
-            ...p,
-            word_timestamps: event.word_timestamps.filter(
-              (w) => p.start_ms <= w.start_ms && w.start_ms < p.end_ms,
-            ),
-          })),
+        segments.sort(
+          (a, b) =>
+            a.track.localeCompare(b.track) || a.start_ms - b.start_ms || a.end_ms - b.end_ms,
         ),
-        [version, revision] = store.nextRefinementVersion(meeting.id);
+        settings.asr.refined_window_seconds * 2000,
+      ).flatMap((event) =>
+        sentenceSubtitles(event, event.text, false).map((p) => ({
+          ...p,
+          word_timestamps: event.word_timestamps.filter(
+            (w) => p.start_ms <= w.start_ms && w.start_ms < p.end_ms,
+          ),
+        })),
+      );
       store.transaction(() => {
+        if (
+          !store.one(
+            "SELECT 1 FROM meetings WHERE id=? AND status='refining' AND deleted_at IS NULL",
+            meeting.id,
+          )
+        )
+          throw busy();
+        const [version, revision] = store.nextRefinementVersion(meeting.id);
+        store.applyRefinementProfiles(meeting.id, profiles);
         store.replaceSegments(meeting.id, paragraphs, version, revision, {
           model_id: modelId,
           language,
@@ -669,16 +680,20 @@ function createRefinementHandlers(worker) {
           meeting.id,
           metadata.sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms),
         );
-        store.writeStatus(meeting.id, 'refined');
       });
       const result = { meeting_id: meeting.id, status: 'refined' };
       worker.emit('refinement.ready', result);
       return result;
     } catch (error) {
-      store.writeStatus(meeting.id, 'ready');
+      if (!acquired) throw error;
+      store.run(
+        "UPDATE meetings SET status=? WHERE id=? AND status='refining'",
+        meeting.status,
+        meeting.id,
+      );
       if (control.cancelled || error instanceof TaskCancelled) {
         worker.emit('refinement.cancelled', { meeting_id: meeting.id });
-        return store.getMeeting(meeting.id, true);
+        return { ...store.getMeeting(meeting.id, true), cancelled: true };
       }
       worker.emit('worker.warning', {
         meeting_id: meeting.id,

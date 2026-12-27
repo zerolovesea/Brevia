@@ -103,10 +103,9 @@ module.exports = {
           utcNow(),
         );
         profile = this.speakerProfile(profileId);
-      } else if (
-        JSON.parse(profile.embedding).length &&
-        JSON.parse(profile.embedding).length !== vector.length
-      )
+      }
+      const dimensions = JSON.parse(profile.embedding).length;
+      if (dimensions && dimensions !== vector.length)
         throw new Error("Voiceprint model does not match this person's registered samples");
       profileId = profile.id;
       if (audioPath) {
@@ -198,26 +197,45 @@ module.exports = {
     if (sample) this.deleteSampleAudio(id, sample.audio_path);
     return this.speakerProfile(id);
   },
-  matchSpeakerProfile(embedding, threshold) {
-    const vector = normalized(embedding),
-      scores = this.query('SELECT id,name,embedding,sample_count FROM speaker_profiles')
-        .map((row) => {
-          const candidate = JSON.parse(row.embedding);
-          return candidate.length === vector.length
-            ? { ...row, score: vector.reduce((n, x, i) => n + x * candidate[i], 0) }
-            : null;
-        })
-        .filter(Boolean)
-        .sort((a, b) => b.score - a.score);
-    if (!scores.length || scores[0].score < threshold) return null;
-    const first = scores[0];
-    return {
-      id: first.id,
-      name: first.name,
-      sample_count: first.sample_count,
-      score: first.score,
-      runner_up_score: scores[1]?.score ?? -1,
+  // 每次聚类复用同一批注册声纹，避免为每个说话人重新扫描并解析整张表。
+  speakerProfileMatcher() {
+    const profiles = this.query('SELECT id,embedding FROM speaker_profiles').map(
+      ({ id, embedding }) => ({ id, vector: JSON.parse(embedding) }),
+    );
+    return (embedding, threshold) => {
+      const vector = normalized(embedding);
+      let best,
+        score = -Infinity,
+        runnerUp = -Infinity;
+      for (const profile of profiles) {
+        if (profile.vector.length !== vector.length) continue;
+        const similarity = vector.reduce((sum, value, i) => sum + value * profile.vector[i], 0);
+        if (similarity > score) {
+          runnerUp = score;
+          score = similarity;
+          best = profile.id;
+        } else runnerUp = Math.max(runnerUp, similarity);
+      }
+      return score >= threshold && score - Math.max(-1, runnerUp) >= 0.08 ? best : null;
     };
+  },
+  applyRefinementProfiles(mid, profiles) {
+    for (const id of profiles) {
+      // 推理期间用户可能改名、删除声纹或锁定会议身份。只采用提交时仍存在的资料。
+      if (!this.one("SELECT 1 FROM speaker_profiles WHERE id=? AND embedding<>'[]'", id))
+        throw Object.assign(new Error('Speaker profile changed during refinement'), {
+          code: 'error.transcript_conflict',
+        });
+      this.run(
+        `INSERT INTO speakers(meeting_id,id,name,profile_id,locked)
+         SELECT ?,?,name,id,0 FROM speaker_profiles WHERE id=?
+         ON CONFLICT(meeting_id,id) DO UPDATE SET name=excluded.name,profile_id=excluded.profile_id
+         WHERE speakers.locked=0`,
+        mid,
+        'profile-' + id,
+        id,
+      );
+    }
   },
   deleteSpeakerProfile(id) {
     fs.rmSync(safeChild(this.speakerProfilesDir, id, 'speaker profile id'), {

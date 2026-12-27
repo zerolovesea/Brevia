@@ -409,7 +409,7 @@ test('JSONL rejects malformed and non-object commands without losing subsequent 
     error = '';
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (error += chunk));
-  child.stdin.write('null\n{bad\n{"id":"inherited","type":"constructor"}\n');
+  child.stdin.write('null\n{private-body\n{"id":"inherited","type":"constructor"}\n');
   child.stdin.write(Buffer.alloc(32 * 1024 * 1024, 32));
   child.stdin.write('x\n{"id":"ok",');
   child.stdin.end('"type":"models.can-relocate"}');
@@ -417,6 +417,7 @@ test('JSONL rejects malformed and non-object commands without losing subsequent 
   assert.equal(code, 0, error);
   const rows = output.trim().split('\n').map(JSON.parse);
   assert.equal(rows.filter((r) => !r.ok).length, 4);
+  assert.doesNotMatch(output + error, /private-body/);
   assert.equal(rows.find((r) => r.id === 'inherited').error, 'Unknown command: constructor');
   assert.equal(rows.filter((r) => r.error === 'Command is too large').length, 1);
   assert.deepEqual(
@@ -562,7 +563,16 @@ test('Offline phone import resumes from durable PCM without starting recognition
     path.join(directory, '1.json'),
     JSON.stringify({ seq: 1, start_sample: 2, pcm: 'AwAEAA==' }),
   );
+  const write = w.store.writeManifest.bind(w.store);
+  const fault = t.mock.method(w.store, 'writeManifest', (mid, value) => {
+    write(mid, value);
+    if (value.closed) throw new Error('commit interrupted');
+  });
+  await assert.rejects(w.handlers['mobile.import'](payload), /commit interrupted/);
+  fault.mock.restore();
+  assert.equal(w.store.getMeeting(id).ended_at, null);
   const result = await w.handlers['mobile.import'](payload);
+  assert.ok(result.ended_at);
   assert.equal(result.status, 'ready');
   assert.equal(w.active, null);
   assert.equal(calls.length, 0);
@@ -577,4 +587,90 @@ test('Offline phone import resumes from durable PCM without starting recognition
   w.store.softDelete(id);
   await assert.rejects(w.handlers['mobile.import'](payload), /已删除/);
   assert.ok(w.store.getMeeting(id).deleted_at);
+});
+
+test('引擎返回异常数据、回调失败和序列化失败不会遗留挂起请求，随后可重启', async (t) => {
+  const engine = new EngineClient(process.execPath, [
+    '-e',
+    `
+    require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+      const {id,type}=JSON.parse(line);
+      if (type==='invalid') console.log('null');
+      else if (type==='event') console.log(JSON.stringify({type:'progress',payload:{id}}));
+      else console.log(JSON.stringify({id,ok:true,result:42}));
+    });
+  `,
+  ]);
+  t.after(() => engine.close());
+  await assert.rejects(engine.request('invalid', {}), /Invalid inference response/);
+  assert.equal(engine.pending.size, 0);
+  await assert.rejects(
+    engine.request(
+      'event',
+      {},
+      {
+        onEvent: () => {
+          throw new Error('listener failed');
+        },
+      },
+    ),
+    /listener failed/,
+  );
+  await assert.rejects(engine.request('circular', { value: 1n }), TypeError);
+  assert.equal(engine.pending.size, 0);
+  assert.equal(await engine.request('ok', {}), 42);
+});
+
+test('重新精修失败不会提前写入匹配声纹或覆盖成功状态，其他 Worker 不能重复开始', async (t) => {
+  const { w, root } = await setup(t);
+  await start(w);
+  await audio(w, 'session', Buffer.alloc(64000, 3));
+  await w.handlers['meeting.stop']({ meeting_id: 'session', duration_ms: 2000 });
+  const refine = () => w.handlers['meeting.refine']({ meeting_id: 'session' });
+  await refine();
+  const before = w.store.getMeeting('session');
+  const profile = w.store.saveSpeakerProfileSample('Alex', [1, 0], 'test');
+  const { Store } = require('./store.cjs');
+  const other = new Store(root);
+  t.after(() => other.close());
+  const acquire = w.store.beginRefinement.bind(w.store);
+  const race = t.mock.method(w.store, 'beginRefinement', (...args) => {
+    other.writeStatus('session', 'refining');
+    return acquire(...args);
+  });
+  await assert.rejects(
+    w.handlers['meeting.refine']({ meeting_id: 'session', target_language: 'fr' }),
+    { code: 'error.tasks.running' },
+  );
+  race.mock.restore();
+  assert.equal(other.getMeeting('session').target_language, before.target_language);
+  assert.equal(other.getMeeting('session').status, 'refining');
+  other.writeStatus('session', 'refined');
+  const stub = t.mock.method(w.store, 'replaceSpeakerTurns', () => {
+    assert.equal(
+      w.store.one('SELECT name FROM speakers WHERE profile_id=?', profile.id)?.name,
+      'Alex',
+    );
+    assert.deepEqual(other.getMeeting('session').speakers, before.speakers);
+    throw new Error('commit failed');
+  });
+  await assert.rejects(refine(), /commit failed/);
+  assert.equal(stub.mock.callCount(), 1);
+  assert.deepEqual(other.getMeeting('session'), before);
+  stub.mock.restore();
+  await refine();
+  assert.ok(other.getMeeting('session').speakers.some((s) => s.profile_id === profile.id));
+  const prior = other.getMeeting('session');
+  const pending = refine();
+  w.handlers['task.cancel']({ meeting_id: 'session', task: 'meeting.refine' });
+  assert.equal((await pending).cancelled, true);
+  assert.deepEqual(other.getMeeting('session'), prior);
+  const original = w.store.speakerProfileMatcher.bind(w.store);
+  t.mock.method(w.store, 'speakerProfileMatcher', () => {
+    const match = original();
+    other.deleteSpeakerProfile(profile.id);
+    return match;
+  });
+  await assert.rejects(refine(), { code: 'error.transcript_conflict' });
+  assert.deepEqual(other.getMeeting('session'), prior);
 });

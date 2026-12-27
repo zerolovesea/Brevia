@@ -1,4 +1,14 @@
-const { cp, mkdir, open, readFile, realpath, rename, rm } = require('node:fs/promises');
+const {
+  appendFile,
+  cp,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+} = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
@@ -195,6 +205,74 @@ function workerLogLevel(message) {
   }
 }
 
+function logText(value) {
+  if (typeof value === 'string') return value;
+  try {
+    if (value instanceof Error) {
+      const stack = value.stack;
+      if (typeof stack === 'string' && stack) return stack;
+      const message = value.message;
+      return typeof message === 'string' ? message : '[unserializable]';
+    }
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return '[unserializable]';
+  }
+}
+
+// 串行批量追加，避免错误风暴耗尽内存和文件描述符。保留当前日志和上一次归档。
+function createLogWriter(filePath) {
+  let lines = [],
+    bytes = 0,
+    dropped = 0,
+    writing;
+  async function flush() {
+    while (lines.length) {
+      if (dropped)
+        lines.push(
+          Buffer.from(
+            `${new Date().toISOString()} [WARNING] Skipped ${dropped} log messages (queue full)\n`,
+          ),
+        );
+      const batch = Buffer.concat(lines);
+      lines = [];
+      bytes = 0;
+      dropped = 0;
+      try {
+        const file = filePath();
+        await mkdir(path.dirname(file), { recursive: true });
+        const current = await lstat(file).catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (current && !current.isFile()) throw new Error('Invalid log file');
+        if (current && current.size + batch.length > 10 * 1024 * 1024)
+          await rename(file, file + '.1');
+        await appendFile(file, batch, { encoding: 'utf8', mode: 0o600 });
+      } catch (error) {
+        console.error('Log write failed', error);
+      }
+    }
+    writing = undefined;
+  }
+  return (level, value) => {
+    if (dropped) {
+      dropped++;
+      return writing;
+    }
+    const text = logText(value).trim();
+    const message = text.length > 65536 ? text.slice(0, 65536) + ' [truncated]' : text;
+    // 复制截断后的文本，避免字符串切片在队列中保留完整的原始响应。
+    const line = Buffer.from(`${new Date().toISOString()} [${level}] ${message}\n`);
+    if (bytes + line.length > 256 * 1024 && lines.length) {
+      dropped++;
+      return writing;
+    }
+    lines.push(line);
+    bytes += line.length;
+    return (writing ??= Promise.resolve().then(flush));
+  };
+}
+
 /** 该错误是否表示「模型没装」，是则返回缺失的模型 id 列表，否则返回 null。
  *
  * 只认结构化字段：`error_code === 'model_not_installed'` 且 `error_models` 非空。
@@ -240,6 +318,8 @@ function createLineBuffer(onLine, limit = 64 * 1024) {
 
 module.exports = {
   createLineBuffer,
+  createLogWriter,
+  logText,
   audioFileURL,
   isNewerVersion,
   requiredModelsFrom,

@@ -1628,11 +1628,27 @@ test('主题纪要逐块核证并落盘，重开后只重试未完成或原话�
   fail = false;
   assert.match(await run(), /议题4已验收/);
   assert.deepEqual(calls, [3, 4]);
+  for (const facts of ['{broken', '[{"kind":"finding","text":"x","topic":"","ids":[99]}]']) {
+    calls.length = 0;
+    store.run(
+      'UPDATE summary_chunks SET facts=? WHERE meeting_id=? AND position=2',
+      facts,
+      meetingId,
+    );
+    assert.match(await run(), /议题3已验收/);
+    assert.deepEqual(calls, [3]);
+  }
   calls.length = 0;
   segments[0].text = segments[0].text.replace('已验收', '待验收');
   assert.match(await run(), /议题1待验收/);
   assert.ok(calls.includes(1));
   assert.ok(!calls.includes(4));
+  segments.length = 1;
+  await run();
+  assert.deepEqual(
+    store.query('SELECT position FROM summary_chunks WHERE meeting_id=?', meetingId),
+    [{ position: 0 }],
+  );
 });
 
 test('共用原话仍逐项限制引文，暂定日期可改类，综述带上最后决定', async () => {

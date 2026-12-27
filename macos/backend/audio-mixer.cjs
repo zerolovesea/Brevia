@@ -38,6 +38,13 @@ function fft(real, imaginary, inverse = false) {
       imaginary[i] /= length;
     }
 }
+function decodePCM(value) {
+  if (typeof value !== 'string' || value.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value))
+    throw new Error('Invalid PCM encoding');
+  const pcm = Buffer.from(value, 'base64');
+  if (pcm.length % 2) throw new Error('PCM16 audio has an invalid byte length');
+  return pcm;
+}
 function pcmFloats(bytes) {
   const result = new Float32Array(bytes.length / 2);
   for (let i = 0; i < result.length; i++) result[i] = bytes.readInt16LE(i * 2) / 32768;
@@ -206,4 +213,4 @@ class AlignedAudioMixer {
     return this.drain(true);
   }
 }
-module.exports = { AlignedAudioMixer, pcmFloats, floatPCM };
+module.exports = { AlignedAudioMixer, decodePCM, pcmFloats, floatPCM };

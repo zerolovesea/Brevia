@@ -210,7 +210,9 @@ try {
 }
 const {
   audioFileURL,
+  createLogWriter,
   isNewerVersion,
+  logText,
   requiredModelsFrom,
   workerError,
   workerLogLevel,
@@ -220,6 +222,37 @@ const {
 assert.equal(workerLogLevel('{"type":"log","message":"Model loaded: model.gguf"}'), 'INFO');
 assert.equal(workerLogLevel('Overflow! Original data is copied. No data loss!'), 'WARNING');
 assert.equal(workerLogLevel('{"type":"worker.warning","message":"No speakers found"}'), 'WARNING');
+
+const logRoot = await mkdtemp(path.join(tmpdir(), 'brevia-log-'));
+try {
+  const { lstat } = require('node:fs/promises');
+  const file = path.join(logRoot, 'brevia.log');
+  const log = createLogWriter(() => file);
+  const circular = {};
+  circular.self = circular;
+  assert.equal(logText(circular), '[unserializable]');
+  assert.equal(logText(undefined), 'undefined');
+  const error = new Error('fallback');
+  error.stack = {};
+  assert.equal(logText(error), 'fallback');
+  error.message = null;
+  assert.equal(logText(error), '[unserializable]');
+  await writeFile(file, 'x'.repeat(10 * 1024 * 1024));
+  await Promise.all([log('INFO', 'first'), log('WARNING', 'second')]);
+  assert.equal((await lstat(file + '.1')).size, 10 * 1024 * 1024);
+  if (process.platform !== 'win32') assert.equal((await lstat(file)).mode & 0o077, 0);
+  assert.match(await readFile(file, 'utf8'), /\[INFO\] first\n.*\[WARNING\] second\n$/);
+  const noisy = '界'.repeat(70000);
+  await Promise.all(Array.from({ length: 100 }, () => log('ERROR', noisy)));
+  const result = await readFile(file, 'utf8');
+  assert.ok(Buffer.byteLength(result) < 256 * 1024);
+  assert.match(result, /\[truncated\]/);
+  assert.match(result, /Skipped \d+ log messages/);
+  await log('INFO', 'recovered');
+  assert.match(await readFile(file, 'utf8'), /\[INFO\] recovered\n$/);
+} finally {
+  await rm(logRoot, { recursive: true, force: true });
+}
 
 const audioRoot = await mkdtemp(path.join(tmpdir(), 'brevia-audio-'));
 try {
@@ -863,6 +896,19 @@ runInNewContext(
   ].join('\n'),
   workerClientContext,
 );
+{
+  const schema = runInNewContext(
+    mainSource.slice(
+      mainSource.indexOf('const workerResponse ='),
+      mainSource.indexOf('const summaryTemplate ='),
+    ) + 'workerMessage;',
+    { z },
+  );
+  const client = new workerClientContext.WorkerClient();
+  workerClientContext.workerMessage = schema;
+  for (const line of ['private-input', '{"id":"x","private-field":"private-input"}'])
+    assert.throws(() => client.receiveLine(line), { message: 'Invalid worker response' });
+}
 {
   const client = new workerClientContext.WorkerClient();
   const session = { processingWarning: 'ASR unavailable' };

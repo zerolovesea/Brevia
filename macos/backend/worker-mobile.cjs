@@ -1,6 +1,8 @@
-const { modelSupportsLanguage } = require('./models.cjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+
+const { modelSupportsLanguage } = require('./models.cjs');
+const { decodePCM } = require('./audio-mixer.cjs');
 const { wavHeader, wavInfo } = require('./audio-io.cjs');
 
 function createMobileHandlers(worker) {
@@ -150,20 +152,25 @@ function createMobileHandlers(worker) {
           throw new Error('Mobile recording has not been fully received');
         const row = store.one('SELECT id,deleted_at FROM meetings WHERE id=?', id);
         if (row?.deleted_at) throw new Error('会议已删除，请恢复后重试');
-        let meeting;
         if (row) {
-          meeting = store.getMeeting(id);
+          const meeting = store.getMeeting(id);
           const manifest = store.readManifest(id);
           if (manifest.mobile_import !== id) throw new Error('会议编号已存在，请重新创建手机会议');
           if (manifest.source === 'audio_import') {
             const info = wavInfo(meeting.audio.playback.mic);
             if (info.frames !== p.samples)
               throw new Error('Imported audio does not match the received recording');
+            if (
+              ['ready', 'recording'].includes(meeting.status) &&
+              (!meeting.ended_at || meeting.duration_ms !== Math.trunc(p.samples / 16))
+            )
+              return store.finishImportedMeeting(id, p.samples / 16);
             return meeting;
           }
         } else {
-          meeting = store.createMeeting(worker.sentencePayload({ ...p, tags: ['手机录音'] }));
-          store.writeManifest(id, { ...store.readManifest(id), mobile_import: id });
+          store.createMeeting(worker.sentencePayload({ ...p, tags: ['手机录音'] }), {
+            mobileImport: true,
+          });
         }
         const target = store.checkedAudioPath(id, 'playback-mic.wav'),
           temp = target + '.tmp';
@@ -177,7 +184,7 @@ function createMobileHandlers(worker) {
             const chunk = JSON.parse(
               await fs.readFile(path.join(directory, `${seq}.json`), 'utf8'),
             );
-            const pcm = worker.decodePCM(chunk.pcm);
+            const pcm = decodePCM(chunk.pcm);
             if (
               chunk.seq !== seq ||
               chunk.start_sample !== samples ||
@@ -252,7 +259,7 @@ function createMobileHandlers(worker) {
         if (p.action === 'end')
           return worker.stopRecording({ meeting_id: meeting.id, duration_ms: p.samples / 16 });
         if (p.action !== 'chunk') throw new Error('Invalid mobile action');
-        const pcm = worker.decodePCM(p.pcm),
+        const pcm = decodePCM(p.pcm),
           start = p.start_sample;
         if (!Number.isSafeInteger(start) || start < 0 || pcm.length === 0 || pcm.length > 32000)
           throw new Error('Invalid PCM chunk');
@@ -265,13 +272,15 @@ function createMobileHandlers(worker) {
         if (start > recorded) throw new Error('Missing audio before this chunk');
         const remaining = pcm.subarray(Math.max(0, recorded - start) * 2);
         if (remaining.length)
-          await worker.recordAudio({
-            meeting_id: meeting.id,
-            track: 'mic',
-            pcm: remaining.toString('base64'),
-            sample_rate: 16000,
-            start_ms: recorded / 16,
-          });
+          await worker.recordAudio(
+            {
+              meeting_id: meeting.id,
+              track: 'mic',
+              sample_rate: 16000,
+              start_ms: recorded / 16,
+            },
+            remaining,
+          );
         await worker.drainRecognition();
         store.flushAudio(meeting.id, true);
         return { samples: Math.max(recorded, start + pcm.length / 2) };

@@ -206,6 +206,8 @@ Code style 额外运行 `node --test scripts/test-ci.cjs`，验证平台触发�
 
 `desktop/` 管理两端共用的桌面控制器、手机服务、Agent、预加载协议与品牌资源。`desktop/platform.cjs` 显式连接 Rust 原生宿主，`macos/backend/` 管理共用 Node Worker，`macos/`、`windows/` 分别维护平台能力和打包。旧数据迁移及旧版安装器升级验证继续保留。
 
+运行 `node scripts/benchmark-backend.cjs` 可在临时 SQLite 库中生成 100 场会议、12 万条多版本字幕，检查查询结果、外键和数据库完整性。脚本输出建库写入耗时、数据库大小及预热后 11 次查询的中位和最长耗时。比较改动前后时使用同一台机器和相同的 Node.js 版本。
+
 ## 正式发布
 
 发布任何版本前逐项确认。本指南保留可复用的检查与 CI 流程；证书、登录信息和本机路径由维护者在仓库外管理。

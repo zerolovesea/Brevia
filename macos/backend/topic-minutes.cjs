@@ -24,6 +24,30 @@ function readJson(raw) {
   }
 }
 
+function cachedTopics(cached, available) {
+  if (!cached) return null;
+  // 损坏或旧格式的缓存不能阻止重试，也不能让其他分块的引用进入成稿。
+  try {
+    const rows = JSON.parse(cached.facts);
+    if (
+      Array.isArray(rows) &&
+      rows.every(
+        (row) =>
+          kinds.includes(row?.kind) &&
+          typeof row.text === 'string' &&
+          row.text.trim() &&
+          // 旧版未提取到可选主题时会保存 false。
+          (typeof row.topic === 'string' || (row.topic === false && row.kind !== 'cause')) &&
+          Array.isArray(row.ids) &&
+          row.ids.length &&
+          row.ids.every((id) => available.has(id)),
+      )
+    )
+      return rows;
+  } catch {}
+  return null;
+}
+
 function readTopics(raw, part, segments) {
   const notes = readJson(raw)?.notes;
   if (!Array.isArray(notes)) throw new SyntaxError('Missing meeting notes');
@@ -159,11 +183,12 @@ async function topicMinutes({
       index,
       key,
     );
-    const draftRows = cached ? JSON.parse(cached.facts) : await draft(part);
+    const verified = cachedTopics(cached, available);
+    const draftRows = verified ?? (await draft(part));
     await wait();
     partials[index] = draftRows;
     preview?.(renderTopics(partials.flat(), headings, false), ++completed, blocks.length);
-    if (cached) return draftRows;
+    if (verified) return draftRows;
     let reviewComplete = true;
     async function edit(batch, repairNumbers = false, compact = false) {
       await wait();
@@ -205,15 +230,14 @@ async function topicMinutes({
           if (Array.isArray(reply)) {
             edits = reply.length === 1 && Array.isArray(reply[0]?.edits) ? reply[0].edits : reply;
           }
-          if (
-            !Array.isArray(edits) ||
-            edits.length !== batch.length ||
-            !batch.every((_, i) => edits.filter((e) => e?.n === i + 1).length === 1)
-          )
+          if (!Array.isArray(edits) || edits.length !== batch.length)
+            throw new SyntaxError('Incomplete reviewed notes');
+          const byNumber = new Map(edits.map((entry) => [entry?.n, entry]));
+          if (!batch.every((_, i) => byNumber.has(i + 1)))
             throw new SyntaxError('Incomplete reviewed notes');
           const retry = [];
           const accepted = batch.flatMap((r, i) => {
-            const entry = edits.find((e) => e?.n === i + 1);
+            const entry = byNumber.get(i + 1);
             const text = plain(entry?.text),
               topic = plain(entry?.topic) || (compact && r.topic);
             let kind = kinds.includes(entry?.kind) ? entry.kind : r.kind;
@@ -311,6 +335,7 @@ async function topicMinutes({
     store.run?.("DELETE FROM summary_chunks WHERE meeting_id=? AND facts='[]'", meetingId);
     throw new Error('No supported meeting notes after review');
   }
+  store.trimSummaryChunks?.(meetingId, blocks.length);
   const highlights = rows.filter((r) => r.kind === 'overview');
   // 同一块也可能先提议、后拍板，综合摘要时要同时看见两者。
   const decisions = rows.filter((r) => r.kind === 'decision');

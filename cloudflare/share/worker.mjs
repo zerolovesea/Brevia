@@ -86,9 +86,21 @@ export default {
       const match = url.pathname.match(/^\/api\/shares\/([a-f0-9]{32})$/);
       if (match && ['GET', 'POST'].includes(request.method)) {
         const document = await env.SHARES.get(match[1], 'json');
-        if (!document || document.expiresAt <= Math.floor(Date.now() / 1000))
+        if (
+          !Number.isSafeInteger(document?.expiresAt) ||
+          document.expiresAt <= Math.floor(Date.now() / 1000)
+        )
           return json({ error: 'Share unavailable or expired' }, 404);
-        if (document.password) {
+        if (Object.hasOwn(document, 'password')) {
+          const saved = document.password;
+          if (
+            typeof saved?.salt !== 'string' ||
+            !saved.salt ||
+            !Array.isArray(saved.hash) ||
+            saved.hash.length !== 32 ||
+            !saved.hash.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)
+          )
+            return json({ error: 'Share unavailable or expired' }, 404);
           if (request.method !== 'POST') return json({ passwordRequired: true }, 401);
           if (
             !(
@@ -106,10 +118,10 @@ export default {
           }
           if (typeof password !== 'string' || !password.length || password.length > 128)
             return json({ error: 'Invalid password' }, 400);
-          const hash = await passwordHash(password, document.password.salt);
+          const hash = await passwordHash(password, saved.salt);
           let difference = 0;
           for (let index = 0; index < hash.length; index++)
-            difference |= hash[index] ^ document.password.hash[index];
+            difference |= hash[index] ^ saved.hash[index];
           if (difference) return json({ passwordRequired: true }, 401);
         }
         const { password, ...snapshot } = document;

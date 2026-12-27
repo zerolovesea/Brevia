@@ -161,6 +161,8 @@ class Worker {
           code: 'error.meeting.active',
         });
       await this.cancelMeetingTasks(p.meeting_id);
+      if (this.active === p.meeting_id || this.tasks.hasForMeeting(p.meeting_id))
+        throw Object.assign(new Error('Meeting is in use'), { code: 'error.tasks.running' });
       if (purge) store.permanentDelete(p.meeting_id);
       else store.softDelete(p.meeting_id);
       return { meeting_id: p.meeting_id, [purge ? 'purged' : 'deleted']: true };
@@ -315,8 +317,7 @@ class Worker {
       for (const entry of this.tasks.controls.values()) entry.control.cancel();
       for (const engine of this.engines) engine.close();
       await this.shutdownAiNote?.();
-      this.store.closeAudioSessions();
-      this.store.db.close();
+      this.store.close();
     }
   }
 }
@@ -333,7 +334,12 @@ async function main() {
       if (!command || typeof command !== 'object' || Array.isArray(command))
         throw new Error('Commands must be objects');
     } catch (error) {
-      worker.response(null, null, error);
+      // JSON.parse 的诊断可能截取命令正文，空 ID 的错误会被宿主写入日志。
+      worker.response(
+        null,
+        null,
+        error instanceof SyntaxError ? new Error('Invalid command JSON') : error,
+      );
       return;
     }
     const task = worker.handle(command).then(

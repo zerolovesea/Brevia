@@ -16,33 +16,38 @@ class EngineClient {
     });
     this.child = child;
     const fail = (error) => {
-      if (this.child !== child) return;
-      this.child = null;
-      for (const entry of this.pending.values()) {
-        entry.cleanup();
-        entry.reject(error);
-      }
-      this.pending.clear();
-      child.kill();
+      if (this.child === child) this.close(error);
     };
     child.on('error', fail);
     child.stdin.on('error', fail);
-    child.on('exit', (code) => fail(new Error('Inference engine exited (' + code + ')')));
-    createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', (line) => {
+    // 等 stdout 排空再拒绝未完成的请求，避免丢失退出前的最后一帧。
+    child.on('close', (code, signal) =>
+      fail(new Error('Inference engine exited (' + (signal || code) + ')')),
+    );
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on('error', fail);
+    lines.on('line', (line) => {
+      if (this.child !== child) return;
       let value;
       try {
         value = JSON.parse(line);
       } catch {
-        fail(new Error('Invalid inference response'));
-        return;
+        return fail(new Error('Invalid inference response'));
       }
-      const entry = this.pending.get(value.id ?? value.payload?.id);
+      const id = value?.id ?? value?.payload?.id;
+      if (!Number.isSafeInteger(id) || (!value.type && typeof value.ok !== 'boolean'))
+        return fail(new Error('Invalid inference response'));
+      const entry = this.pending.get(id);
       if (!entry) return;
       if (value.type) {
-        entry.onEvent?.(value);
+        try {
+          entry.onEvent?.(value);
+        } catch (error) {
+          fail(error);
+        }
         return;
       }
-      this.pending.delete(value.id);
+      this.pending.delete(id);
       entry.cleanup();
       if (value.ok) entry.resolve(value.result);
       else entry.reject(new Error(value.error || 'Inference failed'));
@@ -50,9 +55,10 @@ class EngineClient {
   }
   request(type, payload, { signal, onEvent, timeout = 300000 } = {}) {
     signal?.throwIfAborted();
-    this.start();
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
+      const line = JSON.stringify({ id, type, payload }) + '\n';
+      this.start();
       const cancel = () => this.close(signal?.reason || new Error('Inference cancelled'));
       const timer = setTimeout(() => this.close(new Error('Inference timed out')), timeout);
       signal?.addEventListener('abort', cancel, { once: true });
@@ -61,7 +67,11 @@ class EngineClient {
         signal?.removeEventListener('abort', cancel);
       };
       this.pending.set(id, { resolve, reject, cleanup, onEvent });
-      this.child.stdin.write(JSON.stringify({ id, type, payload }) + '\n');
+      try {
+        this.child.stdin.write(line);
+      } catch (error) {
+        this.close(error);
+      }
     });
   }
   close(error = new Error('Inference engine closed')) {
@@ -70,9 +80,10 @@ class EngineClient {
       entry.reject(error);
     }
     this.pending.clear();
-    this.child?.stdin.end();
-    this.child?.kill();
+    const child = this.child;
     this.child = null;
+    child?.stdin.destroy();
+    if (child && child.exitCode === null && !child.signalCode) child.kill();
   }
 }
 module.exports = { EngineClient };
