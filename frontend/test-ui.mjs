@@ -70,7 +70,7 @@ const [desktopMain, preload, packageManifest, modelManifest] = await Promise.all
 
 // ─── 这个文件测什么、不测什么 ─────────────────────────────────────────────────
 //
-// 前端是 16 个 classic script 共享一个全局作用域，没有 bundler、也没有 DOM 测试环境，
+// 前端多个 classic script 共享一个全局作用域，没有 bundler、也没有 DOM 测试环境，
 // 所以断言分三层，各有明确边界：
 //   1. **行为断言** — 纯逻辑/纯函数在 vm 或宿主 realm 里真跑一遍（model-selection、
 //      app-utils、escapeHtml、summaryDocumentSections）。凡是「输入→输出」
@@ -170,7 +170,13 @@ try {
 } finally {
   globalThis.window = previousWindow;
 }
-const text = (value) => value.toString().replace(/\r\n/g, '\n');
+// 同一份源码会用于多条断言。每个文件只解码和归一化一次。
+const sources = new WeakMap();
+function text(value) {
+  if (typeof value === 'string') return value.replace(/\r\n/g, '\n');
+  if (!sources.has(value)) sources.set(value, value.toString('utf8').replace(/\r\n/g, '\n'));
+  return sources.get(value);
+}
 assert.match(text(app), /const DEFAULT_REFINED_MODEL_ID = 'funasr-nano-int8';/);
 assert.match(text(app), /hint\.textContent = userFacingError\(error\.message\)/);
 assert.match(
@@ -497,66 +503,48 @@ assert.doesNotMatch(
   /onboarding-tour-hint/,
   'the tour page must not render the removed hint line',
 );
-assert.match(
-  text(html),
-  /<script src="\.\/asr-copy\.js"><\/script>/,
-  'asr-copy.js must be loaded by index.html',
-);
-assert.match(
-  text(html),
-  /i18n-data\.js[\s\S]*asr-copy\.js[\s\S]*app\.js/,
-  'asr-copy.js must load after i18n-data.js and before app.js',
-);
 // ─── 加载顺序契约 ──────────────────────────────────────────────────────────────
 //
-// 前端是 16 个 classic script 共享一个全局作用域：`index.html` 的顺序**就是**依赖图。
-// 危险的不是"文件之间互相引用"（那在函数调用时是安全的），而是**顶层可执行代码引用了
-// 尚未加载的符号**——那会在启动时直接 ReferenceError，或者在 app.js 之前读到 undefined。
-//
-// 这条门禁把「顺序」从隐式约定变成受检不变量。注意它只检查顶层代码：函数体内的引用
-// 在调用时解析，只要函数在全部脚本加载后才会被调用就没问题，把它们一并算进来会产生
-// 大量误报。花括号深度用于跳过函数体（顶层代码深度为 0）。
-//
-const scriptOrder = [...text(html).matchAll(/<script src="\.\/([\w.-]+)"><\/script>/g)].map(
+// classic script 按页面顺序共享全局作用域。先确认依赖存在，避免 -1 被误判为更早加载。
+const scripts = [...text(html).matchAll(/<script\b[^>]*\ssrc=["']\.\/([^"']+\.js)["']/g)].map(
   (match) => match[1],
 );
-assert.ok(scriptOrder.length >= 10, 'index.html 应显式列出脚本顺序');
-assert.ok(scriptOrder.includes('model-selection.js'), '纯逻辑模块必须被加载');
-const declaredBy = new Map();
-const scriptSources = new Map(
-  await Promise.all(scriptOrder.map(async (file) => [file, (await readFile(file)).toString()])),
-);
-scriptOrder.forEach((file, index) => {
-  const body = scriptSources.get(file);
-  for (const match of body.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm))
-    if (!declaredBy.has(match[1])) declaredBy.set(match[1], { file, index });
-  for (const match of body.matchAll(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)/gm))
-    if (!declaredBy.has(match[1])) declaredBy.set(match[1], { file, index });
-});
-// 同一个全局名字被两个脚本重复声明会在解析期直接 SyntaxError（let/const 是脚本级词法
-// 绑定，跨脚本共享）。这条门禁让「把状态/工具下沉到叶子模块」这类搬迁有个安全的落地检查：
-// 漏删原声明会在这里被抓住，而不是等到用户打开应用。
-const declaredTwice = [];
-const seenDeclaration = new Map();
-for (const file of scriptOrder) {
-  const body = scriptSources.get(file);
-  const names = [
-    ...[...body.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm)].map((match) => match[1]),
-    ...[...body.matchAll(/^(?:const|let|var)\s+([A-Za-z_$][\w$]*)/gm)].map((match) => match[1]),
-  ];
-  for (const name of names) {
-    if (seenDeclaration.has(name))
-      declaredTwice.push(`${name}: ${seenDeclaration.get(name)} 与 ${file}`);
-    else seenDeclaration.set(name, file);
-  }
+assert.equal(new Set(scripts).size, scripts.length, '禁止重复加载同一脚本');
+for (const [dependency, consumer] of [
+  ['i18n-data.js', 'i18n.js'],
+  ['i18n-data.js', 'asr-copy.js'],
+  ['asr-copy.js', 'app.js'],
+  ['i18n-runtime.js', 'ui-components.js'],
+  ['ui-data.js', 'ui-components.js'],
+  ['ui-components.js', 'app.js'],
+  ['changelog.js', 'app.js'],
+  ['model-selection.js', 'app.js'],
+  ['prompt-library.js', 'prompt-settings.js'],
+  ['assets/vendor/gsap.min.js', 'assets/vendor/CustomEase.min.js'],
+]) {
+  const index = scripts.indexOf(dependency);
+  assert.ok(
+    index >= 0 && index < scripts.indexOf(consumer),
+    `${dependency} 必须在 ${consumer} 之前加载`,
+  );
 }
-assert.deepEqual(declaredTwice, [], `全局符号不得重复声明：\n${declaredTwice.join('\n')}`);
 
-// i18n 运行时必须在第一个视图模块之前加载，否则视图模块顶层的 t() 会 ReferenceError。
-assert.ok(
-  scriptOrder.indexOf('i18n-runtime.js') < scriptOrder.indexOf('ui-components.js'),
-  'i18n-runtime.js 必须在视图模块之前加载',
+// 第三方打包文件只参与加载顺序检查。应用脚本同时检查全局重名和顶层提前引用。
+const scriptOrder = scripts.filter((file) => !file.startsWith('assets/vendor/'));
+const scriptSources = new Map(
+  await Promise.all(scriptOrder.map(async (file) => [file, await readFile(file, 'utf8')])),
 );
+const declaredBy = new Map();
+const declaredTwice = [];
+scriptOrder.forEach((file, index) => {
+  const declarations = /^(?:(?:async\s+)?function|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm;
+  for (const [, name] of scriptSources.get(file).matchAll(declarations)) {
+    const previous = declaredBy.get(name);
+    if (previous) declaredTwice.push(`${name}: ${previous.file} 与 ${file}`);
+    else declaredBy.set(name, { file, index });
+  }
+});
+assert.deepEqual(declaredTwice, [], `全局符号不得重复声明：\n${declaredTwice.join('\n')}`);
 
 const orderViolations = [];
 scriptOrder.forEach((file, index) => {
@@ -1630,10 +1618,9 @@ const documentNavigation = detailTabbarContext.renderDetailTabbar();
 assert.match(documentNavigation, /role="tablist" aria-orientation="horizontal"/);
 assert.equal((documentNavigation.match(/role="tab"/g) || []).length, 3);
 assert.match(documentNavigation, /role="toolbar" aria-label="笔记"/);
-assert.ok(
-  documentNavigation.indexOf('detail-content-status') < documentNavigation.indexOf('</nav>'),
-);
-assert.equal((documentNavigation.split('detail-content-status')[0].match(/<svg/g) || []).length, 3);
+const tabNavigation = documentNavigation.match(/<nav\b[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+assert.match(tabNavigation, /detail-content-status/);
+assert.equal((tabNavigation.split('detail-content-status')[0].match(/<svg/g) || []).length, 3);
 assert.match(
   detailTabbarContext.renderDetailTabbar(),
   /data-edit-notes type=/,
@@ -2404,12 +2391,6 @@ assert.doesNotMatch(text(js), /refined: DEFAULT_REFINED_MODEL_ID/);
 // 推导实现必须在模块里，且模块确实读的是清单的 default_for_languages。
 assert.match(ms, /default_for_languages \|\| \[\]\)\.includes\(language\)/);
 assert.doesNotMatch(text(js), /default_for_languages/, 'app.js 不得自己读该字段');
-assert.match(text(html), /src="\.\/i18n\.js"/);
-assert.match(
-  text(html),
-  /i18n-data\.js[\s\S]*i18n\.js/,
-  'locale data must load before its runtime helpers',
-);
 assert.match(text(js), /BreviaI18n\.languageOptions\(locale, t/);
 assert.match(text(js), /Object\.values\(modalCopy\)\.forEach/);
 assert.match(text(i18n), /new Intl\.DisplayNames/);
@@ -4688,17 +4669,8 @@ assert.match(text(js), /modelSelection\.modelSupportsLanguage/);
 assert.match(text(js), /function renderLiveModelControl\(\)/);
 assert.match(text(js), /data-live-model="\$\{escapeHtml\(id\)\}"/);
 assert.match(text(html), /id="live-model-menu" hidden/);
-// 性能/效率模式及其瓶颈弹窗已下线：界面上不应再出现模式开关。
-assert.doesNotMatch(
-  text(js),
-  /getPerformanceMode|setPerformanceMode|PERFORMANCE_MODE_KEY|openPerformanceBottleneckDialog|applyLiveEfficiency/,
-);
-assert.doesNotMatch(text(js), /liveConfig = \{[^}]*power_saving/);
-assert.match(
-  text(js),
-  /liveConfig = \{ language: 'auto', target_language: null, refined_model_id: null \};/,
-);
-assert.doesNotMatch(text(js), /name="performance-mode"/);
+// 只约束可见入口和录音配置，不绑定已删除的内部函数名。
+assert.doesNotMatch(text(js), /name="performance-mode"|liveConfig\s*=\s*\{[^}]*power_saving/);
 assert.match(text(js), /正在下载模型，完成后会自动切换/);
 assert.doesNotThrow(() => new Function(text(js)));
 assert.equal(
@@ -4798,9 +4770,7 @@ assert.match(
   text(js),
   /await window\.brevia\.meeting\.reconfigure\(\{ meeting_id: meetingId, \.\.\.changes \}\)/,
 );
-assert.doesNotMatch(text(js), /function setLivePowerSaving\(enabled\)/);
 assert.match(text(js), /const MAX_NOTES_CHARS = 5 \* 1024 \* 1024/);
-assert.doesNotMatch(text(js), /function checkPowerSavingSuggestion\(\)/);
 assert.ok(localeContext.window.BreviaLocaleData.catalog.zh.labels['error.summary.empty_response']);
 assert.doesNotMatch(text(js), /paraformer-zh-en-int8/);
 assert.doesNotMatch(text(uiData), /Streaming Paraformer/);
@@ -4813,9 +4783,6 @@ for (const code of ['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
       '纪要生成失败：模型未返回有效内容，请稍后重试。',
     );
   }
-  // 效率模式下线后，它那一整块文案（含这句随它一起塞进去的错误提示）都必须消失。
-  assert.equal(labels['纪要服务暂时不可用，请检查网络或稍后重试。'], undefined);
-  assert.equal(labels['会议模式'], undefined);
 }
 // 当前录音的字幕警告保留到关闭或录音结束，普通消息只临时替换它。
 assert.match(text(js), /code === 'asr_unavailable'/);
@@ -4910,7 +4877,6 @@ assert.match(text(i18nData), /Speaker diarization/);
 // 列表第一条（版本从新到旧），否则应用内「更新日志」会把上一版标成当前版本。
 runInNewContext(text(await readFile('changelog.js')), localeContext);
 assert.equal(localeContext.window.BreviaLocaleData.whatsNewLog, undefined);
-assert.match(text(html), /changelog\.js[\s\S]*app\.js/);
 const releaseEntries = localeContext.window.BreviaChangelog;
 assert.equal(releaseEntries.filter((entry) => entry.current).length, 1);
 assert.equal(releaseEntries[0].current, true);
@@ -4957,7 +4923,6 @@ assert.match(text(css), /\.sidebar\{[^}]*position:sticky/);
 assert.match(text(css), /\.input-meter/);
 assert.match(text(css), /\.selection-marquee\{/);
 assert.match(text(css), /\.meeting-row\.is-selected\{/);
-assert.match(text(html), /ui-data\.js[\s\S]*ui-components\.js[\s\S]*app\.js/);
 // 纪要模态框的真实渲染产物：字段可见性、内置模型清单、凭据回填、转义和八语言标签。
 const summaryAppSource = text(providerSource) + '\n' + text(app) + '\n' + text(components);
 const summaryFn = (name) => {
@@ -7086,7 +7051,6 @@ let summaryHtml = renderSummaryModal('built-in', { installed: ['qwen3.5-2b-q4km'
 assert.match(summaryHtml, /data-flow-select-choice="model" data-value="qwen3\.5-2b-q4km"/);
 assert.match(summaryHtml, /data-flow-select-choice="model" data-value="qwen3\.5-4b-q4km"/);
 assert.match(summaryHtml, /data-flow-select-choice="summary-language" data-value="ar"/);
-assert.match(summaryHtml, /未安装|data-flow-select-choice/, 'the picker must be a select');
 assert.doesNotMatch(
   summaryHtml,
   /data-download-summary-model/,
@@ -7103,7 +7067,7 @@ summaryHtml = renderSummaryModal('built-in');
 assert.match(summaryHtml, /type="submit" disabled/);
 assert.match(summaryHtml, /data-flow-select-choice="model"/);
 assert.match(summaryHtml, /data-open-models-from-config/);
-// 两个都装了才能挑，推荐角标落在 2B 上。
+// 两个模型都安装时，推荐角标仍落在 2B 上。
 summaryHtml = renderSummaryModal('built-in', { installed: ['qwen3.5-4b-q4km', 'qwen3.5-2b-q4km'] });
 assert.match(summaryHtml, /data-flow-select-choice="model" data-value="qwen3\.5-4b-q4km"/);
 assert.match(summaryHtml, /data-flow-select-choice="model" data-value="qwen3\.5-2b-q4km"/);

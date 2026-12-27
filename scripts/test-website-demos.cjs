@@ -1,5 +1,5 @@
 // Run with: node scripts/test-website-demos.cjs [--record]
-// --record 将当前官网动画导出到 output/website-demos。
+// --record 才额外写入动画关键帧和整页截图。
 const { chromium } = require('playwright');
 const {
   writeFileSync,
@@ -18,8 +18,7 @@ const assert = require('node:assert/strict');
 const root = resolve(__dirname, '..');
 const output = join(root, 'output/website-demos');
 const record = process.argv.includes('--record');
-if (record) mkdirSync(output, { recursive: true });
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const frames = join(root, 'output/playwright/affine-implementation');
 const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
 
 (async () => {
@@ -33,8 +32,8 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
     if (event.type() === 'error') errors.push(event.location().url + ' ' + event.text());
   });
   async function capture(file) {
-    await wait(350);
-    writeFileSync(file, await win.screenshot());
+    await win.evaluate(() => document.fonts.ready);
+    await win.screenshot({ path: file, animations: 'disabled' });
   }
   const server = createServer((request, response) => {
     const path = new URL(request.url, 'http://localhost').pathname;
@@ -82,13 +81,8 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       body: JSON.stringify({ stargazers_count: 1234 }),
     }),
   );
-  const waitForMotion = async () => {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (await win.evaluate('!!window.productMotion')) return;
-      await wait(50);
-    }
-    throw Error('Motion did not initialize');
-  };
+  const waitForMotion = () =>
+    win.waitForFunction(() => !!window.productMotion, undefined, { timeout: 5000 });
   const loadHome = async (language, directory = 'website', hash = '') => {
     await win.evaluate(`sessionStorage.setItem('lang-selected', '${language}')`);
     await win.goto(`${siteURL}/${directory}/index-${language}.html${hash ? '#' + hash : ''}`);
@@ -234,8 +228,11 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
           assert.equal(flow.states[2].options, true, 'Audio source cards stay visible');
           for (const height of [720, 800]) {
             await win.setViewportSize({ width: 1280, height: height });
-            await win.evaluate('productMotion.seek(2900)');
-            await wait(80);
+            await win.evaluate(async () => {
+              window.productMotion.seek(2900);
+              await document.fonts.ready;
+              await new Promise(requestAnimationFrame);
+            });
             const prepare = await win.evaluate(`(() => {
                 const view = document.querySelector('#prepare-view');
                 const source = view.querySelector('fieldset').getBoundingClientRect();
@@ -282,9 +279,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
               `${locale}/prepare: sources, levels and record button must fit at ${height}px`,
             );
           }
-          const prepareCapture = join(root, 'output/playwright/affine-implementation');
-          mkdirSync(prepareCapture, { recursive: true });
-          await capture(join(prepareCapture, `prepare-${locale}.png`));
+          if (record) await capture(join(frames, `prepare-${locale}.png`));
           assert.equal(flow.states[3].notes, 1, 'Tour demonstrates note acceptance once');
           assert.ok(flow.states[4].summary.includes(locale === 'zh' ? '行动项' : 'Action items'));
           assert.equal(flow.states[5].notes, 0, 'Tour resets notes when the next meeting starts');
@@ -347,9 +342,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
             'The meeting toolbar stays visible after accepting a suggestion',
           );
           assert.equal(acceptedUI.toast, locale === 'zh' ? '已加入笔记' : 'Added to notes');
-          await capture(
-            join(root, 'output/playwright/affine-implementation', `notes-added-${locale}.png`),
-          );
+          if (record) await capture(join(frames, `notes-added-${locale}.png`));
         }
         if (scene === 'tour') {
           const choreography = await win.evaluate(`(() => {
@@ -437,18 +430,14 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
           assert.equal(generation[4].body, generation[5].body, 'Completed summary appears in full');
           assert.equal(generation[6].body, undefined, 'Loop clears the previous summary');
           assert.equal(generation[6].taskVisible, false);
-          for (const [name, time] of [
-            ['task', 3000],
-            ['complete', 6000],
-          ]) {
-            await win.evaluate(`productMotion.seek(${time})`);
-            await capture(
-              join(
-                root,
-                'output/playwright/affine-implementation',
-                `summary-${name}-${locale}.png`,
-              ),
-            );
+          if (record) {
+            for (const [name, time] of [
+              ['task', 3000],
+              ['complete', 6000],
+            ]) {
+              await win.evaluate((at) => window.productMotion.seek(at), time);
+              await capture(join(frames, `summary-${name}-${locale}.png`));
+            }
           }
           assert.ok(states[2].summary.includes(locale === 'zh' ? '行动项' : 'Action items'));
         }
@@ -551,7 +540,6 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       console.log(`PASS differentiated transcription and AI review ${locale}`);
     }
     const captures = join(root, 'output/playwright/landing');
-    mkdirSync(captures, { recursive: true });
     const waitForApp = () =>
       win.waitForFunction(() => !!document.querySelector('.app-frame')?.contentWindow.appMotion);
     let releaseCapsule;
@@ -729,7 +717,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
             platform,
           );
         }
-        if ([390, 1440].includes(width)) {
+        if (record && [390, 1440].includes(width)) {
           await win.evaluate(() => scrollTo(0, 0));
           await win.screenshot({ path: join(captures, `${locale}-${width}.png`), fullPage: true });
         }
@@ -1038,7 +1026,9 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
     }
     for (const locale of ['zh', 'en']) {
       await loadHome(locale, '__deployed__');
-      await waitForApp();
+      const motion = await win.waitForFunction(
+        () => document.querySelector('.app-frame')?.contentWindow.appMotion,
+      );
       const resources = await win.evaluate(`(async () => {
           document.querySelectorAll('img').forEach(image => image.loading = 'eager');
           await Promise.all([...document.images].map(image => image.decode()));
@@ -1046,11 +1036,13 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
         })()`);
       for (const url of resources)
         assert.ok((await fetch(url)).ok, `Missing deployed resource ${url}`);
-      await wait(400);
-      assert.equal(
-        await win.evaluate("!!document.querySelector('.app-frame')?.contentWindow.appMotion"),
-        true,
+      assert.ok(
+        await motion.evaluate(
+          (initial) => document.querySelector('.app-frame')?.contentWindow.appMotion === initial,
+        ),
+        'Loading deployed resources must not replace the running demo',
       );
+      await motion.dispose();
     }
     // 发布脚本相对仓库根目录读取官网和 README，只在临时副本验证。
     cpSync(join(root, 'website'), join(temp, 'website'), { recursive: true });
@@ -1103,8 +1095,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
     await win
       .goto(`${siteURL}/__deployed__/index.html#notes`)
       .catch((error) => assert.match(error.message, /ERR_ABORTED|interrupted/));
-    await wait(200);
-    assert.ok(win.url().endsWith('index-en.html#notes'));
+    await win.waitForURL(`${siteURL}/__deployed__/index-en.html#notes`);
     cdp = await context.newCDPSession(win);
     await cdp.send('Page.enable');
     for (const [languages, expected, entry] of [
@@ -1122,9 +1113,8 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       await win
         .goto(`${siteURL}/__deployed__/${entry}?browser=${languages[0]}-${expected}#mobile`)
         .catch((error) => assert.match(error.message, /ERR_ABORTED|interrupted/));
-      await wait(200);
-      assert.ok(
-        win.url().endsWith(`index-${expected}.html?browser=${languages[0]}-${expected}#mobile`),
+      await win.waitForURL(
+        `${siteURL}/__deployed__/index-${expected}.html?browser=${languages[0]}-${expected}#mobile`,
       );
       await cdp.send('Page.removeScriptToEvaluateOnNewDocument', {
         identifier: languageScript,
@@ -1138,8 +1128,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
     await win
       .goto(`${siteURL}/__deployed__/index.html#mobile`)
       .catch((error) => assert.match(error.message, /ERR_ABORTED|interrupted/));
-    await wait(200);
-    assert.ok(/index-(en|zh)\.html#mobile$/.test(win.url()));
+    await win.waitForURL(/\/__deployed__\/index-(en|zh)\.html#mobile$/);
     await cdp.send('Page.removeScriptToEvaluateOnNewDocument', {
       identifier,
     });

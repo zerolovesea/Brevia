@@ -7,8 +7,26 @@ const { createHash } = require('node:crypto');
 const { once } = require('node:events');
 const { execFileSync } = require('node:child_process');
 const { runInNewContext } = require('node:vm');
-const { test } = require('node:test');
-const { download, nativeOutput, windowsSherpa } = require('./build.cjs');
+const { mock, test } = require('node:test');
+
+// 仅在加载构建模块时替换退避等待，真实 HTTP 断连和 AbortSignal 超时仍由系统时钟驱动。
+const backoff = mock.method(require('node:timers/promises'), 'setTimeout', async () => {});
+const { download, nativeOutput, windowsSherpa } = loadBuild();
+function loadBuild() {
+  try {
+    return require('./build.cjs');
+  } finally {
+    backoff.mock.restore();
+  }
+}
+test.beforeEach(() => backoff.mock.resetCalls());
+function expectBackoff(...delays) {
+  assert.deepEqual(
+    backoff.mock.calls.map((call) => call.arguments[0]),
+    delays,
+  );
+  backoff.mock.resetCalls();
+}
 
 test('Windows 成品自检使用当前构建的音频输入程序', () => {
   const root = path.resolve(__dirname, '../dist/native-win');
@@ -101,12 +119,14 @@ test('GitHub Raw 503 retries the pinned source on a mirror and still requires it
   fs.writeFileSync(file, 'old cache');
   await assert.rejects(download(direct, file, sha), /Checksum mismatch/);
   assert.deepEqual(calls, [direct, mirror]);
+  expectBackoff(1000);
   assert.equal(fs.readFileSync(file, 'utf8'), 'old cache');
   assert.ok(!fs.existsSync(file + '.part'));
   calls.length = 0;
   body = 'verified';
   await download(direct, file, sha);
   assert.deepEqual(calls, [direct, mirror]);
+  expectBackoff(1000);
   assert.equal(fs.readFileSync(file, 'utf8'), 'verified');
 });
 
@@ -161,6 +181,7 @@ test('native downloads recover bounded network failures without accepting corrup
       fs.writeFileSync(file, 'previous cache');
       await download('https://dependency.test/disconnect', file, sha);
       assert.equal(requests.get('/disconnect'), 3);
+      expectBackoff(1000, 2000);
       assert.deepEqual(fs.readFileSync(file), payload);
       assert.ok(!fs.existsSync(file + '.part'));
       await download('https://dependency.test/disconnect', file, sha);
@@ -176,6 +197,7 @@ test('native downloads recover bounded network failures without accepting corrup
       assert.deepEqual(fs.readFileSync(file), payload);
       assert.equal(requests.get('/gateway'), 1);
       assert.equal(requests.get('/asset'), 1);
+      expectBackoff(1000);
     },
   );
 
@@ -190,6 +212,7 @@ test('native downloads recover bounded network failures without accepting corrup
     assert.deepEqual(fs.readFileSync(file), payload);
     assert.equal(requests.get('/recover'), 2);
     assert.equal(requests.get('/limited-api'), 1);
+    expectBackoff(1000, 2000);
   });
 
   await t.test('body timeout stops after three attempts and removes partial output', async (t) => {
@@ -203,6 +226,7 @@ test('native downloads recover bounded network failures without accepting corrup
       return true;
     });
     assert.equal(requests.get('/timeout'), 3);
+    expectBackoff(1000, 2000);
     assert.equal(fs.readFileSync(file, 'utf8'), 'previous cache');
     assert.ok(!fs.existsSync(file + '.part'));
   });
@@ -214,6 +238,7 @@ test('native downloads recover bounded network failures without accepting corrup
         const file = path.join(scratch, route + '.bin');
         await download(`https://dependency.test/${route}`, file, sha);
         assert.equal(requests.get('/' + route), 2);
+        expectBackoff(1000);
         assert.deepEqual(fs.readFileSync(file), payload);
       }
       for (const [route, message] of [
@@ -225,6 +250,7 @@ test('native downloads recover bounded network failures without accepting corrup
         fs.writeFileSync(file, 'previous cache');
         await assert.rejects(download(`https://dependency.test/${route}`, file, sha), message);
         assert.equal(requests.get('/' + route), 1);
+        expectBackoff();
         assert.equal(fs.readFileSync(file, 'utf8'), 'previous cache');
         assert.ok(!fs.existsSync(file + '.part'));
       }

@@ -143,7 +143,15 @@ const path = require('node:path');
       '第 239 段完整字幕',
     );
     await page.locator('#capsule-follow').click();
-    assert.ok(await page.locator('#captions-panel').evaluate((node) => node.scrollTop > 0));
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#captions-panel');
+      const line = panel.querySelector('[aria-current="true"]');
+      if (line?.dataset.id !== '16' || !document.querySelector('#capsule-follow').hidden)
+        return false;
+      const bounds = panel.getBoundingClientRect();
+      const active = line.getBoundingClientRect();
+      return active.top >= bounds.top && active.bottom <= bounds.bottom + 1;
+    });
     // 窗口 IPC 比淡出慢时，淡出的面板也必须一直保持透明。
     await page.evaluate(() => {
       window.closeFrames = [];

@@ -54,7 +54,6 @@ if (process.env.BREVIA_SKIP_E2E === '1') {
   console.log('Renderer/controller integration skipped.');
   process.exit(0);
 }
-const packagedApp = false;
 const hostBin = process.execPath;
 
 /* 每个脚本各取一个代表性全局，用来证明整条 script 依赖链按顺序执行成功。
@@ -86,7 +85,7 @@ const moduleProbes = [
   ['prompt-library.js', 'window.BreviaPromptLibrary'],
   ['prompt-settings.js', 'promptSettings'],
   ['hold-action.js', 'installHoldActions'],
-  ['app.js', 't'],
+  ['app.js', 'settingsModal'],
   ['glossary-markdown.js', 'replaceGlossaryMarkdown'],
   ['glossary.js', 'glossaryUI'],
   ['mobile-connection.js', "document.getElementById('mobile-pair').onclick"],
@@ -379,23 +378,24 @@ try {
       host.remove();previous?.focus?.({preventScroll:true});
       return ready?true:undefined;
     })();
-    const globals = ${JSON.stringify(moduleProbes.map(([, name]) => name))};
-    const missing = globals.filter((name) => {
+    const scripts = [...document.querySelectorAll('script[src]')].map(script => script.src);
+    const missing = ${JSON.stringify(moduleProbes)}.filter(([file, name]) => {
+      if (!scripts.includes(new URL(file, document.baseURI).href)) return true;
       try { return typeof eval(name) === 'undefined'; } catch { return true; }
-    });
+    }).map(([file, name]) => file + ': ' + name);
     // 'Brevia' 是真实词条（zh 下为「言录」），既是标题来源也是可靠的翻译探针。
     const probeKey = 'Brevia';
     return {
       brandTitle: typeof t === 'function' ? t(probeKey) : null,
+      liveConfig,
+      hasPerformanceMode: !!document.querySelector('[name="performance-mode"]'),
       locales: window.BreviaLocaleData ? Object.keys(window.BreviaLocaleData.catalog).length : 0,
       readyState: document.readyState,
       title: document.title,
       missing,
       actions: Object.keys(appActions).filter(name => typeof appActions[name] === "function"),
       views: document.querySelectorAll('.view').length,
-      scripts: document.querySelectorAll('script[src]').length,
-      translated: typeof t === 'function' ? t(probeKey) : null,
-      locale: typeof locale === 'undefined' ? null : locale,
+      scripts: scripts.length,
       navItems: document.querySelectorAll('[data-view]').length,
     };
   })()`;
@@ -446,6 +446,14 @@ try {
   }
   const value = result.result?.value || {};
 
+  check(
+    value.liveConfig?.language === 'auto' &&
+      value.liveConfig.target_language === null &&
+      value.liveConfig.refined_model_id === null &&
+      !('power_saving' in value.liveConfig) &&
+      !value.hasPerformanceMode,
+    `初始录音设置不正确：${JSON.stringify(value.liveConfig)}`,
+  );
   check(value.readyState === 'complete', `document.readyState = ${value.readyState}`);
   check(
     value.title && value.title === value.brandTitle,
@@ -453,7 +461,7 @@ try {
   );
   check(
     (value.missing || []).length === 0,
-    `脚本依赖链缺失全局：${(value.missing || []).join(', ')}`,
+    `缺失脚本或对应的全局对象：${(value.missing || []).join(', ')}`,
   );
   for (const file of [
     'app-meetings.js',
@@ -476,8 +484,8 @@ try {
     `script 标签数 ${value.scripts} != 探针数 ${moduleProbes.length}（index.html 增删脚本后要同步这里）`,
   );
   check(
-    typeof value.translated === 'string' && value.translated !== 'Brevia',
-    `t('Brevia') 未翻译（回落到键名）：${value.translated}`,
+    typeof value.brandTitle === 'string' && value.brandTitle !== 'Brevia',
+    `t('Brevia') 未翻译（回落到键名）：${value.brandTitle}`,
   );
   check(value.locales === 8, `i18n 词条语言数 ${value.locales} != 8`);
   check(value.navItems > 0, '[data-view] 导航项为 0');
@@ -715,7 +723,7 @@ try {
     const demo = onboardingPage.querySelector('[data-onboarding-ai-demo]');
     const before = demo.innerHTML;
     await new Promise((resolve) => setTimeout(resolve, 2900));
-    return before === demo.innerHTML;
+    return demo.dataset.stage === 'off' && before === demo.innerHTML;
   })()`,
     awaitPromise: true,
     returnByValue: true,
@@ -724,17 +732,44 @@ try {
   const aiAnimationFit = await client.send('Runtime.evaluate', {
     expression: `(async()=>{
       const errors=[];
-      window.__visualAiFit={phase:'initial-dismiss'};
-      const dismissBeforeFit=dismissOnboardingPage;
-      dismissOnboardingPage=(next)=>{
-        if(onboardingPage)onboardingPage.dismissTrace=new Error('onboarding dismissal').stack;
-        return dismissBeforeFit(next);
-      };
+      // 中文走真实时钟。其余语言只推进演示自己的定时器，仍逐阶段测量真实 DOM。
+      function demoClock(realTime) {
+        const tasks = new Map();
+        function run(action) {
+          if (realTime) return action();
+          const schedule = window.setTimeout;
+          const cancel = window.clearTimeout;
+          try {
+            window.setTimeout = (fn, ms, ...args) => {
+              const id = schedule(fn, ms, ...args);
+              tasks.set(id, () => fn(...args));
+              return id;
+            };
+            window.clearTimeout = id => {
+              tasks.delete(id);
+              cancel(id);
+            };
+            action();
+          } finally {
+            window.setTimeout = schedule;
+            window.clearTimeout = cancel;
+            for (const id of [onboardingAiDemoTimer, onboardingSummaryDemoTimer])
+              if (tasks.has(id)) cancel(id);
+          }
+        }
+        function advance(id) {
+          const task = tasks.get(id);
+          if (!task) throw new Error('Missing demo timer ' + id);
+          tasks.delete(id);
+          run(task);
+        }
+        return { run, advance };
+      }
       if(onboardingPage)await dismissOnboardingPage();
       for(const code of ['zh','en','es','ja','ko','fr','de','ru']){
         window.__visualAiFit={code,phase:'open'};
         applyLanguage(code);openOnboardingAi();
-        await new Promise(resolve=>setTimeout(resolve,250));
+        await new Promise(requestAnimationFrame);
         const page=onboardingPage,sections=page.querySelector('.onboarding-ai-sections');
         await document.fonts.ready;
         page.getAnimations({subtree:true}).filter(a=>a.effect.getComputedTiming().iterations!==Infinity).forEach(a=>a.finish());
@@ -754,26 +789,43 @@ try {
         enabled.checked=true;
         for(const mode of ['quiet','assist','auto']){
           window.__visualAiFit={code,mode,phase:'frames'};
-          renderOnboardingAiDemo();
-          page.querySelector('[data-flow-select-choice=onboarding-ai-proactivity][data-value='+mode+']').click();
-          renderOnboardingSummaryDemo();
+          const realTime = code === 'zh';
+          const clock = demoClock(realTime);
+          const demo = page.querySelector('[data-onboarding-ai-demo]');
+          const minutes = page.querySelector('[data-onboarding-summary-demo]');
+          clock.run(() => {
+            renderOnboardingAiDemo();
+            page.querySelector('[data-flow-select-choice=onboarding-ai-proactivity][data-value='+mode+']').click();
+            renderOnboardingSummaryDemo();
+          });
           await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
           // 模式切换后的有限CSS动画结束再测量，避免把按压/入场缩放当成行高变化。
           page.getAnimations({subtree:true}).filter(a=>a.effect.getComputedTiming().iterations!==Infinity).forEach(a=>a.finish());
           const initial=footer.getBoundingClientRect();
           const rowHeights=[...page.querySelectorAll('.onboarding-ai-row')].map(row=>row.getBoundingClientRect().height);
+          if (mode === 'quiet') {
+            if (demo.dataset.stage !== 'idle') errors.push(code+': quiet mode started automatically');
+            clock.run(() => demo.querySelector('[data-demo-suggestion] button').click());
+          }
           for(let stage=0;stage<3;stage++){
             window.__visualAiFit={code,mode,stage,phase:'animation'};
-            if(stage)await new Promise(resolve=>setTimeout(resolve,1300));
-            if(mode==='quiet'&&stage===0)page.querySelector('[data-demo-suggestion] button').click();
-            if(mode==='assist'&&stage===2)page.querySelector('[data-demo-add]')?.click();
-            const demo=page.querySelector('[data-onboarding-ai-demo]');
-            if(stage===2&&demo.dataset.stage!==(mode==='quiet'?'suggestion':'written'))errors.push(code+'/'+mode+': incorrect completion behavior');
+            if (stage && realTime) await new Promise(resolve => setTimeout(resolve, 1300));
+            else if (stage === 1) clock.advance(onboardingAiDemoTimer);
+            else if (stage === 2) {
+              clock.advance(onboardingSummaryDemoTimer);
+              if (mode === 'auto') clock.advance(onboardingAiDemoTimer);
+            }
+            if (mode === 'assist' && stage === 2) demo.querySelector('[data-demo-add]').click();
+            const expected = ['analyzing', mode === 'auto' ? 'queued' : 'suggestion', mode === 'quiet' ? 'suggestion' : 'written'];
+            if (demo.dataset.mode !== mode || demo.dataset.stage !== expected[stage] ||
+                (stage === 0 && minutes.dataset.stage !== 'processing') ||
+                (stage === 2 && minutes.dataset.stage !== 'saved'))
+              errors.push([code, mode, stage, demo.dataset.mode, demo.dataset.stage, minutes.dataset.stage]);
             if(mode==='auto'&&demo.querySelector('[data-demo-add]'))errors.push(code+': auto mode requires acceptance');
             const bounds=footer.getBoundingClientRect();
             if(bounds.bottom>innerHeight+1||bounds.top<0||Math.abs(bounds.top-initial.top)>1)errors.push(code+'/'+mode+'/'+stage+': footer moved or clipped');
             if(page.querySelector('.onboarding-page-content').scrollHeight>page.querySelector('.onboarding-page-content').clientHeight+1)errors.push(code+'/'+mode+': outer page overflow');
-            if([...page.querySelectorAll('.onboarding-ai-row')].some((row,index)=>Math.abs(row.getBoundingClientRect().height-rowHeights[index])>1))errors.push(code+'/'+mode+': demo changed row height '+JSON.stringify({before:rowHeights,after:[...page.querySelectorAll('.onboarding-ai-row')].map(row=>row.getBoundingClientRect().height),connected:page.isConnected,current:page===onboardingPage,classes:page.className,dismissal:page.dismissTrace}));
+            if([...page.querySelectorAll('.onboarding-ai-row')].some((row,index)=>Math.abs(row.getBoundingClientRect().height-rowHeights[index])>1))errors.push(code+'/'+mode+': demo changed row height '+JSON.stringify({before:rowHeights,after:[...page.querySelectorAll('.onboarding-ai-row')].map(row=>row.getBoundingClientRect().height),connected:page.isConnected,current:page===onboardingPage,classes:page.className}));
             if(sections.getBoundingClientRect().bottom>bounds.top+1)errors.push(code+'/'+mode+': content covers footer');
           }
         }
@@ -781,7 +833,7 @@ try {
         await dismissOnboardingPage();
       }
       applyLanguage('zh');openOnboardingAi();
-      dismissOnboardingPage=dismissBeforeFit;
+      delete window.__visualAiFit;
       return errors;
     })()`,
     awaitPromise: true,
@@ -1291,8 +1343,10 @@ try {
         preview.setPaused(true);
         for(const scene of [0,1,2]){
           preview.select(scene);
-          await new Promise(resolve=>setTimeout(resolve,350));
           const screen=phone.querySelector('.dmp-scene.is-active');
+          if (screen.dataset.previewScene !== String(scene)) errors.push(language+': wrong preview scene '+scene);
+          screen.getAnimations().forEach(animation => animation.finish());
+          await new Promise(requestAnimationFrame);
           const outer=screen.getBoundingClientRect();
           for(const element of screen.querySelectorAll('.dmp-meeting-tabs > *, .dmp-brand img, .dmp-task, .dmp-create')){
             const rect=element.getBoundingClientRect();
@@ -1831,12 +1885,13 @@ try {
             config.provider = provider;
             renderModal(kind);
           }
-          await new Promise(resolve => setTimeout(resolve, 260));
           // 导航已改为不等待视觉完成；静态布局检查先结束有限动画并提交一帧。
           await document.fonts.ready;
           document.getAnimations().filter(animation=>animation.effect.getComputedTiming().iterations!==Infinity).forEach(animation=>animation.finish());
           await new Promise(resolve=>requestAnimationFrame(resolve));
           const body = settingsModal.querySelector('.modal-body');
+          if (!body.clientWidth || !body.clientHeight || body.dataset.contentKind !== kind)
+            errors.push([code, appearance, kind, provider, 'wrong or hidden settings page', body.dataset.contentKind]);
           if (kind === 'device-connection' && (document.querySelector('#mobile-service-toggle').getAttribute('aria-label') !== t('手机连接服务') || document.querySelector('[data-mobile-copy-preview]').getAttribute('aria-label') !== t('复制配对码')))
             errors.push([code, appearance, 'untranslated device accessibility label']);
           if (body.scrollWidth > body.clientWidth + 1)
@@ -2006,10 +2061,12 @@ try {
       previousRight=bounds.right;
     }
     await openModal('device-connection');
+    const installButton = '[data-mobile-page-step="install"]';
+    if (!settingsModal.querySelector(installButton)) errors.push('installation button missing from device page');
     closeModal(); await new Promise(resolve => setTimeout(resolve, 250));
     await showView('home');
     openConfirmation(t('删除'), 'layout regression', () => {});
-    if (settingsModal.querySelector('[data-mobile-install-toggle]')) errors.push('installation button in confirmation');
+    if (settingsModal.querySelector(installButton)) errors.push('installation button in confirmation');
     closeModal(); await new Promise(resolve => setTimeout(resolve, 250));
     applyLanguage(previousLocale); applyTheme(previousTheme);
     return errors;
@@ -6758,7 +6815,7 @@ try {
         )),
       });
     }
-    if (!packagedApp) {
+    {
       const resizeNativeWindow = async (width, height) => {
         await client.send('Emulation.setDeviceMetricsOverride', {
           width,
