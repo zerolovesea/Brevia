@@ -17,7 +17,16 @@ source = (
 )
 bundles = ['com.brevia.breviaMobile', 'com.brevia.breviaMobile.RecordingActivity']
 
-for invalid in [None, 'bundle', 'development', 'expired', 'adhoc', 'managed']:
+for invalid in [
+    None,
+    'app',
+    'extension',
+    'development',
+    'expired',
+    'adhoc',
+    'enterprise',
+    'managed',
+]:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         env = {
@@ -36,15 +45,17 @@ for invalid in [None, 'bundle', 'development', 'expired', 'adhoc', 'managed']:
                 },
                 'ExpirationDate': datetime.datetime(2099, 1, 1),
             }
+            if invalid == ('app' if index == 0 else 'extension'):
+                profile['Entitlements']['application-identifier'] = 'wrong.app'
             if index == 1:
-                if invalid == 'bundle':
-                    profile['Entitlements']['application-identifier'] = 'wrong.app'
-                elif invalid == 'development':
+                if invalid == 'development':
                     profile['Entitlements']['get-task-allow'] = True
                 elif invalid == 'expired':
                     profile['ExpirationDate'] = datetime.datetime(2000, 1, 1)
                 elif invalid == 'managed':
                     profile['IsXcodeManaged'] = True
+                elif invalid == 'enterprise':
+                    profile['ProvisionsAllDevices'] = True
                 elif invalid == 'adhoc':
                     profile['ProvisionedDevices'] = ['device']
             env[secret] = base64.b64encode(plistlib.dumps(profile)).decode()

@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'phone_notes_fixture.dart';
 import 'visual_capture_provenance.dart';
 
 // 显式启用才输出实际 Flutter 页面；字体路径由本机提供，不影响 CI。
@@ -390,7 +391,11 @@ void main() {
       ),
     );
     await capture('mobile-review-summary');
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await capture('mobile-minutes-reader');
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip(tr('更多')).last);
     await tester.pumpAndSettle();
     await capture('mobile-minutes-actions');
@@ -474,18 +479,7 @@ void main() {
     model.desktop = null;
 
     const liveId = '00000000-0000-4000-8000-000000000001';
-    final notesRoot = Directory.systemTemp.createTempSync('brevia-notes-');
-    Directory(
-      '${notesRoot.path}/recordings/$liveId',
-    ).createSync(recursive: true);
-    const paths = MethodChannel('plugins.flutter.io/path_provider');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(paths, (_) async => notesRoot.path);
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(paths, null);
-      notesRoot.deleteSync(recursive: true);
-    });
+    final savedNote = createNotesDraft(liveId);
     model.live = {
       'id': liveId,
       'title': pick('产品周会', 'Product sync'),
@@ -526,55 +520,32 @@ void main() {
         home: MeetingPage(model: model, id: liveId),
       ),
     );
-    for (var i = 0; i < 29; i++) {
-      model.inputLevel.value = [.08, .32, .12, .7, .22, .46, .04][i % 7];
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+    expect(find.text(tr('转写')), findsOneWidget);
     await capture('mobile-live');
     await tester.tap(find.text(tr('会议纪要')));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text(tr('暂无会议纪要')), findsOneWidget);
     await capture('mobile-live-minutes');
     await tester.tap(find.text(tr('笔记')));
-    for (
-      var i = 0;
-      i < 12 &&
-          find.byType(TextField).evaluate().isEmpty &&
-          find.text(tr('编辑')).evaluate().isEmpty;
-      i++
-    ) {
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-    }
+    await waitForNotes(
+      tester,
+      () =>
+          find.byType(TextField).evaluate().isNotEmpty ||
+          find.text(tr('编辑')).evaluate().isNotEmpty,
+    );
     if (find.byType(TextField).evaluate().isEmpty) {
       await tester.tap(find.text(tr('编辑')));
       await tester.pump();
     }
-    await tester.enterText(
-      find.byType(TextField),
-      pick(
-        '周四交付测试版。\n周五完成验收，确认发布安排。',
-        'Deliver the test build Thursday.\nConfirm release after Friday acceptance.',
-      ),
+    final note = pick(
+      '周四交付测试版。\n周五完成验收，确认发布安排。',
+      'Deliver the test build Thursday.\nConfirm release after Friday acceptance.',
     );
+    await tester.enterText(find.byType(TextField), note);
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 400));
-    final savedNote = File(
-      '${notesRoot.path}/recordings/$liveId/phone-notes.json',
-    );
-    for (var i = 0; i < 12 && !savedNote.existsSync(); i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-    }
-    expect(
-      savedNote.readAsStringSync(),
-      contains(pick('周四交付测试版。', 'Deliver the test build Thursday.')),
-    );
+    await waitForNotes(tester, () => model.notesFor(model.live!) == note);
+    expect(savedNoteText(savedNote), note);
     await capture('mobile-live-notes');
     await tester.tap(find.text(tr('转写')));
     await tester.pump();

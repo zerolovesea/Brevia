@@ -11,8 +11,9 @@ sent = []
 context = Object.new
 context.define_singleton_method(:lane) { |name, &block| lanes[name] = block }
 context.define_singleton_method(:app_store_connect_api_key) { |**_| :test_key }
-context.define_singleton_method(:upload_to_testflight) { |**options| sent << options }
-context.define_singleton_method(:upload_to_app_store) { |**options| sent << options }
+%i[upload_to_testflight upload_to_app_store].each do |destination|
+  context.define_singleton_method(destination) { |**options| sent << [destination, options] }
+end
 path = File.expand_path('../fastlane/Fastfile', __dir__)
 context.instance_eval(File.read(path), path)
 %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64].each { |key| ENV[key] = 'test' }
@@ -20,26 +21,31 @@ ENV['BUILD_NUMBER'] = '123'
 ENV['GITHUB_SHA'] = 'abcdef0123456789'
 ENV['IOS_USES_NON_EXEMPT_ENCRYPTION'] = 'false'
 lanes.fetch(:beta).call
-beta = sent.last
+destination, beta = sent.last
+raise 'Beta must upload once to TestFlight' unless sent.length == 1 && destination == :upload_to_testflight
 raise 'Beta must use the reviewed encryption declaration' unless beta[:uses_non_exempt_encryption] == false
 raise 'Beta may submit external review' unless beta[:submit_beta_review] == false && beta[:distribute_external] == false
 raise 'Beta must wait and select the internal group' unless beta[:skip_waiting_for_build_processing] == false && beta[:groups] == ['Brevia 内部测试']
 ENV['RELEASE_VERSION'] = '1.0.0'
 ENV['RELEASE_BUILD'] = '123'
 lanes.fetch(:promote).call
-release = sent.last
+destination, release = sent.last
+raise 'Production must only promote the selected App Store version' unless sent.length == 2 && destination == :upload_to_app_store && release[:app_version] == '1.0.0'
 raise 'Production must upload the reviewed store text' unless release[:skip_metadata] == false
 raise 'Production must reuse the tested binary and hold release' unless release[:skip_binary_upload] && release[:submit_for_review] && release[:automatic_release] == false && release[:build_number] == '123'
-ENV['RELEASE_BUILD'] = 'latest'
-begin
-  lanes.fetch(:promote).call
-  raise 'Invalid build was accepted'
-rescue ArgumentError
-  raise 'Invalid input triggered submission' unless sent.length == 2
+[['invalid', '123'], ['1.0.0', '0'], ['1.0.0', 'latest']].each do |version, build|
+  ENV['RELEASE_VERSION'] = version
+  ENV['RELEASE_BUILD'] = build
+  begin
+    lanes.fetch(:promote).call
+    raise "Invalid release was accepted: #{version} (#{build})"
+  rescue ArgumentError
+    raise 'Invalid input triggered submission' unless sent.length == 2
+  end
 end
 ENV['IOS_USES_NON_EXEMPT_ENCRYPTION'] = 'true'
 lanes.fetch(:beta).call
-raise 'Non-exempt encryption was lost' unless sent.last[:uses_non_exempt_encryption] == true
+raise 'Non-exempt encryption was lost' unless sent.last.first == :upload_to_testflight && sent.last.last[:uses_non_exempt_encryption] == true
 [nil, '', 'FALSE', 'unknown'].each do |value|
   ENV['IOS_USES_NON_EXEMPT_ENCRYPTION'] = value
   before = sent.length

@@ -22,11 +22,12 @@ with tempfile.TemporaryDirectory() as root:
         "size": source.stat().st_size,
         "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
     }
-    try:
-        prepare(source, "version: bad", 0, root / "invalid")
-        raise AssertionError("Invalid version accepted")
-    except ValueError:
-        pass
+    for version, build in [("bad", 1234), ("0.1.5+6", 0), ("0.1.5+6", 2100000001)]:
+        try:
+            prepare(source, f"version: {version}", build, root / "invalid")
+        except ValueError:
+            continue
+        raise AssertionError(f"Invalid version or build accepted: {version}, {build}")
     script = Path(__file__).with_name("android-release.py").resolve()
     working = Path.cwd()
     try:

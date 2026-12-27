@@ -6,6 +6,8 @@ import 'package:brevia_mobile/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'phone_notes_fixture.dart';
+
 void main() {
   setUp(() => uiLanguage = 'zh');
   tearDown(() => uiLanguage = 'system');
@@ -14,6 +16,7 @@ void main() {
     WidgetTester tester,
     Widget page, {
     double scale = 1,
+    Finder? waitFor,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);
@@ -30,6 +33,9 @@ void main() {
         home: page,
       ),
     );
+    if (waitFor != null) {
+      await waitForNotes(tester, () => waitFor.evaluate().isNotEmpty);
+    }
     await tester.pumpAndSettle();
   }
 
@@ -202,21 +208,64 @@ void main() {
   for (final lang in ['zh', 'de', 'ru']) {
     testWidgets('live notes with keyboard $lang', (tester) async {
       uiLanguage = lang;
+      const id = 'b46cbe75-c097-436b-9322-55c336203f38';
+      final draft = createNotesDraft(id);
       final model = library(10)..serviceRunning = true;
-      model.live = model.meetings.removeAt(0)..['state'] = 'recording';
+      model.live = model.meetings.removeAt(0)
+        ..['id'] = id
+        ..['state'] = 'recording'
+        ..['finished'] = false;
+      final editor = find.byType(EditableText);
       await show(
         tester,
-        MeetingPage(model: model, id: 'fixture', initialTab: 1),
+        MeetingPage(model: model, id: id, initialTab: 1),
         scale: 1.6,
+        waitFor: editor,
       );
+      final list = find
+          .ancestor(of: editor, matching: find.byType(ListView))
+          .first;
+      await tester.ensureVisible(editor);
+      await tester.pumpAndSettle();
+      final visibleEditor = tester
+          .getRect(editor)
+          .intersect(tester.getRect(list));
+      expect(visibleEditor.isEmpty, isFalse);
+      await tester.tapAt(visibleEditor.center);
+      await tester.pump();
       tester.view.padding = const FakeViewPadding(top: 24);
       tester.view.viewInsets = const FakeViewPadding(bottom: 310);
       await tester.pumpAndSettle();
+      expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
       expect(find.byTooltip(tr('暂停')).hitTestable(), findsOneWidget);
+      tester.testTextInput.enterText('Meeting');
+      await tester.pumpAndSettle();
+      expect(find.text('Meeting'), findsOneWidget);
+      final render = tester.state<EditableTextState>(editor).renderEditable;
+      final caret = render.getLocalRectForCaret(const TextPosition(offset: 7));
+      final viewport = tester.getRect(list);
+      expect(viewport.height, greaterThan(48));
       expect(
-        tester.getSize(find.byType(ListView).last).height,
-        greaterThan(48),
+        viewport.bottom,
+        lessThanOrEqualTo(
+          tester.view.physicalSize.height - tester.view.viewInsets.bottom,
+        ),
       );
+      expect(
+        render.localToGlobal(caret.topLeft).dy,
+        greaterThanOrEqualTo(viewport.top),
+      );
+      expect(
+        render.localToGlobal(caret.bottomLeft).dy,
+        lessThanOrEqualTo(viewport.bottom),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await waitForNotes(
+        tester,
+        () => model.notesFor(model.live!) == 'Meeting',
+      );
+      expect(savedNoteText(draft), 'Meeting');
+      await tester.pumpWidget(const SizedBox.shrink());
     });
     testWidgets('pending transfer leaves room for transcription in $lang', (
       tester,

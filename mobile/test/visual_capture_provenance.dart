@@ -11,6 +11,7 @@ Map<String, String> captureSources() {
     File('pubspec.yaml'),
     File('pubspec.lock'),
     File('test/design_capture_test.dart'),
+    File('test/phone_notes_fixture.dart'),
     File('test/visual_capture_provenance.dart'),
     File('integration_test/visual_alignment_test.dart'),
     File('test/meeting_stability_test.dart'),

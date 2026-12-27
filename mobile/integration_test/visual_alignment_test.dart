@@ -3,6 +3,7 @@ import 'package:brevia_mobile/connection.dart';
 import 'package:brevia_mobile/i18n.dart';
 import 'package:brevia_mobile/main.dart';
 import 'package:brevia_mobile/onboarding.dart';
+import 'package:brevia_mobile/recording_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -49,6 +50,17 @@ void main() {
       }
     }
 
+    Future<void> navigate(String label) async {
+      await tester.tap(find.byTooltip(tr(label)).hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> closeConnection() async {
+      Navigator.of(tester.element(find.byType(ConnectionPage))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ConnectionPage), findsNothing);
+    }
+
     await show(const OnboardingGate(child: SizedBox()));
     await capture('ios-welcome');
     await tester.tap(find.text('电脑已安装，开始配对'));
@@ -93,13 +105,16 @@ void main() {
     });
     model.notifyListeners();
     await capture('ios-library');
-    await tester.tap(find.byIcon(Icons.add).first);
+    await tester.tap(find.widgetWithText(FilledButton, tr('新建录音')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepareMeetingPage), findsOneWidget);
     await capture('ios-prepare');
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.link_outlined).last);
+    await navigate('连接电脑');
     await capture('ios-connection');
-    await tester.tap(find.byIcon(Icons.settings_outlined).last);
+    await closeConnection();
+    await navigate('设置');
     await capture('ios-settings');
     await show(MeetingPage(model: model, id: 'visual'));
     await tester.pumpAndSettle();
@@ -131,14 +146,23 @@ void main() {
     await capture('ios-live');
     await tester.tap(find.text('笔记'));
     await capture('ios-live-notes');
-    await tester.tap(find.byTooltip('重点'));
+    // 录音指示持续刷新，菜单转场完成后直接检查目标控件。
+    await tester.tap(find.byTooltip(tr('会议操作')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, tr('重点')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text(tr('保存重点')), findsOneWidget);
     await capture('ios-bookmark');
     await tester.tap(find.byTooltip('取消'));
     await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text(tr('转写')));
+    await tester.pump();
     model.live!['localOnly'] = true;
-    model.inputLevel.value = .55;
     model.live!['snapshot'] = <String, dynamic>{};
     model.notifyListeners();
+    await tester.pump();
+    expect(find.byType(RecordingFocus), findsOneWidget);
     await capture('ios-offline');
     model.live!['localOnly'] = false;
     model.live!['snapshot'] = {
@@ -211,12 +235,11 @@ void main() {
     await tester.pumpWidget(BreviaApp(model: model));
     await tester.pumpAndSettle();
     await capture('ios-aligned-library-empty');
-    await tester.tap(find.byIcon(Icons.link_outlined).last);
-    await tester.pumpAndSettle();
+    await navigate('连接电脑');
     expect(find.text('取消信任此电脑').hitTestable(), findsOneWidget);
     await capture('ios-aligned-connection-long');
-    await tester.tap(find.byIcon(Icons.settings_outlined).last);
-    await tester.pumpAndSettle();
+    await closeConnection();
+    await navigate('设置');
     await capture('ios-aligned-settings');
     model.desktop!.name = 'MacBook Pro';
     model.desktopOnline = true;
@@ -239,18 +262,16 @@ void main() {
       },
     ];
     model.notifyListeners();
-    await tester.tap(find.byIcon(Icons.article_outlined).last);
-    await tester.pumpAndSettle();
+    await navigate('会议');
     await capture('ios-aligned-library');
-    await tester.tap(find.byIcon(Icons.link_outlined).last);
-    await tester.pumpAndSettle();
+    await navigate('连接电脑');
     await capture('ios-aligned-connection');
     model.appearance = 'dark';
     model.notifyListeners();
     await tester.pumpAndSettle();
     await capture('ios-aligned-connection-dark');
-    await tester.tap(find.byIcon(Icons.settings_outlined).last);
-    await tester.pumpAndSettle();
+    await closeConnection();
+    await navigate('设置');
     await capture('ios-aligned-settings-dark');
     model.appearance = 'light';
     await tester.pumpWidget(
@@ -267,11 +288,9 @@ void main() {
         home: Home(model: model),
       ),
     );
-    await tester.tap(find.byIcon(Icons.settings_outlined).last);
-    await tester.pumpAndSettle();
+    await navigate('设置');
     await capture('ios-aligned-settings-large');
-    await tester.tap(find.byIcon(Icons.link_outlined).last);
-    await tester.pumpAndSettle();
+    await navigate('连接电脑');
     await capture('ios-aligned-connection-large');
     await tester.pumpWidget(const SizedBox());
   });

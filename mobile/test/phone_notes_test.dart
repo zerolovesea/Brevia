@@ -12,6 +12,8 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'phone_notes_fixture.dart';
+
 class NotesDesktop extends DesktopConnection {
   NotesDesktop() : super(address: 'https://192.168.1.2', fingerprint: 'test');
   String notes = 'desktop update';
@@ -51,8 +53,9 @@ class NotesDesktop extends DesktopConnection {
 
 void main() {
   const id = 'b46cbe75-c097-436b-9322-55c336203f38';
-  const channel = MethodChannel('plugins.flutter.io/path_provider');
   const share = MethodChannel('dev.fluttercommunity.plus/share');
+  setUp(() => uiLanguage = 'zh');
+  tearDown(() => uiLanguage = 'system');
 
   Future<File> createMeeting(Directory root, {required bool running}) async {
     final dir = await Directory(
@@ -84,24 +87,16 @@ void main() {
     ('completed task and lost notes response', false, false),
   ]) {
     testWidgets('offline Markdown follows a $scenario', (tester) async {
-      uiLanguage = 'zh';
-      final root = (await tester.runAsync(
-        () => Directory.systemTemp.createTemp('brevia-notes-'),
-      ))!;
+      final root = useNotesStorage();
       final messenger = tester.binding.defaultBinaryMessenger;
       String? exported;
-      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
       messenger.setMockMethodCallHandler(share, (call) async {
         final path = (call.arguments['paths'] as List).single as String;
         expect(path, endsWith('.md'));
         exported = File(path).readAsStringSync();
         return 'ok';
       });
-      addTearDown(() async {
-        messenger.setMockMethodCallHandler(channel, null);
-        messenger.setMockMethodCallHandler(share, null);
-        await root.delete(recursive: true);
-      });
+      addTearDown(() => messenger.setMockMethodCallHandler(share, null));
       final host = NotesDesktop()
         ..offlineAfterSnapshot = !move
         ..disconnectAfterSnapshot = disconnect;
@@ -124,20 +119,10 @@ void main() {
           home: MeetingPage(model: model, id: id, initialTab: 1),
         ),
       );
-      Future<void> tick() async {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-      }
-
-      for (
-        var i = 0;
-        i < 30 && find.byType(MarkdownBody).evaluate().isEmpty;
-        i++
-      ) {
-        await tick();
-      }
+      await waitForNotes(
+        tester,
+        () => find.byType(MarkdownBody).evaluate().isNotEmpty,
+      );
       expect(
         tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
         host.notes,
@@ -145,9 +130,7 @@ void main() {
       await tester.tap(find.byTooltip('导出'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, '导出'));
-      for (var i = 0; i < 30 && exported == null; i++) {
-        await tick();
-      }
+      await waitForNotes(tester, () => exported != null);
       expect(exported, host.notes);
       await tester.pumpWidget(const SizedBox.shrink());
       host.offlineAfterSnapshot = host.offline = false;
@@ -164,12 +147,7 @@ void main() {
   test(
     'an unavailable snapshot cannot clear notes or overwrite divergent edits',
     () async {
-      final root = await Directory.systemTemp.createTemp('brevia-notes-');
-      addTearDown(() => root.delete(recursive: true));
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (_) async => root.path);
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final root = useNotesStorage();
       final draft = await createMeeting(root, running: true);
       final host = NotesDesktop()
         ..notes = ''
@@ -204,17 +182,8 @@ void main() {
   testWidgets('phone notes save on background before the debounce fires', (
     tester,
   ) async {
-    uiLanguage = 'zh';
-    final root = (await tester.runAsync(
-      () => Directory.systemTemp.createTemp('brevia-phone-notes-'),
-    ))!;
-    addTearDown(() => root.delete(recursive: true));
-    final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (_) async => root.path);
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final file = File('${root.path}/recordings/$id/phone-notes.json');
+    final file = createNotesDraft(id);
     await tester.runAsync(() async {
-      await file.parent.create(recursive: true);
       await file.writeAsString(
         jsonEncode({'text': '# 标题\n\n**重点**', 'base': ''}),
       );
@@ -237,13 +206,7 @@ void main() {
         home: MeetingPage(model: model, id: id, initialTab: 1),
       ),
     );
-    for (var i = 0; i < 12 && find.text('编辑').evaluate().isEmpty; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-      });
-    }
-    await tester.pump();
+    await waitForNotes(tester, () => find.text('编辑').evaluate().isNotEmpty);
     expect(find.byType(TextField), findsNothing);
     expect(
       tester.widget<MarkdownBody>(find.byType(MarkdownBody)).data,
@@ -267,19 +230,12 @@ void main() {
     expect(export.snapshot['notes'], 'before + last edit');
     expect(export.documentNotesCurrent, false);
     model.didChangeAppLifecycleState(AppLifecycleState.paused);
-    Map? saved;
-    for (var i = 0; i < 12 && saved?['text'] != 'before + last edit'; i++) {
-      await tester.pump();
-      saved = await tester.runAsync(() async {
-        await Future<void>.delayed(const Duration(milliseconds: 30));
-        return jsonDecode(await file.readAsString()) as Map;
-      });
-    }
+    await waitForNotes(
+      tester,
+      () => model.notesFor(model.meetings.single) == 'before + last edit',
+    );
+    expect(savedNoteText(file), 'before + last edit');
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    });
-    expect(saved?['text'], 'before + last edit');
     expect(tester.takeException(), isNull);
   });
 }

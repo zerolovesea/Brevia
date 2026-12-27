@@ -13,7 +13,6 @@ Future<void> verifyMeetingStability(
   required Brightness brightness,
   required double scale,
   required String language,
-  TargetPlatform platform = TargetPlatform.iOS,
   Future<void> Function(String)? capture,
 }) async {
   uiLanguage = language;
@@ -22,7 +21,7 @@ Future<void> verifyMeetingStability(
       MaterialApp(
         key: UniqueKey(),
         debugShowCheckedModeBanner: false,
-        theme: breviaTheme(brightness).copyWith(platform: platform),
+        theme: breviaTheme(brightness),
         locale: Locale(languageCode),
         supportedLocales: languageNames.keys.map(Locale.new).toList(),
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -38,6 +37,8 @@ Future<void> verifyMeetingStability(
     await tester.pump(const Duration(milliseconds: 240));
   }
 
+  const initial = 12096000; // 12:36
+  const later = initial + 16000; // 12:37
   for (final mode in ['online', 'local', 'desktop']) {
     final model = AppModel()
       ..serviceRunning = true
@@ -53,13 +54,11 @@ Future<void> verifyMeetingStability(
       'localOnly': mode == 'local',
       'desktopCapture': mode == 'desktop',
       'connected': true,
-      'samples': 12096000,
-      'count': 100,
-      'uploaded': 100,
+      'samples': initial,
       'inputLevel': .5,
       'marks': <Map<String, dynamic>>[],
       'snapshot': {
-        'samples': 12096000,
+        'samples': initial,
         'segments': [
           {'start_ms': 0, 'text': '保留的转写'},
         ],
@@ -68,7 +67,7 @@ Future<void> verifyMeetingStability(
     await show(MeetingPage(model: model, id: 'stability'));
     final clock = find.descendant(
       of: find.byType(RecordingSignal),
-      matching: find.text('12:36'),
+      matching: find.textContaining(RegExp(r'^12:3[67]$')),
     );
     if (mode != 'online') {
       final scrollable = find.descendant(
@@ -87,25 +86,25 @@ Future<void> verifyMeetingStability(
     final controls = tester.getRect(find.byType(RecordingControls));
     final tabs = mode == 'online' ? tester.getRect(find.text(tr('转写'))) : null;
     final clockTop = mode == 'online' ? null : tester.getTopLeft(clock).dy;
-    for (final (state, connected, count, uploaded) in [
-      ('recording', true, 100, 100),
-      ('paused', true, 100, 100),
-      ('recording', true, 101, 100),
-      ('recording', true, 101, 101),
-      ('recording', false, 102, 101),
-      ('paused', false, 102, 101),
-      ('paused', true, 102, 102),
-      ('recording', true, 103, 102),
-      ('recording', true, 103, 103),
+    // 断连时手机继续录音，重连后电脑侧才追平。本机录音无需模拟网络切换。
+    for (final (state, connected, samples, transferred) in [
+      ('recording', true, initial, initial),
+      ('paused', true, initial, initial),
+      if (mode != 'local') ...[
+        ('recording', false, later, initial),
+        ('paused', false, later, initial),
+        ('paused', true, later, later),
+      ],
+      ('recording', true, later, later),
     ]) {
-      final label = '$mode-$state-$connected-$count-$uploaded';
+      final label = '$mode-$state-$connected-$samples-$transferred';
       model.live!.addAll({
+        'samples': samples,
         'state': state,
         'connected': connected,
-        'count': count,
-        'uploaded': uploaded,
         'inputLevel': state == 'paused' ? 0.0 : .8,
       });
+      model.live!['snapshot']['samples'] = transferred;
       model.notifyListeners();
       await tester.pump(const Duration(milliseconds: 240));
       expect(tester.takeException(), isNull, reason: label);
@@ -133,32 +132,53 @@ Future<void> verifyMeetingStability(
           findsOneWidget,
         );
         expect(find.byType(LinearProgressIndicator), findsNothing);
-        if (brightness == Brightness.dark && state == 'paused') {
-          final red = find.byWidgetPredicate(
-            (w) =>
-                w is RichText &&
-                w.text is TextSpan &&
-                (w.text as TextSpan).children?.any(
-                      (s) =>
-                          s is TextSpan &&
-                          s.text == '● ' &&
-                          s.style?.color == const Color(0xffff3b30),
-                    ) ==
-                    true,
-          );
-          expect(red, findsNothing);
-        }
       } else {
         expect(
           tester.getTopLeft(clock).dy,
           closeTo(clockTop!, .01),
           reason: label,
         );
+        void expectTime(String title, int count) {
+          final column = find
+              .ancestor(of: find.text(tr(title)), matching: find.byType(Column))
+              .first;
+          expect(
+            find.descendant(
+              of: column,
+              matching: find.text(count == initial ? '12:36' : '12:37'),
+            ),
+            findsOneWidget,
+            reason: '$label $title',
+          );
+        }
+
+        expectTime('已存本机', samples);
+        if (mode == 'desktop') {
+          expect(find.text(tr(connected ? '已连接' : '离线')), findsOneWidget);
+          expectTime('已传电脑', transferred);
+        } else {
+          expect(find.text(tr('已传电脑')), findsNothing);
+        }
       }
-      if (capture != null &&
-          (count == 100 || !connected || (count == 103 && uploaded == 103))) {
-        await capture(label);
+      expect(
+        tester.widget<Text>(clock).data,
+        samples == initial ? '12:36' : '12:37',
+      );
+      final signal = find.byType(RecordingSignal);
+      final paused = state == 'paused';
+      final marker = find.descendant(
+        of: signal,
+        matching: find.byIcon(paused ? Icons.pause : Icons.circle),
+      );
+      expect(marker, findsOneWidget, reason: label);
+      if (paused) {
+        expect(
+          tester.widget<Icon>(marker).color,
+          Theme.of(tester.element(signal)).colorScheme.onSurfaceVariant,
+          reason: label,
+        );
       }
+      if (capture != null) await capture(label);
     }
     await tester.pumpWidget(const SizedBox());
     model.dispose();
@@ -189,6 +209,7 @@ Future<void> verifyMeetingStability(
     model.notifyListeners();
     await tester.pump(const Duration(milliseconds: 240));
     expect(tester.takeException(), isNull);
+    expect(find.text(tr(connected ? '已连接' : '离线 · 已保留信任')), findsOneWidget);
     expect(tester.getTopLeft(row), position);
     if (capture != null) await capture('connection-$connected');
   }
@@ -201,33 +222,28 @@ void main() {
     for (final brightness in Brightness.values) {
       for (final scale in [1.0, 2.0]) {
         for (final language in languageNames.keys) {
-          for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
-            testWidgets(
-              '$width ${brightness.name} $scale $language ${platform.name}',
-              (tester) async {
-                tester.view.physicalSize = Size(
-                  width,
-                  width == 320 ? 640 : 852,
-                );
-                tester.view.devicePixelRatio = 1;
-                tester.view.padding = const FakeViewPadding(
-                  top: 59,
-                  bottom: 34,
-                );
-                addTearDown(tester.view.resetPhysicalSize);
-                addTearDown(tester.view.resetDevicePixelRatio);
-                addTearDown(tester.view.resetPadding);
-                addTearDown(() => uiLanguage = 'system');
-                await verifyMeetingStability(
-                  tester,
-                  brightness: brightness,
-                  scale: scale,
-                  language: language,
-                  platform: platform,
-                );
-              },
-            );
-          }
+          testWidgets(
+            '$width ${brightness.name} $scale $language',
+            (tester) async {
+              tester.view.physicalSize = Size(width, width == 320 ? 640 : 852);
+              tester.view.devicePixelRatio = 1;
+              tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+              addTearDown(tester.view.resetPhysicalSize);
+              addTearDown(tester.view.resetDevicePixelRatio);
+              addTearDown(tester.view.resetPadding);
+              addTearDown(() => uiLanguage = 'system');
+              await verifyMeetingStability(
+                tester,
+                brightness: brightness,
+                scale: scale,
+                language: language,
+              );
+            },
+            variant: const TargetPlatformVariant({
+              TargetPlatform.iOS,
+              TargetPlatform.android,
+            }),
+          );
         }
       }
     }
