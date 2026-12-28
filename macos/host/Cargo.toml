@@ -1,6 +1,6 @@
 [package]
 name = "brevia-host"
-version = "2.1.4"
+version = "2.1.5"
 edition = "2021"
 publish = false
 

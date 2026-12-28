@@ -2,9 +2,133 @@
 (() => {
   const releases = [
     {
+      'version': '2.1.5',
+      'date': '2026-12-28',
+      'current': true,
+      'previousVersion': '2.1.4',
+      'contributors': [],
+      'zh': {
+        'summary':
+          '工作区术语库支持导入和导出。现在可以从首页继续回听，长会议的搜索和纪要生成也更流畅。修复了录音恢复、逐字稿校对和 AI 笔记的问题。',
+        'improved': [
+          {
+            'text':
+              '工作区术语库可以用 JSON 文件导入和导出。导入前可预览同名词条，默认保留已有释义。CLI 和 MCP 也支持这两项操作。',
+            'commit': '06f2cf35',
+          },
+          {
+            'text':
+              '从首页继续回听录音，切换工作区时不中断播放。回看长逐字稿时，滚动和字幕跟随更流畅。',
+            'commit': '06f2cf35',
+          },
+          {
+            'text':
+              '在提示词库中搜索、复制和编辑模板。生成长会议纪要时，Brevia 会按模型容量拆分发言，遇到截断只重试受影响的部分。',
+            'commit': '06f2cf35',
+          },
+          {
+            'text': '加快大型会议库的列表加载和搜索。搜索会先确定当前稿，减少对旧版本的重复查询。',
+            'commit': '3d70e620',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              '修复录音分片写入失败后重试可能覆盖已有音频的问题。取消精修后，会议详情会及时恢复可操作状态。',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              '修复重新精修后，旧校对可能套用到其他发言或遮住新内容的问题。已有校对记录会保留。',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              '开启自动加入 AI 笔记后，只有能核对全部原话来源的建议才会自动写入。其余建议留给你确认。',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              '修复短术语误匹配较长单词的问题。编辑或导入期间若释义有变，Brevia 会提示重新核对，避免覆盖最新内容。',
+            'commit': '3c348c18',
+          },
+          {
+            'text': '修复手机后台录音重连时重复发起同步的问题。',
+            'commit': '84faa1db',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              '远程 AI 服务现在必须使用 HTTPS。本机服务仍可使用 HTTP。已有远程 HTTP 配置可以查看和停用，改用 HTTPS 后即可继续使用。',
+            'commit': '3c348c18',
+          },
+        ],
+      },
+      'en': {
+        'summary':
+          'Import and export workspace glossaries and resume playback from the home screen. This update improves search and minutes for long meetings and fixes issues with recording recovery, transcript corrections and AI notes.',
+        'improved': [
+          {
+            'text':
+              'Import and export workspace glossaries as JSON, including through the CLI and MCP. Preview conflicts before importing. Brevia keeps existing definitions by default.',
+            'commit': '06f2cf35',
+          },
+          {
+            'text':
+              'Resume playback from the home screen and keep listening as you switch workspaces. Long transcripts scroll more smoothly and captions stay in sync.',
+            'commit': '06f2cf35',
+          },
+          {
+            'text':
+              'Search, copy and edit prompt templates. For long meetings, Brevia splits the transcript to fit the model and retries only the parts that were cut short.',
+            'commit': '06f2cf35',
+          },
+          {
+            'text':
+              'Load and search large meeting libraries faster. Brevia selects the current transcript before searching to avoid scanning older versions repeatedly.',
+            'commit': '3d70e620',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              'Retrying a failed recording write no longer risks overwriting existing audio. Meeting controls become available again after you cancel refinement.',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              'Fix an issue where an earlier correction could apply to a different passage or hide new text after refinement. Previous corrections are preserved.',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              'With automatic AI notes enabled, Brevia adds a suggestion only when it can locate all the cited passages. Other suggestions stay available for review.',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              'Short terms no longer match inside longer words. If a definition changes while you edit or import it, Brevia asks you to review it again before saving.',
+            'commit': '3c348c18',
+          },
+          {
+            'text':
+              'Fix duplicate sync attempts when a phone reconnects during a background recording.',
+            'commit': '84faa1db',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              'Remote AI services now require HTTPS. Local services can still use HTTP. You can view or disable an existing remote HTTP connection and switch it to HTTPS to keep using it.',
+            'commit': '3c348c18',
+          },
+        ],
+      },
+    },
+    {
       'version': '2.1.4',
       'date': '2026-12-25',
-      'current': true,
       'previousVersion': '2.1.3',
       'contributors': [],
       'zh': {
