@@ -56,12 +56,23 @@
             'text': '修复手机后台录音重连时重复发起同步的问题。',
             'commit': '84faa1db',
           },
+          {
+            'text': '修复切换界面语言后，首页的“导入音频”按钮仍显示中文的问题。',
+            'commit': '0977535c',
+          },
         ],
         'security': [
           {
             'text':
               '远程 AI 服务现在必须使用 HTTPS。本机服务仍可使用 HTTP。已有远程 HTTP 配置可以查看和停用，改用 HTTPS 后即可继续使用。',
             'commit': '3c348c18',
+          },
+        ],
+        'changes': [
+          {
+            'text':
+              '使用 Agent 接口的脚本请通过 devices.list 返回的 mobile.devices 判断手机是否已受信任。已移除始终为真的 libraryAccess 字段。',
+            'commit': '84faa1db',
           },
         ],
       },
@@ -116,12 +127,24 @@
               'Fix duplicate sync attempts when a phone reconnects during a background recording.',
             'commit': '84faa1db',
           },
+          {
+            'text':
+              'The Import audio button on the home screen now follows the selected interface language.',
+            'commit': '0977535c',
+          },
         ],
         'security': [
           {
             'text':
               'Remote AI services now require HTTPS. Local services can still use HTTP. You can view or disable an existing remote HTTP connection and switch it to HTTPS to keep using it.',
             'commit': '3c348c18',
+          },
+        ],
+        'changes': [
+          {
+            'text':
+              'Scripts using the Agent API can check whether a phone is trusted by looking for it in mobile.devices in the devices.list response. The libraryAccess field, which always returned true, has been removed.',
+            'commit': '84faa1db',
           },
         ],
       },
