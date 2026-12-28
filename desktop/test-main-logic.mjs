@@ -759,7 +759,6 @@ const asyncFn = (name) => sourceFn(name, 'async ');
     installError;
   const stopped = [];
   const app = {
-    isPackaged: true,
     async nativeUpdate(operation) {
       if (operation === 'discard') discards++;
       if (operation === 'download') {
@@ -1771,7 +1770,10 @@ const ipcContext = {
   logText: String,
 };
 runInNewContext(
-  mainSource.slice(mainSource.indexOf('function handleIpc('), mainSource.indexOf('const root =')),
+  mainSource.slice(
+    mainSource.indexOf('function handleIpc('),
+    mainSource.indexOf('const packagedRoot ='),
+  ),
   ipcContext,
 );
 ipcContext.handleIpc('summary.config.save', () => 'allowed');

@@ -145,6 +145,15 @@ const { MobileServer } = require('./mobile-server');
       (await call('POST', '/pair', { name: 'test', code: '000000', nonce: 'a'.repeat(32) })).status,
       403,
     );
+    server.approve = async () => false;
+    const denied = await call('POST', '/pair', {
+      name: 'denied',
+      code: pair.pin,
+      nonce: 'b'.repeat(32),
+    });
+    assert.equal(denied.status, 403);
+    assert.equal(server.devices.length, 0);
+    server.approve = options.approve;
     const linked = await call('POST', '/pair', {
       name: 'test',
       code: pair.pin,
@@ -154,9 +163,9 @@ const { MobileServer } = require('./mobile-server');
     const connectedAt = server.status().devices[0].firstConnectedAt;
     assert.ok(Number.isFinite(Date.parse(connectedAt)));
     assert.equal(server.status().devices[0].recordingCount, 0);
-    assert.equal(server.status().devices[0].libraryAccess, true);
+    assert.ok(!('libraryAccess' in server.status().devices[0]));
     const deviceFile = path.join(directory, 'devices.json');
-    assert.equal(JSON.parse(await fs.readFile(deviceFile, 'utf8'))[0].libraryAccess, true);
+    assert.ok(!('libraryAccess' in JSON.parse(await fs.readFile(deviceFile, 'utf8'))[0]));
     const token = linked.body.token;
     assert.equal(
       (await call('POST', '/pair', { name: 'test', code: pair.pin, nonce: 'a'.repeat(32) })).status,
@@ -192,19 +201,12 @@ const { MobileServer } = require('./mobile-server');
       404,
     );
     const secondPair = await server.openPairing();
-    // 旧版电脑审批可能仍传递已移除勾选框的 false 值。
-    server.approve = async () => ({ allowed: true, libraryAccess: false });
     const second = await call('POST', '/pair', {
       name: 'other phone',
       code: secondPair.pin,
       nonce: 'b'.repeat(32),
     });
-    server.approve = options.approve;
     assert.equal(second.status, 200);
-    assert.equal(
-      server.status().devices.find((device) => device.id === second.body.deviceId).libraryAccess,
-      true,
-    );
     assert.equal((await call('GET', '/meetings', null, second.body.token)).body.length, 0);
     assert.equal(
       (await call('GET', `/meetings/${id}/snapshot`, null, second.body.token)).status,
@@ -299,13 +301,15 @@ const { MobileServer } = require('./mobile-server');
     assert.equal(server.sessions.get(id).marks, undefined);
     const legacyDevices = JSON.parse(await fs.readFile(deviceFile, 'utf8'));
     legacyDevices[0].libraryAccess = false;
-    delete legacyDevices[1].libraryAccess;
+    legacyDevices[1].libraryAccess = true;
     await fs.writeFile(deviceFile, JSON.stringify(legacyDevices));
     server = new MobileServer(options);
     await server.init();
-    const migratedDevices = legacyDevices.map((device) => ({ ...device, libraryAccess: true }));
-    assert.deepEqual(server.devices, migratedDevices);
-    assert.deepEqual(JSON.parse(await fs.readFile(deviceFile, 'utf8')), migratedDevices);
+    assert.deepEqual(
+      JSON.parse(await fs.readFile(deviceFile, 'utf8')),
+      legacyDevices,
+      '启动不改写已信任设备',
+    );
     await server.enable();
     clearInterval(server.timer);
     assert.equal((await call('PUT', `/meetings/${id}/chunks`, chunk, token)).body.next, 1);
@@ -705,7 +709,6 @@ const { MobileServer } = require('./mobile-server');
       (await call('GET', '/desktop-meetings/' + captureId + '/snapshot', null, token)).status,
       200,
     );
-    await server.setLibraryAccess(linked.body.deviceId, true);
     assert.equal((await getShared('/snapshot', second.body.token)).status, 200);
     assert.deepEqual(
       (await call('GET', '/desktop-meetings', null, second.body.token)).body.map((row) => row.id),
@@ -811,23 +814,13 @@ const { MobileServer } = require('./mobile-server');
       ).status,
       400,
     );
-    const forgottenBefore = commands.filter((type) => type === 'mobile.proposal.forget').length;
-    const access = await server.setLibraryAccess(linked.body.deviceId, false);
-    assert.equal(
-      access.devices.find((device) => device.id === linked.body.deviceId).libraryAccess,
-      true,
-    );
-    assert.equal(
-      commands.filter((type) => type === 'mobile.proposal.forget').length,
-      forgottenBefore,
-    );
     assert.equal((await getShared('/snapshot')).status, 200);
     assert.equal((await getShared('/audio')).status, 200);
     assert.equal(
       (await call('GET', '/desktop-meetings/' + id + '/snapshot', null, token)).status,
       200,
     );
-    // 兼容入口不能让重启前后的访问权限不一致。
+    // 重启后仍按配对关系授权，取消信任后所有入口立即拒绝。
     await server.disable();
     server = new MobileServer(options);
     await server.init();
@@ -836,10 +829,6 @@ const { MobileServer } = require('./mobile-server');
     clearInterval(server.timer);
     assert.equal((await getShared('/snapshot')).status, 200);
     assert.equal((await getShared('/audio')).status, 200);
-    assert.equal(
-      server.status().devices.find((device) => device.id === linked.body.deviceId).libraryAccess,
-      true,
-    );
     const gate = Promise.withResolvers();
     server.serial(() => gate.promise);
     const revoking = server.revoke(linked.body.deviceId);
@@ -885,7 +874,6 @@ const { MobileServer } = require('./mobile-server');
     assert.equal((await getShared('/snapshot')).status, 401);
     assert.equal((await getShared('/audio')).status, 401);
     assert.equal(server.canAccess(linked.body.deviceId, sharedMeeting.id), false);
-    await assert.rejects(server.setLibraryAccess(linked.body.deviceId, false), /设备不存在/);
     assert.equal((await getShared('/snapshot', second.body.token)).status, 200);
 
     // 离线录音先交付，再由桌面导入；录音繁忙、断线和重启都不要求手机等待转写。

@@ -86,7 +86,6 @@ void main() {
     addTearDown(phone.dispose);
     final refresh = phone.refresh();
     await previous.requested.future;
-    await previous.dispose();
     phone.desktop = null;
     previous.response.complete({'preview': true});
     await refresh;

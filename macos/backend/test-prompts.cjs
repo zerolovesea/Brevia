@@ -79,7 +79,7 @@ test('纪要、笔记和翻译只采用所选正文，内置与复制后的请�
     end_ms: 1000,
   });
   const note = { meeting_id: meeting.id };
-  const connection = { ...note, provider: 'builtin', model: 'hy-mt2-1.8b-q4km', language: 'en' };
+  const connection = { ...note, provider: 'built-in', model: 'hy-mt2-1.8b-q4km', language: 'en' };
   for (const [template, row] of Object.entries(library.templates.summary)) {
     await worker.handlers['summary.generate']({ ...connection, consent: true, template });
     assertBody(row.en);
@@ -172,7 +172,7 @@ test('纪要、笔记和翻译只采用所选正文，内置与复制后的请�
   const generate = (extras = {}) =>
     worker.handlers['summary.generate']({
       meeting_id: other.id,
-      provider: 'builtin',
+      provider: 'built-in',
       model: 'hy-mt2-1.8b-q4km',
       consent: true,
       ...extras,

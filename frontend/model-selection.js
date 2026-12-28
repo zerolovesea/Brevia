@@ -109,7 +109,7 @@
    *
    * 第三项是该语言的推荐角标，口径与首启页一致（都取清单声明的默认）。
    * @param {object} options catalog / language / installed / downloadWord / recommendedWord /
-   *   formatSize / fallbackId。
+   *   formatSize。
    * @returns {Array<[string, string, string]>} [值, 文案, 角标]。
    */
   function refinedModelOptions({
@@ -119,7 +119,6 @@
     downloadWord = '',
     recommendedWord = '',
     formatSize = (bytes) => String(bytes || 0),
-    fallbackId,
   }) {
     const isInstalled = (modelId) => Boolean(installed && installed.has(modelId));
     const recommendedId = declaredDefaultModelId(catalog, language);

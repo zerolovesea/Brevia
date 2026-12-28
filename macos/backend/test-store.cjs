@@ -1830,8 +1830,10 @@ test('检索和统计只读当前稿，列表省略笔记且详情保留原文',
   add('a', 'user', 1, '当前稿');
   add('b', 'postprocess-1', 1, '保留');
   add('removed', 'user', 0, '孤立修改');
-  const saved = store.updateMeeting(id, { notes: '大笔记'.repeat(10000) }, '', true);
-  assert.equal(saved.notes, store.listMeetings()[0].notes);
+  const notes = '大笔记'.repeat(10000);
+  const saved = store.updateMeeting(id, { notes }, '', true);
+  assert.equal(saved.notes, notes);
+  assert.equal(store.getMeeting(id).notes, notes);
   assert.equal(saved.segments.length, 2);
   assert.equal(saved.original_segments.length, 1);
   assert.equal(store.metrics().subtitle_count, 2);
@@ -1839,9 +1841,10 @@ test('检索和统计只读当前稿，列表省略笔记且详情保留原文',
     assert.equal(store.searchMeetings(query).length, 0);
     assert.equal(store.listMeetings({ query }).length, 0);
   }
-  assert.equal(store.searchMeetings('当前稿', true)[0].snippets[0].text, '当前稿');
-  assert.ok(!('notes' in store.searchMeetings('当前稿', true)[0]));
-  assert.ok(!('notes' in store.listMeetings({}, true)[0]));
+  const [match] = store.searchMeetings('当前稿');
+  assert.equal(match.snippets[0].text, '当前稿');
+  assert.ok(!('notes' in match));
+  assert.ok(!('notes' in store.listMeetings()[0]));
   store.run("DELETE FROM segments WHERE meeting_id=? AND version<>'user'", id);
   assert.deepEqual(store.getMeeting(id, true).segments, store.getMeeting(id).current_segments);
   assert.equal(store.searchMeetings('孤立修改').length, 1);
@@ -2343,7 +2346,7 @@ test('嵌套写入失败只撤销内层变动，磁盘清单写入失败不提�
   assert.throws(() => store.finishImportedMeeting(id, 2345), /Disk full/);
   assert.deepEqual(store.getMeeting(id), before);
   assert.equal(store.readManifest(id).closed, false);
-  assert.doesNotThrow(() => store.transaction(() => store.writeStatus(id, 'ready')));
+  assert.doesNotThrow(() => store.transaction(() => store.setStatus(id, 'ready')));
 });
 
 test('同库不同连接的读取能看到最新提交，预览不占用写锁，已删除会议拒绝更新模板', (t) => {

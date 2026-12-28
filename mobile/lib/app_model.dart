@@ -279,10 +279,7 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
     if (disposed || timer != null) return;
     final preferences = await SharedPreferences.getInstance();
     final connection = desktop ?? await DesktopConnection.load();
-    if (disposed) {
-      if (!identical(connection, desktop)) await connection?.dispose();
-      return;
-    }
+    if (disposed) return;
     desktop = connection;
     uiLanguage = preferences.getString('uiLanguage') ?? 'system';
     appearance = preferences.getString('appearance') ?? 'system';
@@ -326,19 +323,22 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
           return;
         }
         unawaited(refreshLibrary());
-        if (serviceRunning) {
-          unawaited(
-            sendCommand({'action': 'reconnect'}).catchError((Object _) {}),
-          );
-        } else {
-          unawaited(desktop?.reconnect() ?? Future.value());
-        }
-        for (final sender in senders.values) {
-          sender.retryAt = DateTime.fromMillisecondsSinceEpoch(0);
-        }
+        retryTransfers();
         unawaited(refresh());
       }
     });
+  }
+
+  void retryTransfers() {
+    if (serviceRunning) {
+      unawaited(sendCommand({'action': 'reconnect'}).catchError((Object _) {}));
+      return;
+    }
+    // HTTPS 按次建立连接，直接唤醒当前录音和待补传任务。
+    for (final sender in [?engine, ...senders.values]) {
+      sender.retryAt = DateTime.fromMillisecondsSinceEpoch(0);
+      unawaited(sender.sync());
+    }
   }
 
   void receive(Object data) {
@@ -1254,7 +1254,6 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
       await connection.save();
       desktop = connection;
       desktopOnline = true;
-      if (!identical(previous, connection)) await previous?.dispose();
       await oldLibrary?.forget();
       await stopDiscovery();
     } finally {
@@ -1273,7 +1272,6 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
         await Future<void>.delayed(Duration(milliseconds: 50));
       }
       await releaseEngines();
-      await desktop?.dispose();
       await vault.delete(key: 'desktop');
       final oldLibrary = _library;
       desktop = null;
@@ -1302,7 +1300,6 @@ class AppModel extends ChangeNotifier with WidgetsBindingObserver {
           await Future<void>.delayed(Duration(milliseconds: 50));
         }
         await releaseEngines();
-        await desktop?.dispose();
       }().catchError((Object e) => debugPrint('Recording cleanup failed: $e')),
     );
     unawaited(stopDiscovery());

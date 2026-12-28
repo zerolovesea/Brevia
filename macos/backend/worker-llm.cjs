@@ -14,7 +14,7 @@ const evidence = require('./meeting-evidence.cjs');
 
 const { topicMinutes } = require('./topic-minutes.cjs');
 
-const local = (payload) => ['built-in', 'builtin'].includes(payload.provider?.toLowerCase());
+const local = (payload) => payload.provider?.toLowerCase() === 'built-in';
 const clock = (ms) =>
   `${String(Math.floor(ms / 60000)).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
 function failure(code, message) {
@@ -288,7 +288,7 @@ function createLLMHandlers(worker) {
           throw failure('error.summary.live_meeting', '实时会议中，结束后再生成会议纪要。');
         if (!payload.consent)
           throw failure('error.sharing_not_confirmed', 'Transcript sharing was not confirmed');
-        const meeting = worker.store.getMeeting(payload.meeting_id, { compact: true });
+        const meeting = worker.store.getMeeting(payload.meeting_id, true);
         const previous = meeting.summary?.data || {};
         const changing = !!(payload.template || payload.summary_snapshot);
         const snapshot = changing
@@ -779,7 +779,7 @@ function createLLMHandlers(worker) {
         )
           return { cancelled: true };
         progress(meeting.id, 100, 'summary.saving');
-        const current = worker.store.getMeeting(meeting.id, { compact: true });
+        const current = worker.store.getMeeting(meeting.id, true);
         const saved = current.summary.data;
         worker.emit('summary.ready', {
           meeting_id: meeting.id,

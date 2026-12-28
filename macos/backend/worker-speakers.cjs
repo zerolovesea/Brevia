@@ -287,12 +287,12 @@ function createSpeakerHandlers(worker) {
         } else {
           store.renameSpeaker(p.meeting_id, p.speaker_id, p.name, p.locked);
         }
-        return store.getMeeting(p.meeting_id, p.compact);
+        return store.getMeeting(p.meeting_id, true);
       }
       const profile = defaultName(p.name) ? null : store.ensureSpeakerProfile(p.name);
       store.renameSpeaker(p.meeting_id, p.speaker_id, p.name, p.locked || false, profile?.id);
       if (profile) worker.emit('speaker-profile.updated', { profile });
-      return store.getMeeting(p.meeting_id, p.compact);
+      return store.getMeeting(p.meeting_id, true);
     }),
     'segment.speaker-profile-sample': managed('segment.speaker-profile-sample', async (p, c) => {
       const profile = await learnSegment(
@@ -309,11 +309,11 @@ function createSpeakerHandlers(worker) {
         profile.name,
       );
       worker.emit('speaker-profile.updated', { profile });
-      return store.getMeeting(p.meeting_id, p.compact);
+      return store.getMeeting(p.meeting_id, true);
     }),
     'segment.speaker': managed('segment.speaker', async (p, c) => {
+      if (defaultName(p.name) && !p.target_speaker_id) return store.getMeeting(p.meeting_id, true);
       const meeting = store.getMeeting(p.meeting_id);
-      if (defaultName(p.name) && !p.target_speaker_id) return meeting;
       store.editableMeeting(p.meeting_id);
       if (!meeting.current_segments.some((s) => s.id === p.segment_id))
         throw new Error('Segment not found');
@@ -340,7 +340,7 @@ function createSpeakerHandlers(worker) {
           null,
           targetId ? null : p.name,
         );
-        return store.getMeeting(p.meeting_id, p.compact);
+        return store.getMeeting(p.meeting_id, true);
       }
       const ids = new Set(store.listSpeakerProfiles().map((s) => s.id));
       let profile = store.ensureSpeakerProfile(p.name);
@@ -359,7 +359,7 @@ function createSpeakerHandlers(worker) {
         profile.name,
       );
       worker.emit('speaker-profile.updated', { profile });
-      return store.getMeeting(p.meeting_id, p.compact);
+      return store.getMeeting(p.meeting_id, true);
     }),
   };
 }

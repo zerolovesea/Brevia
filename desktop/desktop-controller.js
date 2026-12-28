@@ -27,8 +27,6 @@ const desktopPreferencesSchema = z.object({
     .array(z.object({ id: z.string().min(1).max(32767), name: z.string().min(1).max(255) }))
     .default([]),
   autoCapsule: z.boolean().default(true),
-  // 兼容旧偏好文件；胶囊现在固定悬浮，不再提供置顶开关。
-  capsuleOnTop: z.boolean().default(true),
 });
 const desktopStateSchema = z
   .object({
@@ -421,18 +419,8 @@ class DesktopController {
 
   ensureTray() {
     if (this.tray) return;
-    const icon = this.nativeImage.createFromPath(
-      path.join(
-        __dirname,
-        process.platform === 'darwin' ? 'assets/trayTemplate.png' : 'assets/tray.png',
-      ),
-    );
-    if (icon.isEmpty())
-      throw new Error(this.text('error.desktop.icon_unavailable', this.state?.locale));
-    icon.setTemplateImage(process.platform === 'darwin');
-    this.tray = new this.Tray(icon);
+    this.tray = new this.Tray();
     this.tray.setToolTip('Brevia');
-    this.tray.on('double-click', () => this.showMain());
   }
 
   shouldShowCapsule() {
@@ -465,12 +453,10 @@ class DesktopController {
     const wasVisible = Boolean(this.capsule?.isVisible());
     if (this.shouldShowCapsule()) this.showCapsule();
     else this.capsule?.hide();
-    this.capsule?.setAlwaysOnTop(true, 'floating');
     if (wasVisible !== Boolean(this.capsule?.isVisible())) this.updateMenuIfPresent();
   }
 
   updateMenu() {
-    if (this.menuOpen) return;
     const t = (key) => this.text(key, this.state?.locale);
     const run = (action) => () => void this.action(action).catch(this.reportError);
     const state = this.state;
@@ -508,8 +494,6 @@ class DesktopController {
             {
               label: t(playback ? (paused ? '继续' : '暂停') : paused ? '继续录音' : '暂停录音'),
               enabled: state.canPause && !busy && state.phase !== 'failed',
-              accelerator: !playback ? this.preferences.pauseShortcut || undefined : undefined,
-              registerAccelerator: false,
               click: run(playback ? 'playback-pause' : 'pause'),
             },
             ...(!playback
@@ -520,16 +504,12 @@ class DesktopController {
                 playback ? '关闭播放' : state.phase === 'failed' ? '重试保存' : '结束并保存',
               ),
               enabled: !busy,
-              accelerator: !playback ? this.preferences.recordingShortcut || undefined : undefined,
-              registerAccelerator: false,
               click: run(playback ? 'playback-stop' : 'stop'),
             },
           ]
         : [
             {
               label: t('快速录音'),
-              accelerator: this.preferences.recordingShortcut || undefined,
-              registerAccelerator: false,
               click: run('quick'),
             },
             { label: t('开始录音'), click: run('prepare') },
@@ -549,14 +529,7 @@ class DesktopController {
       { type: 'separator' },
       { label: t('退出 Brevia'), click: () => this.app.quit() },
     ];
-    const menu = this.Menu.buildFromTemplate(template);
-    menu.on?.('menu-will-show', () => {
-      this.menuOpen = true;
-    });
-    menu.on?.('menu-will-close', () => {
-      this.menuOpen = false;
-    });
-    this.tray.setContextMenu(menu);
+    this.tray.setContextMenu(template);
     this.tray.setToolTip(active ? `Brevia · ${state.title} · ${t(status)}` : 'Brevia');
     if (process.platform === 'darwin') this.tray.setTitle(state?.phase === 'recording' ? '●' : '');
   }

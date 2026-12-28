@@ -495,8 +495,6 @@ function renderTranscriptSegment({
     textEditable && segmentId
       ? `<div class="segment-copy${textModified ? ' is-modified' : ''}">${textModified ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<textarea class="segment-text-input"${textSaving ? ' disabled' : ''}${textError ? ' aria-invalid="true"' : ''} data-segment-text="${escapeHtml(segmentId)}" rows="1" maxlength="4000" aria-label="${escapeHtml(t('字幕文本'))}">${escapeHtml(text)}</textarea>${textError ? `<small class="segment-edit-error" role="alert">${escapeHtml(textError)}</small>` : ''}${translationLine}</div>`
       : `<div class="segment-copy">${userEdited ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<p>${renderCorrectedTranscript(text, replacementHighlight)}</p>${translationLine}</div>`;
-  // 右键菜单按段落 id 定位：详情页（原始/精修稿）只带顶层 segmentId，实时条目只带 speaker.segmentId。
-  const contextSegmentId = segmentId || speaker.segmentId;
   const segmentToolActions = [
     ...(!live && segmentId && timing && endSeconds > startSeconds
       ? [['play', 'play', '播放此段']]
@@ -509,7 +507,7 @@ function renderTranscriptSegment({
     ...(!historical ? [['profile', 'waveform', '添加到声纹库']] : []),
   ];
   const tools =
-    contextSegmentId && !textEditable
+    segmentId && !textEditable
       ? `<div class="segment-tools" role="group" aria-label="${escapeHtml(t('字幕'))}">${segmentToolActions
           .map(
             ([action, icon, label]) =>
@@ -523,14 +521,12 @@ function renderTranscriptSegment({
     ? escapeHtml(showSpeaker && speaker.name ? formatSpeakerName(speaker) : t('说话人'))
     : '';
   const identity = live
-    ? `${renderSpeakerAvatar(showSpeaker ? speaker : '', palette)}${contextSegmentId ? `<button type="button" class="segment-speaker" data-live-speaker title="${escapeHtml(t('标记说话人'))}">${liveName}</button>` : `<span class="segment-speaker">${liveName}</span>`}`
+    ? `${renderSpeakerAvatar(showSpeaker ? speaker : '', palette)}${segmentId ? `<button type="button" class="segment-speaker" data-live-speaker title="${escapeHtml(t('标记说话人'))}">${liveName}</button>` : `<span class="segment-speaker">${liveName}</span>`}`
     : showSpeaker && speaker.name
       ? speakerMenuTrigger(speaker, palette, 'segment-speaker')
       : '';
-  return `<article class="segment"${contextSegmentId ? ` data-segment-id="${escapeHtml(contextSegmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta"><time>${escapeHtml(time)}</time>${identity}${live ? overlap : ''}${signalBadge}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
+  return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta"><time>${escapeHtml(time)}</time>${identity}${live ? overlap : ''}${signalBadge}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
 }
-/** 渲染会议库中的一行。@param {{tone: string, title: string, meta: string, tags: string[], status: object}} meeting 会议数据。@param {number} index 会议索引。@returns {string} 行标记。 */
-/** 桌面会议导航只展示标题；录音状态保留在标记与可访问名称中。 */
 function renderMeetingMenu({ title, status, deleted = false }, index) {
   const workspaceMenu =
     !deleted && typeof showWorkspaceAssignMenu === 'function'
@@ -549,6 +545,7 @@ function meetingDateLabel(createdAt) {
     : '';
 }
 
+/** 桌面会议导航只展示标题，录音状态保留在标记与可访问名称中。 */
 function renderNavigationMeeting(
   { id, title, tags, status, statusCode, createdAt, deleted = false },
   index,
@@ -1922,11 +1919,6 @@ function renderMeetingSummary({
 function renderStaticViews() {
   document.querySelector('.meeting-list').innerHTML = uiData.meetings
     .map(renderNavigationMeeting)
-    .join('');
-  document.querySelector('#transcript-scroll').innerHTML = uiData.live.transcript
-    .map((entry) =>
-      renderTranscriptSegment({ ...entry, live: true, showSpeaker: Boolean(entry.speaker?.name) }),
-    )
     .join('');
   renderSettingsView();
 }

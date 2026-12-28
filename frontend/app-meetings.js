@@ -3,19 +3,12 @@ function backendMeeting(item) {
   const workspaceId = item.is_example ? '' : item.workspace_id || '';
   return {
     id: item.id,
-    tone: 'violet',
     title: item.title,
     createdAt: item.created_at,
     durationMs: item.duration_ms,
     statusCode: item.status,
-    meta: '',
-    workspaceId: workspaceId,
-    workspace:
-      workspaceId && typeof getWorkspaceName === 'function'
-        ? {
-            name: getWorkspaceName(workspaceId),
-          }
-        : null,
+    workspaceId,
+    workspace: workspaceId ? { name: getWorkspaceName(workspaceId) } : null,
     tags: item.tags,
     status: {},
     deleted: Boolean(item.deleted_at),
@@ -113,7 +106,6 @@ async function refreshBackendMeetings(
         const row = uiData.meetings.find((meeting) => meeting.id === detail.id);
         if (!row || (detail.workspace_id || '') === row.workspaceId) continue;
         detail.workspace_id = row.workspaceId || null;
-        detail.workspace = row.workspace;
       }
     }
     if (!unchanged) appActions.renderMeetingList();

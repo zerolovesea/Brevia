@@ -147,9 +147,6 @@ class MobileServer {
   async init() {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
     this.devices = await readJSON(path.join(this.directory, 'devices.json'), []);
-    // 信任即允许访问电脑会议，保留旧客户端使用的协议字段。
-    if (this.devices.some((device) => device.libraryAccess !== true))
-      await this.saveDevices(this.devices.map((device) => ({ ...device, libraryAccess: true })));
     this.desktopTasks = await readJSON(path.join(this.directory, 'desktop-tasks.json'), {});
     for (const task of Object.values(this.desktopTasks)) {
       if (task.state === 'running')
@@ -338,8 +335,7 @@ class MobileServer {
       name: hostname(),
       addresses,
       fingerprint: this.fingerprint,
-      devices: this.devices.map(({ id, name, firstConnectedAt, libraryAccess }) => ({
-        libraryAccess: libraryAccess === true,
+      devices: this.devices.map(({ id, name, firstConnectedAt }) => ({
         id,
         name,
         firstConnectedAt: firstConnectedAt || null,
@@ -416,18 +412,6 @@ class MobileServer {
       if (owner === id) stream.destroy();
     }
   }
-  setLibraryAccess(id) {
-    return this.serial(async () => {
-      if (!this.devices.some((device) => device.id === id)) throw fail(404, '设备不存在');
-      const devices = this.devices.map((device) =>
-        device.id === id ? { ...device, libraryAccess: true } : device,
-      );
-      await this.saveDevices(devices);
-      // 兼容旧客户端的设置入口；访问权限只随取消信任一起撤回。
-      this.changed();
-      return this.status();
-    });
-  }
   revoke(id) {
     return this.serial(async () => {
       if ([...this.pendingSessions.values()].some((s) => s.owner === id && !s.finished))
@@ -466,16 +450,11 @@ class MobileServer {
       const token = randomBytes(32).toString('hex');
       const id = randomBytes(16).toString('hex');
       await this.serial(async () => {
-        if (
-          (allowed !== true && allowed?.allowed !== true) ||
-          this.pairing !== p ||
-          p.expires < Date.now()
-        )
+        if (allowed !== true || this.pairing !== p || p.expires < Date.now())
           throw fail(403, '电脑未允许连接，请重新配对');
         await this.saveDevices([
           ...this.devices,
           {
-            libraryAccess: true,
             id,
             name: input.name,
             firstConnectedAt: new Date().toISOString(),

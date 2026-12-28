@@ -517,6 +517,9 @@ for (const [dependency, consumer] of [
   ['i18n-runtime.js', 'ui-components.js'],
   ['ui-data.js', 'ui-components.js'],
   ['ui-components.js', 'app.js'],
+  ['workspaces.js', 'app-meetings.js'],
+  ['workspaces.js', 'app.js'],
+  ['transcript-corrections.js', 'app.js'],
   ['changelog.js', 'app.js'],
   ['model-selection.js', 'app.js'],
   ['prompt-library.js', 'prompt-settings.js'],
@@ -1173,6 +1176,7 @@ const meetingCacheStorage = new Map([
 ]);
 const meetingCacheContext = {
   uiData: { meetings: [] },
+  getWorkspaceName: (id) => `Workspace ${id}`,
   window: { brevia: {} },
   activeLibraryNav: 'all-meetings',
   meetingSearch: { value: '' },
@@ -1219,6 +1223,7 @@ assert.deepEqual(
   await current;
   assert.deepEqual(draws, ['cached,new']);
   assert.equal(context.currentMeetingDetail.workspace_id, 'new-workspace');
+  assert.equal(context.uiData.meetings[0].workspace.name, 'Workspace new-workspace');
   assert.ok(context.uiData.meetings.every((entry) => entry.hasSummary));
   assert.ok(
     JSON.parse(meetingCacheStorage.get('brevia-meetings-v1')).meetings.every(
@@ -1530,16 +1535,18 @@ assert.match(
   '工具条预留宽度随可用操作数量变化',
 );
 assert.doesNotMatch(editingSegment, /data-segment-tool="(?:play|translate)"/);
-assert.doesNotMatch(
-  componentContext.renderTranscriptSegment({
-    time: '00:12',
-    startSeconds: 12,
-    endSeconds: 18,
-    speaker: { name: 'A', segmentId: 'live-1' },
-    text: '第一句',
-  }),
-  /data-segment-tool="(?:play|translate)"/,
-);
+const liveSegment = componentContext.renderTranscriptSegment({
+  time: '00:12',
+  startSeconds: 12,
+  endSeconds: 18,
+  speaker: { name: 'A' },
+  text: '第一句',
+  segmentId: 'live-1',
+  live: true,
+});
+assert.doesNotMatch(liveSegment, /data-segment-tool="(?:play|translate)"/);
+assert.match(liveSegment, /data-segment-id="live-1"/);
+assert.match(playableSegment, /data-segment-id="seg-1"/);
 assert.doesNotMatch(
   componentContext.renderTranscriptSegment({
     time: '00:12',
@@ -2340,7 +2347,10 @@ assert.match(
   /event\.target\.closest\('input, textarea, \[data-rename-meeting\]'\)\) return/,
 );
 assert.doesNotMatch(text(js), /meeting-category/);
-assert.match(text(uiData), /const uiData/);
+const initialUiData = runInNewContext(`${text(uiData)}; uiData`);
+assert.equal(initialUiData.detail.transcript.length, 0);
+assert.equal(initialUiData.detail.refinedTranscript.length, 0);
+assert.deepEqual(Object.keys(initialUiData.detail.summary), []);
 assert.doesNotMatch(
   text(uiData),
   /models: \[/,
@@ -4899,9 +4909,6 @@ assert.match(text(components), /preferences-destinations/);
 assert.match(text(components), /class="transcript-body"/);
 assert.match(text(components), /data-start=/);
 assert.match(text(components), /data-segment-id=/);
-// 详情页精修稿只带顶层 segmentId（speaker.segmentId 在精修稿里是 undefined），
-// 右键注册声纹依赖 article 上的 data-segment-id，必须保留这个兜底。
-assert.match(text(components), /segmentId \|\| speaker\.segmentId/);
 assert.match(text(components), /class="segment-copy"/);
 assert.match(text(js), /segmentContextMenu/);
 assert.match(text(js), /addProfileSample/);
@@ -6746,6 +6753,8 @@ assert.equal(
   const scheduled = new Set();
   const searchContext = {
     homeResults: { hidden: true },
+    locale: 'en',
+    BreviaI18n: { localeTag: () => 'en-US' },
     activeLibraryNav: 'all-meetings',
     activeView: 'detail',
     searchRequestId: 0,
@@ -6781,6 +6790,7 @@ assert.equal(
   runInNewContext(
     [
       'scheduleMeetingSearch',
+      'highlightSearchMatch',
       'updateSearchPopup',
       'closeSearchPopup',
       'positionSearchPopup',
@@ -6806,11 +6816,14 @@ assert.equal(
   pending = searchContext.updateSearchPopup();
   const staleError = rejectSearch;
   const newest = searchContext.updateSearchPopup();
-  resolveSearch([]);
+  resolveSearch([
+    { id: 'result', title: 'New meeting', created_at: '2026-03-04T12:00:00', duration_ms: 120000 },
+  ]);
   await newest;
   staleError(new Error('old search failed'));
   await pending;
   assert.equal(panel.hidden, false);
+  assert.match(panel.innerHTML, /Mar 4 · 2 分钟/);
   assert.equal(panel.open, true, '搜索结果进入顶层，不能被窄导航容器裁剪');
   assert.equal(panel.style.left, '66px');
   assert.equal(panel.style.top, '112px', '空间不足时保持浮层位于视口内');
@@ -8058,10 +8071,9 @@ runInNewContext(
   advancedContext,
 );
 const advancedSettings = JSON.parse(await readFile('../backend/settings.json', 'utf8'));
-const commonInactive = ['boundary_tail_seconds', 'speaker_change_detection', 'num_speakers'];
 const advancedMetadata = {
   vad_runtime: 'sherpa-onnx==1.13.8',
-  inactive_fields: commonInactive,
+  inactive_fields: [],
   speech_cap_minimum: 1,
   speech_cap_default_seconds: 22,
   speech_window_seconds: 512 / 16000,
@@ -8080,7 +8092,6 @@ const mlxMetadata = {
   ...advancedMetadata,
   vad_runtime: 'mlx-audio',
   inactive_fields: [
-    ...commonInactive,
     'quiet_speech_min_seconds',
     'quiet_speech_max_seconds',
     'quiet_speech_level_ratio',
@@ -8094,17 +8105,11 @@ assert.match(mlxAdvanced, /name="live_asr.quiet_speech_recovery"[^>]*min="0" max
 assert.match(advancedMarkup, /name="audio.sample_rate"[^>]*readonly[^>]*value="16000"/);
 assert.match(advancedMarkup, /name="vad.zh.threshold"[^>]*min="0" max="1" step="any"/);
 assert.match(advancedMarkup, /name="audio.chunk_seconds"[^>]*min="1" step="1"/);
-for (const key of commonInactive) assert.ok(!advancedMarkup.includes(`name="diarization.${key}"`));
 assert.ok(mlxAdvanced.includes(advancedContext.advancedSettingCopy.zh.mlxQuietHint));
 assert.ok(!advancedMarkup.includes(advancedContext.advancedSettingCopy.zh.mlxQuietHint));
 assert.ok(advancedMarkup.includes(advancedContext.advancedSettingCopy.zh.defaultSilenceHint));
 assert.ok(
-  advancedContext
-    .renderAdvancedSettings(advancedSettings, {
-      ...advancedMetadata,
-      diarization_chunk_floor_ms: 60000,
-    })
-    .includes(advancedContext.advancedSettingCopy.zh.windowsChunkHint),
+  advancedMarkup.includes(advancedContext.advancedSettingCopy.zh.hints.diarization_chunk_ms),
 );
 const advancedPaths = [...advancedMarkup.matchAll(/name="([^"]+)"/g)].map((match) => match[1]);
 const leafPaths = (node, prefix = '') =>
@@ -8113,9 +8118,7 @@ const leafPaths = (node, prefix = '') =>
   );
 assert.deepEqual(
   advancedPaths.sort(),
-  leafPaths(advancedSettings)
-    .filter((path) => !commonInactive.includes(path.split('.').at(-1)))
-    .sort(),
+  leafPaths(advancedSettings).sort(),
   'only effective settings are rendered, preserving their original paths',
 );
 assert.match(
@@ -8128,7 +8131,12 @@ assert.match(
   /advanced-settings-subgroup/,
   'nested settings get their own subheading',
 );
-for (const key of Object.keys(advancedContext.advancedSettingCopy.zh.fields)) {
+const advancedKeys = [...new Set(advancedPaths.map((path) => path.split('.').at(-1)))].sort();
+for (const copy of Object.values(advancedContext.advancedSettingCopy)) {
+  assert.deepEqual(Object.keys(copy.fields).sort(), advancedKeys);
+  assert.deepEqual(Object.keys(copy.hints).sort(), advancedKeys);
+}
+for (const key of advancedKeys) {
   for (const code of ['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
     assert.ok(
       advancedContext.advancedSettingCopy[code].fields[key],
@@ -8138,7 +8146,7 @@ for (const key of Object.keys(advancedContext.advancedSettingCopy.zh.fields)) {
     assert.ok(hint?.length > 10, `missing ${code} explanation for ${key}`);
     advancedContext.locale = code;
     const markup = advancedContext.renderAdvancedSettings(advancedSettings, advancedMetadata);
-    if (!commonInactive.includes(key)) assert.ok(markup.includes(hint));
+    assert.ok(markup.includes(hint));
     const mlxMarkup = advancedContext.renderAdvancedSettings(advancedSettings, mlxMetadata);
     assert.ok(mlxMarkup.includes(advancedContext.advancedSettingCopy[code].mlxQuietHint));
     assert.ok(mlxMarkup.includes(advancedContext.advancedSettingCopy[code].defaultSilenceHint));
@@ -8295,6 +8303,11 @@ const viewA = viewNode('a-view'),
 let visibleView = viewA;
 const navigationContext = {
   meetingTabs: { remember() {}, sync() {} },
+  correctionDraft: null,
+  correctionPanelState: null,
+  uiData: { detail: {} },
+  closeCorrectionPanel() {},
+  closeSegmentProfilePanel() {},
   closeSegmentContextMenu() {},
   closeSearchPopup() {},
   closeMeetingPopovers() {},
@@ -8429,7 +8442,10 @@ const liveCacheContext = {
   floatingCaptionMode: null,
   latestLiveSegmentId: null,
   document: { createElement: () => ({ content: { firstElementChild: liveElement() } }) },
-  renderTranscriptSegment: () => '',
+  renderTranscriptSegment: ({ segmentId, live }) => {
+    assert.ok(live && segmentId, '实时字幕必须保留可定位的段落 ID');
+    return '';
+  },
   transcript: { querySelectorAll: () => [], insertBefore() {} },
 };
 const liveRenderStart = summaryAppSource.indexOf('  const renderLiveEvent = ');
@@ -8502,7 +8518,7 @@ assert.doesNotMatch(
       liveCacheContext.liveSegmentData.clear();
       liveCacheContext.latestLiveSegmentId = null;
     },
-    renderSegmentData: (segment) => segment,
+    renderSegmentData: (segment) => ({ ...segment, segmentId: segment.id }),
     liveNotesEditor: { setMarkdown() {}, getMarkdown: () => 'Keep these notes' },
   });
   liveCacheContext.transcript.children = restoredNodes;
@@ -10828,7 +10844,6 @@ for (const failure of ['notes', 'request', null]) {
   const data = localeContext.window.BreviaLocaleData;
   const keys = [
     'error.recording.start_busy',
-    'error.desktop.icon_unavailable',
     'error.desktop.session_changed',
     'error.desktop.window_unavailable',
     'error.desktop.action_pending',

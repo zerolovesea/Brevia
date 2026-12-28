@@ -38,7 +38,6 @@ Object.assign(app, {
   relaunch() {
     this.restartRequested = true;
   },
-  isPackaged: true,
   getPath(key) {
     if (key === 'home') return os.homedir();
     if (key === 'userData' && process.platform === 'linux') {
@@ -56,7 +55,6 @@ Object.assign(app, {
   },
   getVersion: () => version,
   getLocale: () => Intl.DateTimeFormat().resolvedOptions().locale,
-  whenReady: () => Promise.resolve(),
   quit() {
     const event = {
       preventDefault() {
@@ -92,7 +90,6 @@ class NativeWindow extends EventEmitter {
           event: channel === 'brevia:event' ? value : { type: channel, payload: value },
           target: this.label,
         }),
-      getURL: () => this.webContents.mainFrame?.url,
       setZoomFactor: (factor) => this.call('setZoom', { factor }),
       isCrashed: () => Boolean(this.crashed),
     });
@@ -203,9 +200,8 @@ class NativeWindow extends EventEmitter {
   }
 }
 
-class Tray extends EventEmitter {
+class Tray {
   constructor() {
-    super();
     currentTray = this;
     this.actions = new Map();
   }
@@ -301,7 +297,7 @@ function receiveHost(message) {
       }
       break;
     case 'screen.workArea':
-      display = message.bounds || message.workArea;
+      display = message.bounds;
       break;
     case 'tray.click':
       currentTray?.actions.get(message.id)?.();
@@ -401,18 +397,16 @@ module.exports = {
   printPDF: async (path) => Buffer.from(await native('window.printPDF', { path }), 'base64'),
   ipcMain: { handle: (name, fn) => callbacks.set(name, fn) },
   screen: {
-    getPrimaryDisplay: () => ({ id: 1, workArea: display, workAreaSize: display }),
+    getPrimaryDisplay: () => ({ id: 1, workArea: display }),
     getDisplayMatching: () => ({ id: 1, workArea: display }),
   },
   protocol: { handle: (scheme, fn) => protocols.set(scheme, fn) },
   dialog: {
-    showOpenDialog: (...args) => native('dialog.open', args.at(-1)),
-    showSaveDialog: (...args) => native('dialog.save', args.at(-1)),
-    showMessageBox: (...args) => native('dialog.message', args.at(-1)),
+    showOpenDialog: (options) => native('dialog.open', options),
+    showSaveDialog: (options) => native('dialog.save', options),
+    showMessageBox: (options) => native('dialog.message', options),
     showErrorBox: (title, message) => notify('dialog.message', { title, message, buttons: ['OK'] }),
   },
-  nativeImage: { createFromPath: () => ({ isEmpty: () => false, setTemplateImage() {} }) },
-  Menu: { buildFromTemplate: (template) => template },
   clipboard: { writeText: (text) => native('shell.copyText', { text }) },
   shell: {
     showItemInFolder: (path) => native('shell.showItem', { path }),

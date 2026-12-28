@@ -630,7 +630,6 @@ async function persistMeetingWorkspace(meetingId, workspaceId) {
 
   if (currentMeetingDetail?.id === meetingId) {
     currentMeetingDetail.workspace_id = workspaceId || null;
-    currentMeetingDetail.workspace = meeting?.workspace || null;
   }
   appActions.meetingMoved(meetingId, workspaceId);
   collapsedSidebarWorkspaces.delete(workspaceId);

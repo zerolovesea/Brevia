@@ -5,8 +5,6 @@ const {
   dialog,
   ipcMain,
   globalShortcut,
-  Menu,
-  nativeImage,
   nativeAudio,
   Tray,
   powerMonitor,
@@ -121,8 +119,7 @@ function handleIpc(channel, callback) {
   });
 }
 
-const root = path.join(__dirname, '..');
-const packagedRoot = app.isPackaged ? process.resourcesPath : root;
+const packagedRoot = process.resourcesPath;
 const { configuredSummaryProvider } = require(
   path.join(packagedRoot, 'frontend', 'summary-providers.js'),
 );
@@ -135,9 +132,7 @@ const desktop = new DesktopController({
   platform: {
     app,
     NativeWindow,
-    Menu,
     Tray,
-    nativeImage,
     screen,
     globalShortcut,
     nativeAudio,
@@ -809,24 +804,10 @@ class WorkerClient {
       throw Object.assign(new Error('Wait for data cleanup to finish'), {
         code: 'error.tasks.running',
       });
-    // 桌面只展示当前稿及原稿。直接调用后端的导出与学习任务仍可读取完整数据。
-    if (
-      [
-        'meeting.update',
-        'meeting.restore',
-        'meeting.list',
-        'meeting.search',
-        'speaker.rename',
-        'segment.speaker',
-        'segment.speaker-profile-sample',
-      ].includes(type)
-    )
-      value.payload.compact = true;
     const requestId = `cmd-${++this.sequence}`;
     return new Promise((resolve, reject) => {
       let pages;
       if (['glossary.list', 'glossary.update', 'glossary.export'].includes(type)) {
-        value.glossary_pages = true;
         pages =
           type === 'glossary.export'
             ? { entries: [] }
@@ -1468,25 +1449,22 @@ function registerIpc() {
   const agentSettings = () => {
     const cli =
       process.platform === 'darwin'
-        ? path.join(process.resourcesPath, 'control/brevia')
+        ? path.join(packagedRoot, 'control/brevia')
         : process.platform === 'linux'
           ? '/usr/bin/brevia'
-          : path.resolve(process.resourcesPath, '../brevia.cmd');
+          : path.resolve(packagedRoot, '../brevia.cmd');
     const mcp =
       process.platform === 'darwin'
         ? { command: cli, args: ['mcp'] }
         : {
             command: process.execPath,
-            args: [path.join(process.resourcesPath, 'control/brevia.cjs'), 'mcp'],
+            args: [path.join(packagedRoot, 'control/brevia.cjs'), 'mcp'],
           };
     mcp.env = { ...mcp.env, BREVIA_DATA_DIR: dataDir() };
     return {
       ...agentService.getSettings(),
       cli_path: cli,
-      skill_path: path.join(
-        app.isPackaged ? process.resourcesPath : root,
-        'skills/brevia/SKILL.md',
-      ),
+      skill_path: path.join(packagedRoot, 'skills/brevia/SKILL.md'),
       mcp,
     };
   };
@@ -1501,7 +1479,7 @@ function registerIpc() {
       throw new Error('Select a meeting application first');
     return desktop.save(payload);
   });
-  handleIpc('desktop.meeting-app', async (event, payload) => {
+  handleIpc('desktop.meeting-app', async (_, payload) => {
     const { remove } = z
       .object({ remove: z.string().min(1).max(32767).optional() })
       .strict()
@@ -1510,7 +1488,7 @@ function registerIpc() {
     const mac = process.platform === 'darwin';
     const locale = desktop.state?.locale || app.getLocale().split('-')[0];
     const title = translate('添加会议应用', locale);
-    const selection = await dialog.showOpenDialog(NativeWindow.fromWebContents(event.sender), {
+    const selection = await dialog.showOpenDialog({
       title,
       properties: ['openFile'],
       defaultPath: mac ? '/Applications' : undefined,
@@ -1660,18 +1638,11 @@ function registerIpc() {
       .object({
         id: z.string().uuid(),
         allowed: z.boolean(),
-        libraryAccess: z.boolean().default(false),
       })
       .parse(payload);
     if (mobileApproval?.id !== value.id) throw new Error('配对请求已过期');
-    mobileApproval.resolve(value.allowed && { allowed: true, libraryAccess: value.libraryAccess });
+    mobileApproval.resolve(value.allowed);
     return { saved: true };
-  });
-  handleIpc('mobile.access', (_, payload) => {
-    const { id, enabled } = z
-      .object({ id: z.string().regex(/^[a-f0-9]{32}$/), enabled: z.boolean() })
-      .parse(payload);
-    return mobileServer.setLibraryAccess(id, enabled);
   });
   handleIpc('mobile.proposals', () => mobileServer.proposals());
   handleIpc('mobile.resolve-proposal', (_, payload) =>
@@ -1945,8 +1916,8 @@ function registerIpc() {
   } = require('./agent-contract.cjs');
   const glossaryFilters = [{ name: 'JSON', extensions: ['json'] }];
   handle('glossary.import', agentSchemas['glossary.import']);
-  handleIpc('glossary.pick', async (event) => {
-    const pick = await dialog.showOpenDialog(NativeWindow.fromWebContents(event.sender), {
+  handleIpc('glossary.pick', async () => {
+    const pick = await dialog.showOpenDialog({
       filters: glossaryFilters,
       properties: ['openFile'],
     });
@@ -1964,8 +1935,8 @@ function registerIpc() {
       throw new Error('error.glossary_file_format');
     }
   });
-  handleIpc('glossary.template', async (event) => {
-    const pick = await dialog.showSaveDialog(NativeWindow.fromWebContents(event.sender), {
+  handleIpc('glossary.template', async () => {
+    const pick = await dialog.showSaveDialog({
       filters: glossaryFilters,
       defaultPath: 'glossary-template.json',
     });
@@ -1978,7 +1949,7 @@ function registerIpc() {
     await writeAtomicFile(pick.filePath, template.text);
     return true;
   });
-  handleIpc('glossary.export', async (event, payload) => {
+  handleIpc('glossary.export', async (_, payload) => {
     const target = agentSchemas['glossary.export'].parse(payload);
     const data = await worker.request('glossary.export', target);
     const files = glossaryFiles(data.entries);
@@ -1986,7 +1957,7 @@ function registerIpc() {
     let saved = 0;
     for (const [index, file] of files.entries()) {
       const suffix = files.length > 1 ? `-${index + 1}-of-${files.length}` : '';
-      const pick = await dialog.showSaveDialog(NativeWindow.fromWebContents(event.sender), {
+      const pick = await dialog.showSaveDialog({
         filters: glossaryFilters,
         defaultPath: `glossary${suffix}.json`,
       });
@@ -2543,7 +2514,7 @@ function registerIpc() {
   handleIpc('meeting.markdown-target', (_, payload) =>
     markdownTarget(dataDir(), recordingsDir(), id.parse(payload).meeting_id),
   );
-  handleIpc('meeting.sync-markdown', async (event, payload) => {
+  handleIpc('meeting.sync-markdown', async (_, payload) => {
     const { meeting_id, mode } = id
       .extend({ mode: z.enum(['sync', 'choose', 'copy']) })
       .parse(payload);
@@ -2553,7 +2524,7 @@ function registerIpc() {
       () => worker.request('meeting.markdown-note', { meeting_id }),
       mode,
       async (defaultPath) => {
-        const result = await dialog.showOpenDialog(NativeWindow.fromWebContents(event.sender), {
+        const result = await dialog.showOpenDialog({
           properties: ['openDirectory', 'createDirectory'],
           defaultPath: defaultPath || undefined,
         });
@@ -2960,7 +2931,7 @@ function registerIpc() {
   handleIpc('floating-caption.set-always-on-top', (_, payload) => {
     const value = z.object({ alwaysOnTop: z.boolean() }).parse(payload ?? {});
     if (floatingCaptionWindow && !floatingCaptionWindow.isDestroyed()) {
-      floatingCaptionWindow.setAlwaysOnTop(value.alwaysOnTop, 'screen-saver');
+      floatingCaptionWindow.setAlwaysOnTop(value.alwaysOnTop);
     }
     return value.alwaysOnTop;
   });
@@ -2971,7 +2942,7 @@ function checkForUpdate() {
 }
 
 async function installUpdate() {
-  if (!['darwin', 'win32', 'linux'].includes(process.platform) || !app.isPackaged) return false;
+  if (!['darwin', 'win32', 'linux'].includes(process.platform)) return false;
 
   const requireIdle = async () => {
     const modelsIdle = await worker.request('models.can-relocate');
@@ -3037,7 +3008,7 @@ async function installUpdate() {
 }
 
 function createWindow() {
-  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  const { width, height } = screen.getPrimaryDisplay().workArea;
   const windowScale = Math.min(0.9, width / 1280, height / 800);
   const window = new NativeWindow({
     width: Math.round(1280 * windowScale),
@@ -3248,7 +3219,7 @@ async function closeFloatingCaption() {
 app.on('host-disconnected', () => {
   for (const client of [worker, refinementWorker]) stopProcess(client.process);
 });
-app.whenReady().then(async () => {
+async function startDesktop() {
   let agentRecording;
   try {
     agentService = new AgentService({
@@ -3440,7 +3411,7 @@ app.whenReady().then(async () => {
       createWindow();
     }
   });
-});
+}
 let quittingAfterMeetingStop = false;
 let quitRequested = false;
 let installingUpdate = false;
@@ -3477,7 +3448,7 @@ powerMonitor.on('suspend', () => {
   void stopActiveMeetingForSleep();
 });
 app.on('before-quit', (event) => {
-  // Squirrel 尚在准备时不能让普通退出隐式安装，只有系统确认的更新退出才可放行。
+  // 更新准备期间阻止普通退出，等待安装流程确认。
   if (app.preparingUpdate && !installingUpdate) {
     event.preventDefault();
     return;
@@ -3509,7 +3480,7 @@ app.on('before-quit', (event) => {
         const quitMeetingId = desktop.state?.meetingId;
         let confirmed;
         if (rendererCrashed || !desktop.state) {
-          const result = await dialog.showMessageBox(desktop.mainWindow, {
+          const result = await dialog.showMessageBox({
             type: 'question',
             title: t('退出 Brevia'),
             message: t('结束录音并退出 Brevia？'),
@@ -3537,12 +3508,9 @@ app.on('before-quit', (event) => {
     }
   })();
 });
-app.on('window-all-closed', () => {
-  // macOS 原生更新会先关闭全部窗口，再由 Squirrel 决定重启或报告错误。
-  if (!installingUpdate) app.quit();
-});
-
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   void agentService?.close();
 });
+
+void startDesktop();

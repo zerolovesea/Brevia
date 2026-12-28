@@ -161,44 +161,30 @@ function applyBackendDetail(meeting) {
   uiData.detail.translationPending = isMeetingTranslationPending(meeting.id);
   // 编辑中的笔记以本地草稿为准，不覆盖；非编辑状态同步服务器最新值。
   if (!sameDetail || !uiData.detail.notesEditing) uiData.detail.notes = meeting.notes || '';
-  const summary =
-    (summaryGeneratingMeetingId === meeting.id && summaryDraftProgress?.draft_summary) ||
-    meeting.summary?.data;
-  uiData.detail.acceptedClaims = meeting.accepted_claims || [];
-  const summaryBlocked = meetingActive;
   const summaryGenerating = summaryGeneratingMeetingId === meeting.id;
-  uiData.detail.summary = summary?.markdown
-    ? {
-        ...summary,
-        hasFull: true,
-        blocked: summaryBlocked,
-        generating: summaryGenerating,
-      }
-    : {
-        title: '',
-        sections: [],
-        empty: true,
-        blocked: summaryBlocked,
-        generating: summaryGenerating,
-      };
+  const summary =
+    (summaryGenerating && summaryDraftProgress?.draft_summary) || meeting.summary?.data;
+  uiData.detail.acceptedClaims = meeting.accepted_claims || [];
+  uiData.detail.summary = {
+    ...(summary?.markdown ? summary : {}),
+    blocked: meetingActive,
+    generating: summaryGenerating,
+    waitingModels: appActions.summaryWaitState(meeting.id),
+  };
   if (summaryGenerating) uiData.detail.summary.progress = summaryDraftProgress;
-  uiData.detail.summary.waitingModels =
-    'summaryWaitState' in appActions && appActions.summaryWaitState(meeting.id);
   const heading = document.querySelector('#detail-view .detail-head h1');
   heading.textContent = meeting.title;
   heading.title = meeting.title;
   document.querySelector('#detail-view > .back').title = t('返回会议库');
-  const date = meeting.meeting_date || (!('meeting_date' in meeting) && meeting.created_at);
+  const date = meeting.meeting_date;
   const dateLabel = date
-    ? new Date(meeting.meeting_date ? date + 'T12:00:00' : date).toLocaleDateString(
-        BreviaI18n.localeTag(locale),
-        { year: 'numeric', month: '2-digit', day: '2-digit' },
-      )
+    ? new Date(date + 'T12:00:00').toLocaleDateString(BreviaI18n.localeTag(locale), {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      })
     : t('确认会议日期');
-  const dateField =
-    'meeting_date' in meeting
-      ? `<label class="review-date" title="${escapeHtml(t('确认会议日期'))}">${escapeHtml(dateLabel)}<input type="date" data-review-date value="${escapeHtml(meeting.meeting_date || '')}" aria-label="${escapeHtml(t('确认会议日期'))}" /></label>`
-      : escapeHtml(dateLabel);
+  const dateField = `<label class="review-date" title="${escapeHtml(t('确认会议日期'))}">${escapeHtml(dateLabel)}<input type="date" data-review-date value="${escapeHtml(date || '')}" aria-label="${escapeHtml(t('确认会议日期'))}" /></label>`;
   document.querySelector('#detail-meta').innerHTML =
     `<span>${dateField}</span><span>${interfaceIcon('clock')}${Math.max(1, Math.round((meeting.duration_ms || 0) / 60000))} ${escapeHtml(t('分钟'))}</span><span>${interfaceIcon('folder')}${escapeHtml(getWorkspaceName(meeting.workspace_id || ''))}</span>`;
   progress.max = Math.max(1, Math.ceil(meeting.duration_ms / 1000));

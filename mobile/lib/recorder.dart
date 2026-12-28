@@ -72,7 +72,6 @@ class RecordingEngine {
   StreamSubscription<Uint8List>? audio;
   StreamSubscription<RecordState>? states;
   Timer? timer;
-  StreamSubscription<bool>? connectionEvents;
   Future<void> disk = Future.value();
   List<int> pending = [];
   int queuedAudioBytes = 0;
@@ -84,17 +83,8 @@ class RecordingEngine {
   String? error;
   int failures = 0;
   DateTime retryAt = DateTime.fromMillisecondsSinceEpoch(0);
-  RecordingEngine(this.store, this.connection, this.onChanged) {
-    connectionEvents = connection?.available.stream.listen((online) {
-      if (!online) {
-        connected = false;
-        publish();
-        return;
-      }
-      retryAt = DateTime.fromMillisecondsSinceEpoch(0);
-      unawaited(sync());
-    });
-  }
+  RecordingEngine(this.store, this.connection, this.onChanged);
+
   Future<void> write(Future<void> Function() fn) {
     final next = disk.then((_) => fn());
     disk = next.catchError((Object e) {
@@ -332,10 +322,6 @@ class RecordingEngine {
         case 'ui-language':
           uiLanguage = value['language'];
           activityStatus = null;
-        case 'reconnect':
-          retryAt = DateTime.fromMillisecondsSinceEpoch(0);
-          await connection?.reconnect();
-          break;
         case 'address':
           DesktopConnection.endpoint(value['address']);
           connection?.address = value['address'];
@@ -388,7 +374,7 @@ class RecordingEngine {
           });
           store.meta['marks'] = marks;
           await write(store.save);
-        case 'retry':
+        case 'reconnect':
           retryAt = DateTime.fromMillisecondsSinceEpoch(0);
       }
       publish();
@@ -565,7 +551,6 @@ class RecordingEngine {
   Future<void> dispose() async {
     if (disposed) return;
     timer?.cancel();
-    await connectionEvents?.cancel();
     disposed = true;
     try {
       await commands;
@@ -653,7 +638,6 @@ class RecordingTask extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     await engine?.dispose();
-    await engine?.connection?.dispose();
   }
 
   @override

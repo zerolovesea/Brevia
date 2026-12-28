@@ -67,14 +67,14 @@ try {
     seed_ms,
     db_bytes: pageBytes * store.one('PRAGMA page_count').page_count,
     list: measure(
-      () => store.listMeetings({}, true),
+      () => store.listMeetings(),
       (rows) => {
         assert.equal(rows.length, 100);
         assert.ok(rows.every((m) => m.speaker_count === 6));
       },
     ),
     search: measure(
-      () => store.searchMeetings('unique', true),
+      () => store.searchMeetings('unique'),
       (rows) => {
         assert.equal(rows.length, 100);
         assert.ok(
@@ -83,7 +83,7 @@ try {
       },
     ),
     frequent: measure(
-      () => store.searchMeetings('sentence', true),
+      () => store.searchMeetings('sentence'),
       (rows) => {
         assert.equal(rows.length, 100);
         assert.ok(rows.every((m) => m.snippets.length === 3 && m.snippets[2].start_ms === 8000));

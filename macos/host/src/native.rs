@@ -353,22 +353,18 @@ pub fn dispatch(app: &AppHandle, msg: &Value) -> NativeResult {
             win()?.set_enabled(a["value"].as_bool().ok_or("Missing enabled")?)?
         }
         "window.setTitle" => win()?.set_title(text("title")?)?,
-        "window.setAlwaysOnTop" => win()?.set_always_on_top(
-            a["alwaysOnTop"]
-                .as_bool()
-                .or_else(|| a["value"].as_bool())
-                .ok_or("Missing alwaysOnTop")?,
-        )?,
+        "window.setAlwaysOnTop" => {
+            win()?.set_always_on_top(a["value"].as_bool().ok_or("Missing alwaysOnTop")?)?
+        }
         "window.getBounds" => return window_bounds(win()?),
         "window.setBounds" => {
-            let b = a.get("bounds").unwrap_or(a);
             if label == "recording-capsule" {
-                return system_operation(method, b, window.as_ref());
+                return system_operation(method, a, window.as_ref());
             }
-            if let (Some(w), Some(h)) = (b["width"].as_f64(), b["height"].as_f64()) {
+            if let (Some(w), Some(h)) = (a["width"].as_f64(), a["height"].as_f64()) {
                 win()?.set_size(LogicalSize::new(w, h))?;
             }
-            if let (Some(x), Some(y)) = (b["x"].as_f64(), b["y"].as_f64()) {
+            if let (Some(x), Some(y)) = (a["x"].as_f64(), a["y"].as_f64()) {
                 win()?.set_position(LogicalPosition::new(x, y))?;
             }
         }

@@ -167,7 +167,7 @@ try {
     }
   };
   const nativeWindow =
-    "process.getBuiltinModule('module').createRequire(process.cwd()+'/desktop/main.js')('./platform.cjs').NativeWindow.getAllWindows().find(w=>w.webContents.getURL().includes('/index.html'))";
+    "process.getBuiltinModule('module').createRequire(process.cwd()+'/desktop/main.js')('./platform.cjs').NativeWindow.getAllWindows().find(w=>w.label==='main')";
   const capture = async (name) => {
     await delay(250);
     const { data } = await send('Page.captureScreenshot', {
@@ -572,7 +572,7 @@ try {
   );
   assert.equal(await evaluate(`Boolean(document.querySelector('.capsule-return'))`), false);
   const nativeCapsule =
-    "process.getBuiltinModule('module').createRequire(process.cwd()+'/desktop/main.js')('./platform.cjs').NativeWindow.getAllWindows().find(w=>w.webContents.getURL().includes('/recording-capsule.html'))";
+    "process.getBuiltinModule('module').createRequire(process.cwd()+'/desktop/main.js')('./platform.cjs').NativeWindow.getAllWindows().find(w=>w.label==='recording-capsule')";
   const defaultBounds = await mainEval(`${nativeCapsule}.getBounds()`);
   const workArea = await mainEval(
     `process.getBuiltinModule('module').createRequire(process.cwd()+'/desktop/main.js')('./platform.cjs').screen.getDisplayMatching(${nativeCapsule}.getBounds()).workArea`,

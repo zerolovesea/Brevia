@@ -250,7 +250,7 @@ Code style 额外运行 `node --test scripts/test-ci.cjs`，验证平台触发�
 ### 3. 代码卫生（发版前最后一遍）
 
 - [ ] 兼容逻辑只服务仍受支持的旧数据或客户端；下架功能不留无调用方的占位字段、别名和空钩子。
-- [ ] 删除的配置项同时从 `backend/settings.json` 移除；用户覆盖文件的多余键由 `config._prune_to_template` 统一丢弃。
+- [ ] 删除配置项时同步更新 `backend/settings.json`。`macos/backend/config.cjs` 中的 `merge` 按默认模板读取用户设置，忽略多余键。
 - [ ] 删除的模型 ID 同步检查模型清单、平台覆盖及出厂 VAD 准备步骤；成品真实加载失败必须阻止发布。
 - [ ] 没有只写不读的状态、没有无调用方的函数、没有只被演示数据触发的渲染分支。
 - [ ] 删掉的功能同时删掉它的 CSS 类与 i18n 文案。
@@ -327,7 +327,7 @@ brevia recording.control '{"action":"resume","target":"computer","request_id":"m
 brevia recording.control '{"action":"stop","target":"computer","request_id":"meeting-2026-11-06-stop"}'
 ```
 
-手机录音把 `target` 换成 `devices.list` 返回的手机 ID。设备必须已信任、在线且可录音；应用保留原有权限检查、录音界面、状态栏和胶囊提示。`confirmed: true` 只在电脑采集器 ack 或手机报告实际状态后返回，手机停止确认不等于补传完成。`request_id` 在当前应用会话内去重；重试同一个动作必须复用原 ID 与完全相同的参数，改动作使用新 ID。应用重启后先查状态再决定是否发起新动作。
+手机录音时，从 `devices.list` 返回的 `mobile.devices` 中选择 `connected` 和 `captureReady` 均为 `true` 的手机，将其 `id` 用作 `target`。列表只包含已信任的手机。应用保留原有权限检查、录音界面、状态栏和胶囊提示。`confirmed: true` 只在电脑采集器 ack 或手机报告实际状态后返回，手机停止确认不等于补传完成。`request_id` 在当前应用会话内去重。重试同一个动作必须复用原 ID 与完全相同的参数，改动作使用新 ID。应用重启后先查状态再决定是否发起新动作。
 
 推理立即返回 `task_id`，用 `task.get` 轮询 `queued/running/completed/failed/cancelled`、进度与结果。完成后 `result.output_path` 是实际写入路径。任务记录保留至应用退出，已完成记录至少保留一小时；当前最多四个运行或排队任务、128 个任务记录；推理串行复用业务引擎，排队阶段不预加载模型。应用退出或崩溃后任务 ID 不再有效，已导入会议和已完成结果仍保留，可在应用中继续处理。
 

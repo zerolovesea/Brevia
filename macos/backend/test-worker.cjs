@@ -282,7 +282,7 @@ test('Single sentence assignment and meeting-only merges retain identity across 
     target_speaker_id: 'spk-2',
   });
   assert.deepEqual(
-    change.current_segments.map((s) => s.speaker),
+    change.segments.map((s) => s.speaker),
     ['spk-2', 'spk-1', 'spk-2', 'target'],
   );
   assert.ok(
@@ -299,7 +299,9 @@ test('Single sentence assignment and meeting-only merges retain identity across 
     });
   await assert.rejects(merge('spk-1', 'Renamed elsewhere'), { code: 'error.transcript_conflict' });
   await merge('spk-1');
-  const saved = await merge('spk-2');
+  const current = await merge('spk-2');
+  assert.deepEqual(current, store.getMeeting(mid, true));
+  const saved = store.getMeeting(mid);
   assert.ok(
     saved.segments.every(
       (s) =>
@@ -381,6 +383,12 @@ test('Advanced settings migrate legacy fields and prune retired keys', (t) => {
     path.join(root, 'advanced-settings.json'),
     JSON.stringify({
       audio: { sample_rate: 48000 },
+      diarization: {
+        boundary_tail_seconds: 3,
+        speaker_change_detection: 'segmentation',
+        num_speakers: 7,
+        cluster_threshold: 0.4,
+      },
       live_asr: {
         quiet_speech_recovery: 2,
         quiet_speech_min_seconds: -1,
@@ -392,6 +400,9 @@ test('Advanced settings migrate legacy fields and prune retired keys', (t) => {
   );
   const config = new Configuration(root);
   assert.equal(config.value.audio.sample_rate, 16000);
+  assert.equal(config.value.diarization.cluster_threshold, 0.4);
+  for (const key of ['boundary_tail_seconds', 'speaker_change_detection', 'num_speakers'])
+    assert.ok(!(key in config.value.diarization));
   assert.equal(config.value.asr.refined_window_seconds, 12);
   assert.equal(config.value.live_asr.quiet_speech_recovery, 1);
   assert.equal(config.value.live_asr.quiet_speech_level_ratio, 1);
@@ -661,7 +672,7 @@ test('重新精修失败不会提前写入匹配声纹或覆盖成功状态，�
   try {
     const acquire = w.store.beginRefinement.bind(w.store);
     const race = t.mock.method(w.store, 'beginRefinement', (...args) => {
-      other.writeStatus('session', 'refining');
+      other.setStatus('session', 'refining');
       return acquire(...args);
     });
     await assert.rejects(
@@ -671,7 +682,7 @@ test('重新精修失败不会提前写入匹配声纹或覆盖成功状态，�
     race.mock.restore();
     assert.equal(other.getMeeting('session').target_language, before.target_language);
     assert.equal(other.getMeeting('session').status, 'refining');
-    other.writeStatus('session', 'refined');
+    other.setStatus('session', 'refined');
     const stub = t.mock.method(w.store, 'replaceSpeakerTurns', () => {
       assert.equal(
         w.store.one('SELECT name FROM speakers WHERE profile_id=?', profile.id)?.name,

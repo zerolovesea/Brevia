@@ -110,9 +110,7 @@ function createAiNoteHandlers(worker) {
         },
         prompt +
           session.background +
-          (['built-in', 'builtin'].includes(session.connection.provider?.toLowerCase())
-            ? '\n/no_think'
-            : ''),
+          (session.connection.provider?.toLowerCase() === 'built-in' ? '\n/no_think' : ''),
         { signal },
       );
       signal.throwIfAborted();
@@ -203,7 +201,7 @@ function createAiNoteHandlers(worker) {
 
   return {
     'ai-note.start': (payload) => {
-      const meeting = worker.store.getMeeting(payload.meeting_id, { compact: true });
+      const meeting = worker.store.getMeeting(payload.meeting_id, true);
       const previous = sessions.get(meeting.id);
       if (previous) cancel(previous);
       const session = {

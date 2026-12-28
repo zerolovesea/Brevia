@@ -74,11 +74,8 @@ class BreviaApp extends StatelessWidget {
               initialize: initialize!,
               child: OnboardingGate(
                 model: model,
-                pairingBuilder: (onConnected) => ConnectionPage(
-                  model: model,
-                  onConnected: onConnected,
-                  initialScan: true,
-                ),
+                pairingBuilder: (onConnected) =>
+                    ConnectionPage(model: model, onConnected: onConnected),
                 child: Home(model: model),
               ),
             ),
@@ -1343,13 +1340,11 @@ Future<bool> connectPairedComputer(
 class ConnectionPage extends StatefulWidget {
   final AppModel model;
   final VoidCallback? onConnected;
-  final bool initialScan;
   final Widget? camera;
   const ConnectionPage({
     super.key,
     required this.model,
     this.onConnected,
-    this.initialScan = false,
     this.camera,
   });
   @override
@@ -1363,14 +1358,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
   bool loading = false, manual = false;
   String? verification, result;
 
-  @override
-  void initState() {
-    super.initState();
-  }
-
   Future<void> pair({Map<String, dynamic>? qr}) async {
     final model = widget.model;
-    DesktopConnection? provisional;
     setState(() {
       loading = true;
       result = null;
@@ -1409,7 +1398,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
           }
         }
       }
-      final candidate = provisional = DesktopConnection(
+      final candidate = DesktopConnection(
         address: endpoint.toString(),
         fingerprint: expected,
       );
@@ -1480,7 +1469,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
         }
       }
     } finally {
-      if (!identical(model.desktop, provisional)) await provisional?.dispose();
       if (mounted) setState(() => loading = false);
     }
   }

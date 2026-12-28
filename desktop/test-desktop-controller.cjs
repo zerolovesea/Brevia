@@ -51,7 +51,6 @@ class Window extends EventEmitter {
   setBounds(bounds) {
     this.rectangle = bounds;
   }
-  setAlwaysOnTop() {}
   loadFile() {
     this.webContents.emit('did-finish-load');
     return Promise.resolve();
@@ -61,11 +60,13 @@ class Window extends EventEmitter {
     this.emit('closed');
   }
 }
-class Tray extends EventEmitter {
+class Tray {
   setToolTip(text) {
     this.tip = text;
   }
-  setTitle() {}
+  setTitle(title) {
+    this.title = title;
+  }
   setContextMenu(menu) {
     this.menu = menu;
   }
@@ -94,13 +95,6 @@ class Tray extends EventEmitter {
     app: { quit() {} },
     NativeWindow: Window,
     Tray,
-    nativeImage: {
-      createFromPath: (file) => ({
-        isEmpty: () => !require('node:fs').existsSync(file),
-        setTemplateImage() {},
-      }),
-    },
-    Menu: { buildFromTemplate: (menu) => menu },
     screen: {
       getDisplayMatching: () => ({ workArea: { x: -900, y: 0, width: 900, height: 700 } }),
     },
@@ -115,13 +109,16 @@ class Tray extends EventEmitter {
     });
   const controller = make();
   try {
+    await writeFile(controller.file(), JSON.stringify({ capsuleOnTop: false, autoCapsule: false }));
     await controller.load();
+    assert.equal(controller.preferences.autoCapsule, false);
+    assert.ok(!('capsuleOnTop' in controller.preferences));
+    await assert.rejects(controller.save({ capsuleOnTop: true }));
     assert.equal(controller.preferences.closeBehavior, 'quit', '升级不静默改为隐藏');
     await controller.save({
       closeBehavior: 'hide',
       trayVisibility: 'background',
       autoCapsule: true,
-      capsuleOnTop: true,
     });
     const reloaded = make();
     await reloaded.load();
@@ -326,6 +323,15 @@ class Tray extends EventEmitter {
     assert.equal(controller.capsule, undefined, '可见主窗不自动弹胶囊');
     main.hide();
     assert.equal(controller.capsule, undefined, '仅隐藏到托盘不显示胶囊');
+    assert.equal(controller.tray.tip, 'Brevia · 第一场 · 录音中');
+    if (mac) assert.equal(controller.tray.title, '●');
+    controller.update({ ...state, phase: 'paused' });
+    assert.equal(controller.tray.tip, 'Brevia · 第一场 · 已暂停');
+    if (mac) assert.equal(controller.tray.title, '');
+    controller.update({ ...state, phase: 'idle', meetingId: null });
+    assert.equal(controller.tray.tip, 'Brevia');
+    if (mac) assert.equal(controller.tray.title, '');
+    controller.update(state);
     main.show();
     main.minimized = true;
     main.emit('minimize');
@@ -592,10 +598,14 @@ class Tray extends EventEmitter {
     assert.equal(conflict.preferences.recordingShortcut, 'Alt+X', '启动冲突不覆盖保存配置');
     conflict.destroy();
     await controller.save({ recordingShortcut: 'Alt+R' });
-    platform.nativeImage.createFromPath = () => ({ isEmpty: () => true });
+    controller.Tray = class {
+      constructor() {
+        throw new Error('tray unavailable');
+      }
+    };
     controller.tray?.destroy();
     controller.tray = null;
-    assert.throws(() => controller.hideMain(), /error.desktop.icon_unavailable/);
+    assert.throws(() => controller.hideMain(), /tray unavailable/);
     assert.equal(main.isVisible(), true, '入口创建失败时不隐藏主窗口');
     assert.equal(errors.length, 0);
     console.log(
@@ -619,7 +629,7 @@ class Tray extends EventEmitter {
   const source = await fs.readFile(path.join(__dirname, 'main.js'), 'utf8');
   const quitSource = source.slice(
     source.indexOf("app.on('before-quit'"),
-    source.indexOf("app.on('window-all-closed'"),
+    source.indexOf("app.on('will-quit'"),
   );
   for (const scenario of ['cancel', 'saved', 'failed', 'draft', 'idle', 'crashed']) {
     const calls = [];

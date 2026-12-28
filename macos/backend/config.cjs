@@ -13,7 +13,6 @@ const FLOAT_KEYS = new Set([
   'online_similarity_threshold',
   'voiceprint_similarity_threshold',
   'minimum_embedding_seconds',
-  'boundary_tail_seconds',
   'min_duration_on',
   'min_duration_off',
   'auto_cluster_score_tolerance',
@@ -34,7 +33,6 @@ function limits(key) {
       'chunk_seconds',
       'max_speech_duration',
       'refined_window_seconds',
-      'boundary_tail_seconds',
       'microphone_max_gain',
       'max_samples',
       'max_total_seconds',
@@ -65,10 +63,6 @@ function limits(key) {
   )
     value.max = 1;
   if (key === 'cluster_threshold') value.max = 2;
-  if (key === 'num_speakers') {
-    value.min = -1;
-    value.exclude = [0];
-  }
   if (key === 'sample_rate') Object.assign(value, { min: 16000, max: 16000, read_only: true });
   return value;
 }
@@ -92,8 +86,7 @@ function merge(defaults, input, full = false) {
         (!FLOAT_KEYS.has(key) && !Number.isInteger(value)) ||
         value < rule.min ||
         (rule.exclusive_min && value === rule.min) ||
-        value > (rule.max ?? Infinity) ||
-        rule.exclude?.includes(value)
+        value > (rule.max ?? Infinity)
       )
         throw new Error('Invalid setting: ' + key);
     }
@@ -193,20 +186,15 @@ class Configuration {
       settings: this.value,
       defaults: this.defaults,
       vad_runtime: runtime,
-      inactive_fields: [
-        'boundary_tail_seconds',
-        'speaker_change_detection',
-        'num_speakers',
-        ...(runtime === 'mlx-audio'
+      inactive_fields:
+        runtime === 'mlx-audio'
           ? ['quiet_speech_min_seconds', 'quiet_speech_max_seconds', 'quiet_speech_level_ratio']
-          : []),
-      ],
+          : [],
       field_constraints: fields,
       speech_cap_default_seconds: this.defaults.live_asr.max_speech_seconds,
       speech_window_seconds: 0.032,
       speech_overlap_seconds: 0.4,
       speech_cap_minimum: Math.max(...Object.values(this.value.vad).map(minimumCap)),
-      diarization_chunk_floor_ms: 0,
     };
   }
 }

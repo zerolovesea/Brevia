@@ -132,11 +132,8 @@ class Worker {
     this.output(value);
   }
   async reply(command, result) {
-    // 一次查询保留同一份快照。只有支持分页的桌面端会收到多行，旧调用方仍收单行。
-    if (
-      command.glossary_pages &&
-      ['glossary.list', 'glossary.update', 'glossary.export'].includes(command.type)
-    ) {
+    // 超长词库按同一查询快照分帧发送。
+    if (['glossary.list', 'glossary.update', 'glossary.export'].includes(command.type)) {
       result = { ...result };
       for (const field of ['entries', 'mentions', 'regeneration']) {
         const rows = result[field];
@@ -198,7 +195,7 @@ class Worker {
     return {
       'app.initialize': () => ({
         seeded_examples: store.seedExamples(),
-        meetings: store.listMeetings({}, true),
+        meetings: store.listMeetings(),
         workspaces: store.listWorkspaces(),
         models: this.models.list(),
         speaker_profiles: store.listSpeakerProfiles(),
@@ -208,7 +205,7 @@ class Worker {
         const purged = store.purgeExpired();
         store.deleteLegacyBuiltinProfiles();
         this.emit('app.maintenance', {
-          meetings: store.listMeetings({}, true),
+          meetings: store.listMeetings(),
           speaker_profiles: store.listSpeakerProfiles(),
           storage: store.usage(),
           recoverable: store.recoverableMeetings(),
@@ -216,17 +213,16 @@ class Worker {
         });
         return {};
       },
-      'meeting.list': (p) => store.listMeetings(p, p.compact),
-      'meeting.search': (p) => store.searchMeetings(p.query || '', p.compact),
+      'meeting.list': (p) => store.listMeetings(p),
+      'meeting.search': (p) => store.searchMeetings(p.query),
       'meeting.share-document': (p) => store.glossaryDocument(store.getMeeting(p.meeting_id, true)),
       'meeting.get': (p) => store.getMeeting(p.meeting_id, true),
-      'meeting.update': (p) =>
-        store.updateMeeting(p.meeting_id, p.updates, p.expected_notes, p.compact),
+      'meeting.update': (p) => store.updateMeeting(p.meeting_id, p.updates, p.expected_notes, true),
       'meeting.delete': (p) => deleted(p),
       'meeting.purge': (p) => deleted(p, true),
       'meeting.restore': (p) => {
         store.softDelete(p.meeting_id, true);
-        return store.getMeeting(p.meeting_id, p.compact);
+        return store.getMeeting(p.meeting_id, true);
       },
       'segment.text': (p) => {
         if (!Array.isArray(p.segments) || !p.segments.length) throw new Error('Nothing to save');

@@ -1,6 +1,6 @@
 // 清理本地构建产物，回收空间。
 //
-//   npm run clean        -> 原生编译缓存及历史 PyInstaller 中间目录
+//   npm run clean        -> 原生编译缓存
 //   npm run clean:dist   -> dist（包括已构建的应用、安装包与下载缓存）
 //
 // 普通清理保留模型、下载归档与成品；下次 npm start 自动重建。
@@ -11,14 +11,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TARGETS = {
   build: [
-    'backend/build',
-    'backend/runtime',
     'macos/host/target',
     'macos/inference/.build',
     'dist/native/inference-sources/ogg-build',
     'dist/native/inference-sources/opus-build',
     'dist/native/inference-sources/opusfile-build',
-    'dist/native/inference-sources/llama-native-build',
     'dist/native/inference-sources/llama-native-build-v1.0.0',
     'dist/native-win/build',
     'dist/native-win/cuda/build',

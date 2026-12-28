@@ -424,9 +424,7 @@ function createRefinementHandlers(worker) {
     worker.sentencePayload({ language, refined_model_id: modelId });
     meeting = { ...meeting, language, refined_model_id: modelId };
     model = worker.models.get(modelId);
-    const numSpeakers = Number(
-        payload.num_speakers ?? meeting.num_speakers ?? settings.diarization.num_speakers,
-      ),
+    const numSpeakers = Number(payload.num_speakers ?? meeting.num_speakers),
       threshold = Number(payload.cluster_threshold ?? settings.diarization.cluster_threshold);
     if (!Number.isInteger(numSpeakers) || (numSpeakers !== -1 && numSpeakers < 1))
       throw new Error('num_speakers must be -1 or a supported positive integer');

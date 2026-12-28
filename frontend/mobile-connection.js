@@ -309,11 +309,7 @@
           if (allow.disabled) return;
           deny.disabled = allow.disabled = true;
           return run(async () => {
-            await api.approve({
-              id: request.id,
-              allowed,
-              libraryAccess: allowed,
-            });
+            await api.approve({ id: request.id, allowed });
             await closePairDialog();
             if (allowed) mobilePageStep = null;
             message(allowed ? '已允许连接，可以在手机开始会议。' : '已拒绝本次连接。');

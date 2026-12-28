@@ -38,6 +38,14 @@ function attachRecording(worker) {
       vad_model_id: payload.vad_model_id || 'silero-vad',
     };
   };
+  worker.ensureRecordingModel = (meeting) => {
+    const { refined_model_id: id, language } = meeting;
+    const prior = worker.models.isKnown(id) && worker.models.get(id);
+    if (prior && !prior.retired && modelSupportsLanguage(prior, language)) return meeting;
+    return worker.store.updateMeeting(meeting.id, {
+      refined_model_id: worker.models.defaultModel(language, id),
+    });
+  };
   worker.loadRecognition = async (meeting) => {
     const missing = worker.models.missing([
       meeting.refined_model_id,
@@ -447,16 +455,7 @@ function attachRecording(worker) {
         if (worker.active) throw new Error('A meeting is already active');
         let meeting = worker.store.getMeeting(p.meeting_id);
         if (meeting.status !== 'recording') throw new Error('Meeting is not recording');
-        const prior =
-          worker.models.isKnown(meeting.refined_model_id) &&
-          worker.models.get(meeting.refined_model_id);
-        if (!prior || prior.retired || !modelSupportsLanguage(prior, meeting.language))
-          meeting = worker.store.updateMeeting(meeting.id, {
-            refined_model_id: worker.models.defaultModel(
-              meeting.language,
-              meeting.refined_model_id,
-            ),
-          });
+        meeting = worker.ensureRecordingModel(meeting);
         await worker.prepareRecording(
           meeting,
           worker.store.recordedDurationMs(meeting.id),

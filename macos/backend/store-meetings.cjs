@@ -10,7 +10,7 @@ const {
   resolveClaims,
   normalizeSummaryMarkdown,
 } = require('./meeting-evidence.cjs');
-// 列表不随会议数重复传输整篇笔记。详情和旧调用方仍可读取完整记录。
+// 列表与搜索只传元数据，完整笔记由详情读取。
 const metadata = `m.id,m.title,m.language,m.target_language,m.refined_model_id,m.transcript_model_id,
   m.speaker_segmentation_model_id,m.vad_model_id,m.num_speakers,m.workspace_id,m.previous_workspace_id,
   m.category,m.tags,m.status,m.created_at,m.started_at,m.meeting_date,m.summary_template,m.ended_at,
@@ -123,7 +123,7 @@ module.exports = {
     }
     return this.getMeeting(mid);
   },
-  listMeetings({ include_deleted = false, query = '' } = {}, compact = false) {
+  listMeetings({ include_deleted = false, query = '' } = {}) {
     const clause = [include_deleted ? 'm.deleted_at IS NOT NULL' : 'm.deleted_at IS NULL'],
       params = [];
     if (query) {
@@ -134,11 +134,11 @@ module.exports = {
     }
     return this.query(
       `${query ? 'WITH ' + currentTranscriptSql({ includeDeleted: include_deleted }) : ''}
-      SELECT ${compact ? metadata : 'm.*'},${counts} FROM meetings m WHERE ${clause.join(' AND ')} ORDER BY m.created_at DESC`,
+      SELECT ${metadata},${counts} FROM meetings m WHERE ${clause.join(' AND ')} ORDER BY m.created_at DESC`,
       ...params,
     ).map(meetingRow);
   },
-  searchMeetings(query = '', compact = false) {
+  searchMeetings(query = '') {
     const q = query.trim();
     if (!q) return [];
     const aliases = new Map();
@@ -185,7 +185,7 @@ module.exports = {
            'speaker_name',speaker_name,'text',text,'matched_term',matched_term) ORDER BY position) snippets
          FROM ranked WHERE position<=3 GROUP BY meeting_id
        )
-       SELECT ${compact ? metadata : 'm.*'}, ${counts}, excerpts.snippets FROM meetings m
+       SELECT ${metadata}, ${counts}, excerpts.snippets FROM meetings m
        LEFT JOIN excerpts ON excerpts.meeting_id=m.id
        WHERE m.deleted_at IS NULL AND (excerpts.meeting_id IS NOT NULL OR EXISTS(
          SELECT 1 FROM terms k WHERE (k.workspace IS NULL OR k.workspace=COALESCE(m.workspace_id,''))
@@ -200,7 +200,6 @@ module.exports = {
     return !!this.one('SELECT 1 FROM meetings WHERE id=? AND deleted_at IS NULL', mid);
   },
   getMeeting(mid, compact = false) {
-    compact = typeof compact === 'object' ? !!compact.compact : compact;
     return this.transaction(
       () => {
         const row = this.one(`SELECT m.*,${counts} FROM meetings m WHERE m.id=?`, mid);
@@ -288,8 +287,7 @@ module.exports = {
           audio: this.audioFiles(mid),
         };
         if (compact) {
-          if (revision !== null)
-            result.original_segments = all.filter((s) => s.version === 'live').map(data);
+          if (revision !== null) result.original_segments = all.map(data);
         } else result.current_segments = current.map(data);
         const summaryData = result.summary?.data;
         if (typeof summaryData?.markdown === 'string') {
@@ -358,10 +356,6 @@ module.exports = {
     return this.getMeeting(mid, compact);
   },
   setStatus(mid, status) {
-    this.writeStatus(mid, status);
-    return this.getMeeting(mid);
-  },
-  writeStatus(mid, status) {
     if (!['ready', 'refining', 'refined'].includes(status))
       throw new Error('Invalid meeting status');
     this.run('UPDATE meetings SET status=? WHERE id=?', status, mid);
@@ -403,9 +397,9 @@ module.exports = {
           } else await this.finishMeeting(row.id, this.recordedDurationMs(row.id));
         } catch (error) {
           console.error('Meeting recovery failed', row.id, error.code || error.name);
-          this.writeStatus(row.id, 'ready');
+          this.setStatus(row.id, 'ready');
         }
-      } else this.writeStatus(row.id, 'ready');
+      } else this.setStatus(row.id, 'ready');
     }
     return rows.map((r) => r.id);
   },

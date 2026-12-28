@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -31,7 +30,6 @@ class DesktopConnection {
   String fingerprint;
   String token;
   String name;
-  final available = StreamController<bool>.broadcast();
   DesktopConnection({
     required this.address,
     required this.fingerprint,
@@ -85,12 +83,6 @@ class DesktopConnection {
     }
     return value;
   }
-
-  Future<void> reconnect() async {
-    if (!available.isClosed) available.add(true);
-  }
-
-  Future<void> dispose() => available.close();
 
   Future<T> _request<T>(
     String method,

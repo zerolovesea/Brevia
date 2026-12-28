@@ -188,8 +188,8 @@ test('本地请求同一引擎的加载/生成不交错，翻译使用模型聊�
   };
   const handlers = createLLMHandlers(worker);
   await Promise.all([
-    worker.llmComplete({ provider: 'builtin', model: 'first' }, 'one'),
-    worker.llmComplete({ provider: 'builtin', model: 'second' }, 'two'),
+    worker.llmComplete({ provider: 'built-in', model: 'first' }, 'one'),
+    worker.llmComplete({ provider: 'built-in', model: 'second' }, 'two'),
   ]);
   assert.deepEqual(
     requests.map(([type]) => type),
@@ -312,7 +312,7 @@ test(
       }),
     };
     createLLMHandlers(worker);
-    const options = { provider: 'builtin', model: 'local' };
+    const options = { provider: 'built-in', model: 'local' };
     const first = worker.llmComplete(options, 'first');
     await started;
     const controller = new AbortController();
@@ -537,7 +537,7 @@ test('新字幕不污染在飞建议的来源，停止后迟到响应不能落�
   try {
     handlers['ai-note.start']({
       meeting_id: 'meeting',
-      provider: 'builtin',
+      provider: 'built-in',
       model: 'test',
       proactivity: 'quiet',
     });
@@ -583,7 +583,7 @@ test('缺失本地模型仍返回前端识别的结构化错误', async () => {
   const worker = { models: { isReady: () => false }, settings: { llm: {} } };
   createLLMHandlers(worker);
   await assert.rejects(
-    worker.llmComplete({ provider: 'builtin', model: 'uninstalled' }, 'prompt'),
+    worker.llmComplete({ provider: 'built-in', model: 'uninstalled' }, 'prompt'),
     (error) => error.code === 'model_not_installed' && error.models[0] === 'uninstalled',
   );
 });

@@ -1132,7 +1132,6 @@
         '仅在当前录音支持暂停时生效': '仅在当前录音支持暂停时生效',
         '两个录音动作不能使用同一快捷键': '两个录音动作不能使用同一快捷键',
         '快捷键不可用，请在设置中更换组合键': '快捷键不可用，请在设置中更换组合键',
-        'error.desktop.icon_unavailable': '无法加载菜单栏或托盘图标，请重新安装 Brevia。',
         'error.desktop.session_changed': '当前录音已切换，请重试。',
         'error.desktop.window_unavailable': '录音窗口不可用，请重新打开 Brevia。',
         'error.desktop.action_pending': '操作仍在进行，请打开 Brevia 查看状态。',
@@ -2491,8 +2490,6 @@
         '两个录音动作不能使用同一快捷键': 'Recording actions cannot share the same shortcut',
         '快捷键不可用，请在设置中更换组合键':
           'Shortcut unavailable. Choose another combination in Settings.',
-        'error.desktop.icon_unavailable':
-          'The menu bar or tray icon could not be loaded. Reinstall Brevia.',
         'error.desktop.session_changed': 'The recording session has changed. Please try again.',
         'error.desktop.window_unavailable': 'The recording window is unavailable. Reopen Brevia.',
         'error.desktop.action_pending':
@@ -3875,8 +3872,6 @@
         '两个录音动作不能使用同一快捷键': 'Las acciones de grabación no pueden compartir atajo',
         '快捷键不可用，请在设置中更换组合键':
           'Atajo no disponible. Elige otra combinación en Ajustes.',
-        'error.desktop.icon_unavailable':
-          'No se pudo cargar el icono de la barra de menús o la bandeja. Reinstala Brevia.',
         'error.desktop.session_changed': 'La sesión de grabación ha cambiado. Inténtalo de nuevo.',
         'error.desktop.window_unavailable':
           'La ventana de grabación no está disponible. Vuelve a abrir Brevia.',
@@ -5260,8 +5255,6 @@
         '两个录音动作不能使用同一快捷键': '録音操作に同じショートカットは設定できません',
         '快捷键不可用，请在设置中更换组合键':
           'ショートカットを使用できません。設定で別のキーを選んでください。',
-        'error.desktop.icon_unavailable':
-          'メニューバーまたはトレイのアイコンを読み込めません。Brevia を再インストールしてください。',
         'error.desktop.session_changed':
           '録音セッションが切り替わりました。もう一度お試しください。',
         'error.desktop.window_unavailable':
@@ -6624,8 +6617,6 @@
         '两个录音动作不能使用同一快捷键': '녹음 동작에 같은 단축키를 사용할 수 없습니다',
         '快捷键不可用，请在设置中更换组合键':
           '단축키를 사용할 수 없습니다. 설정에서 다른 조합을 선택하세요.',
-        'error.desktop.icon_unavailable':
-          '메뉴 막대 또는 트레이 아이콘을 불러올 수 없습니다. Brevia를 다시 설치하세요.',
         'error.desktop.session_changed': '녹음 세션이 변경되었습니다. 다시 시도하세요.',
         'error.desktop.window_unavailable': '녹음 창을 사용할 수 없습니다. Brevia를 다시 여세요.',
         'error.desktop.action_pending':
@@ -8022,8 +8013,6 @@
           'Les actions d’enregistrement ne peuvent pas partager un raccourci',
         '快捷键不可用，请在设置中更换组合键':
           'Raccourci indisponible. Choisissez une autre combinaison dans les réglages.',
-        'error.desktop.icon_unavailable':
-          'Impossible de charger l’icône de la barre de menus ou de notification. Réinstallez Brevia.',
         'error.desktop.session_changed': 'La session d’enregistrement a changé. Réessayez.',
         'error.desktop.window_unavailable':
           'La fenêtre d’enregistrement est indisponible. Rouvrez Brevia.',
@@ -9432,8 +9421,6 @@
           'Aufnahmeaktionen dürfen nicht dasselbe Tastenkürzel verwenden',
         '快捷键不可用，请在设置中更换组合键':
           'Tastenkürzel nicht verfügbar. In den Einstellungen eine andere Kombination wählen.',
-        'error.desktop.icon_unavailable':
-          'Das Menüleisten- oder Taskleistensymbol konnte nicht geladen werden. Installieren Sie Brevia erneut.',
         'error.desktop.session_changed':
           'Die Aufnahmesitzung hat sich geändert. Versuchen Sie es erneut.',
         'error.desktop.window_unavailable':
@@ -10820,8 +10807,6 @@
         '仅在当前录音支持暂停时生效': 'Работает, только если текущая запись поддерживает паузу',
         '两个录音动作不能使用同一快捷键': 'Для действий записи нельзя использовать одно сочетание',
         '快捷键不可用，请在设置中更换组合键': 'Сочетание недоступно. Выберите другое в настройках.',
-        'error.desktop.icon_unavailable':
-          'Не удалось загрузить значок строки меню или панели уведомлений. Переустановите Brevia.',
         'error.desktop.session_changed': 'Сеанс записи изменился. Повторите попытку.',
         'error.desktop.window_unavailable': 'Окно записи недоступно. Откройте Brevia заново.',
         'error.desktop.action_pending':
@@ -13553,8 +13538,6 @@
           '为语音检测临时增强轻声，仍需模型确认才算语音；不修改原始录音。0 关闭，1 开启。',
         'defaultSilenceHint':
           '结束一句所需的连续静音时长；自动语言实时模式至少等待 2 秒，其他模式按此值处理。',
-        'windowsChunkHint':
-          '决定进入分块处理的音频长度；Windows 长音频实际处理块至少为 60000 毫秒，较小值仍影响短／长音频的分界。',
         'sections': {
           'audio': '音频',
           'asr': '识别与端点检测',
@@ -13589,9 +13572,6 @@
           'online_similarity_threshold': '声纹验证阈值',
           'voiceprint_similarity_threshold': '声纹匹配阈值',
           'minimum_embedding_seconds': '最短声纹语音（秒）',
-          'boundary_tail_seconds': '边界回补时长（秒）',
-          'speaker_change_detection': '说话人切换检测',
-          'num_speakers': '固定说话人数（-1 为自动）',
           'min_duration_on': '最短说话时长（秒）',
           'min_duration_off': '最短静音间隔（秒）',
           'max_refine_seconds': '最长精修时长（秒）',
@@ -13641,10 +13621,6 @@
           'voiceprint_similarity_threshold':
             '将说话人匹配到声纹库中已命名人物的门槛；较高可减少误认，也可能漏掉匹配。',
           'minimum_embedding_seconds': '音频至少达到此长度才提取声纹，避免用过短声音判断身份。',
-          'boundary_tail_seconds': '保留的边界回补参数；当前处理流程未使用，修改不会影响结果。',
-          'speaker_change_detection':
-            '保留的说话人切换检测参数；当前流程由所选区间模型决定，修改此项不会生效。',
-          'num_speakers': '会后分离时使用的说话人数；-1 自动估计，已知人数时可填写正整数。',
           'min_duration_on': '说话区间检测的最短发言时长，用于过滤过短的片段。',
           'min_duration_off': '说话区间之间的最短静音间隔；更短的停顿会并入连续发言。',
           'max_refine_seconds': '允许会后精修的录音总时长上限；超出时会停止并提示。',
@@ -13678,8 +13654,6 @@
           'Boost quiet audio for voice detection only; the model must still confirm speech. Original recordings are unchanged. 0 off, 1 on.',
         'defaultSilenceHint':
           'Continuous silence needed to end a segment. Automatic-language live mode waits at least 2 seconds; other modes use this value.',
-        'windowsChunkHint':
-          'Threshold for chunked processing. On Windows, long-audio chunks are at least 60000 ms; smaller values still affect the short/long-audio threshold.',
         'sections': {
           'audio': 'Audio',
           'asr': 'Recognition and endpointing',
@@ -13714,9 +13688,6 @@
           'online_similarity_threshold': 'Voiceprint verification threshold',
           'voiceprint_similarity_threshold': 'Voiceprint matching threshold',
           'minimum_embedding_seconds': 'Minimum voiceprint audio (s)',
-          'boundary_tail_seconds': 'Boundary tail (s)',
-          'speaker_change_detection': 'Speaker-change detection',
-          'num_speakers': 'Fixed speaker count (-1 = auto)',
           'min_duration_on': 'Minimum speech duration (s)',
           'min_duration_off': 'Minimum silence gap (s)',
           'max_refine_seconds': 'Maximum refinement duration (s)',
@@ -13772,12 +13743,6 @@
             'Similarity required to match a named voiceprint. Higher values reduce false matches but may miss valid ones.',
           'minimum_embedding_seconds':
             'Minimum audio length for a voiceprint, avoiding identity decisions from very short sounds.',
-          'boundary_tail_seconds':
-            'Reserved boundary-tail setting; currently unused, so changes have no effect.',
-          'speaker_change_detection':
-            'Reserved speaker-change setting. The selected segmentation model controls detection; this setting has no effect.',
-          'num_speakers':
-            'Speaker count for post-meeting diarization. -1 estimates automatically; otherwise enter a positive integer.',
           'min_duration_on':
             'Minimum speech duration in speaker segmentation, filtering very short regions.',
           'min_duration_off':
@@ -13823,8 +13788,6 @@
           'Amplifica voz baja solo para detectarla; el modelo debe confirmarla. No cambia la grabación. 0 desactivado, 1 activado.',
         'defaultSilenceHint':
           'Silencio continuo para terminar un segmento. El modo en vivo con idioma automático espera al menos 2 segundos; los demás usan este valor.',
-        'windowsChunkHint':
-          'Umbral para procesar por bloques. En Windows, los bloques de audio largo duran al menos 60000 ms; valores menores aún afectan el umbral de audio corto/largo.',
         'sections': {
           'audio': 'Audio',
           'asr': 'Reconocimiento y detección de final',
@@ -13859,9 +13822,6 @@
           'online_similarity_threshold': 'Umbral de verificación de voz',
           'voiceprint_similarity_threshold': 'Umbral de coincidencia de huella',
           'minimum_embedding_seconds': 'Audio mínimo para huella de voz (s)',
-          'boundary_tail_seconds': 'Cola de frontera (s)',
-          'speaker_change_detection': 'Detección de cambio de hablante',
-          'num_speakers': 'Número fijo de hablantes (-1 = auto)',
           'min_duration_on': 'Duración mínima de habla (s)',
           'min_duration_off': 'Pausa mínima (s)',
           'max_refine_seconds': 'Duración máxima de refinamiento (s)',
@@ -13918,12 +13878,6 @@
             'Similitud para identificar una voz guardada. Mayor valor reduce errores, pero puede omitir coincidencias.',
           'minimum_embedding_seconds':
             'Audio mínimo para extraer una huella de voz y evitar decisiones con sonidos muy breves.',
-          'boundary_tail_seconds':
-            'Parámetro reservado de cola de frontera; actualmente sin efecto.',
-          'speaker_change_detection':
-            'Parámetro reservado. La detección depende del modelo de segmentación; este ajuste no tiene efecto.',
-          'num_speakers':
-            'Número de hablantes al separar la reunión. -1 estima automáticamente; o usa un entero positivo.',
           'min_duration_on':
             'Duración mínima de voz en la segmentación para filtrar fragmentos breves.',
           'min_duration_off':
@@ -13968,8 +13922,6 @@
           '音声検出用にだけ小さな声を増幅します。モデルの音声判定は必要で、原音は変更しません。0 無効、1 有効。',
         'defaultSilenceHint':
           '文を確定する連続無音時間です。言語自動のリアルタイム認識は最低 2 秒待ち、他のモードはこの値を使います。',
-        'windowsChunkHint':
-          '分割処理を開始する音声長です。Windows の長音声処理ブロックは最低 60000 ms ですが、小さい値も短音声と長音声の境界に影響します。',
         'sections': {
           'audio': '音声',
           'asr': '認識と終端検出',
@@ -14004,9 +13956,6 @@
           'online_similarity_threshold': '声紋検証の閾値',
           'voiceprint_similarity_threshold': '声紋一致閾値',
           'minimum_embedding_seconds': '声紋用の最短音声（秒）',
-          'boundary_tail_seconds': '境界の余韻（秒）',
-          'speaker_change_detection': '話者切替の検出',
-          'num_speakers': '固定話者数（-1 = 自動）',
           'min_duration_on': '最短発話時間（秒）',
           'min_duration_off': '最短無音間隔（秒）',
           'max_refine_seconds': '高精度化の最長時間（秒）',
@@ -14060,12 +14009,6 @@
             '登録済み声紋との照合閾値です。高いほど誤認が減りますが、一致を見逃す場合があります。',
           'minimum_embedding_seconds':
             '声紋抽出に必要な最短音声です。短すぎる音声での人物判定を避けます。',
-          'boundary_tail_seconds':
-            '境界補完用の予約項目です。現在の処理では未使用のため、変更しても結果は変わりません。',
-          'speaker_change_detection':
-            '話者交代検出の予約項目です。現在は選択した区間モデルで決まり、この設定は反映されません。',
-          'num_speakers':
-            '会議後の話者数です。-1 は自動推定、人数が分かる場合は正の整数を指定します。',
           'min_duration_on': '話者区間検出の最短発話時間です。短すぎる区間を除きます。',
           'min_duration_off': '発話区間間の最短無音時間です。短い間は連続発話として結合します。',
           'max_refine_seconds':
@@ -14104,8 +14047,6 @@
           '음성 감지를 위해서만 작은 소리를 증폭합니다. 모델의 음성 확인은 여전히 필요하며 원본은 바꾸지 않습니다. 0 끄기, 1 켜기.',
         'defaultSilenceHint':
           '문장 확정에 필요한 연속 무음 길이입니다. 자동 언어 실시간 모드는 최소 2초 대기하며 다른 모드는 이 값을 씁니다.',
-        'windowsChunkHint':
-          '블록 처리를 시작할 음성 길이입니다. Windows의 긴 음성 블록은 최소 60000 ms이며 더 작은 값도 짧은/긴 음성 구분에는 영향을 줍니다.',
         'sections': {
           'audio': '오디오',
           'asr': '인식 및 종점 감지',
@@ -14140,9 +14081,6 @@
           'online_similarity_threshold': '음성 프로필 검증 기준',
           'voiceprint_similarity_threshold': '음성 지문 일치 임계값',
           'minimum_embedding_seconds': '최소 음성 지문 오디오(초)',
-          'boundary_tail_seconds': '경계 꼬리(초)',
-          'speaker_change_detection': '화자 전환 감지',
-          'num_speakers': '고정 화자 수(-1 = 자동)',
           'min_duration_on': '최소 발화 시간(초)',
           'min_duration_off': '최소 무음 간격(초)',
           'max_refine_seconds': '최대 정제 시간(초)',
@@ -14197,12 +14135,6 @@
             '등록된 음성 프로필 매칭 기준입니다. 높을수록 오인식이 줄지만 매칭을 놓칠 수 있습니다.',
           'minimum_embedding_seconds':
             '음성 특징 추출에 필요한 최소 길이입니다. 너무 짧은 소리로 신원을 판단하지 않습니다.',
-          'boundary_tail_seconds':
-            '경계 보완용 예약 항목입니다. 현재 처리에서는 사용하지 않아 변경 효과가 없습니다.',
-          'speaker_change_detection':
-            '화자 전환 감지의 예약 항목입니다. 현재는 선택한 구간 모델로 결정되며 이 설정은 효과가 없습니다.',
-          'num_speakers':
-            '회의 후 화자 분리에 사용할 인원입니다. -1은 자동 추정, 알면 양의 정수를 입력하세요.',
           'min_duration_on': '화자 구간 감지의 최소 발화 길이입니다. 너무 짧은 구간을 거릅니다.',
           'min_duration_off':
             '발화 구간 사이 최소 무음 길이입니다. 더 짧은 쉼은 연속 발화로 합칩니다.',
@@ -14244,8 +14176,6 @@
           'Amplifie les voix faibles uniquement pour la détection, toujours confirmée par le modèle. Enregistrement inchangé. 0 désactivé, 1 activé.',
         'defaultSilenceHint':
           'Silence continu pour terminer un segment. En direct avec langue automatique, attente minimale de 2 secondes ; sinon, cette valeur s’applique.',
-        'windowsChunkHint':
-          'Seuil de traitement par blocs. Sous Windows, les blocs audio longs durent au moins 60000 ms ; les valeurs plus basses influencent encore le seuil court/long.',
         'sections': {
           'audio': 'Audio',
           'asr': 'Reconnaissance et détection de fin',
@@ -14280,9 +14210,6 @@
           'online_similarity_threshold': 'Seuil de vérification vocale',
           'voiceprint_similarity_threshold': 'Seuil de correspondance d’empreinte',
           'minimum_embedding_seconds': 'Audio minimal pour empreinte (s)',
-          'boundary_tail_seconds': 'Queue de frontière (s)',
-          'speaker_change_detection': 'Détection de changement de locuteur',
-          'num_speakers': 'Nombre fixe de locuteurs (-1 = auto)',
           'min_duration_on': 'Durée minimale de parole (s)',
           'min_duration_off': 'Pause minimale (s)',
           'max_refine_seconds': 'Durée maximale d’affinage (s)',
@@ -14339,12 +14266,6 @@
             'Similarité requise pour une empreinte vocale nommée. Plus élevée, elle réduit les erreurs mais peut manquer des correspondances.',
           'minimum_embedding_seconds':
             'Durée minimale pour extraire une empreinte vocale et éviter les sons trop brefs.',
-          'boundary_tail_seconds':
-            'Paramètre de fin de frontière réservé, actuellement sans effet.',
-          'speaker_change_detection':
-            'Paramètre réservé. Le modèle de segmentation choisi contrôle la détection ; ce réglage est sans effet.',
-          'num_speakers':
-            'Nombre de locuteurs après réunion. -1 pour estimation automatique, sinon un entier positif.',
           'min_duration_on': 'Durée minimale de parole pour filtrer les segments trop courts.',
           'min_duration_off':
             'Silence minimal entre segments ; les pauses plus courtes sont fusionnées.',
@@ -14389,8 +14310,6 @@
           'Verstärkt leise Sprache nur zur Erkennung; das Modell muss sie weiterhin bestätigen. Originalaufnahmen bleiben unverändert. 0 aus, 1 an.',
         'defaultSilenceHint':
           'Stille zum Satzabschluss. Die automatische Sprachauswahl wartet live mindestens 2 Sekunden; andere Modi verwenden diesen Wert.',
-        'windowsChunkHint':
-          'Schwelle für Blockverarbeitung. Unter Windows sind Blöcke langer Audios mindestens 60000 ms lang; kleinere Werte beeinflussen weiter die Kurz-/Langgrenze.',
         'sections': {
           'audio': 'Audio',
           'asr': 'Erkennung und Endpunkterkennung',
@@ -14425,9 +14344,6 @@
           'online_similarity_threshold': 'Schwelle zur Stimmprofilprüfung',
           'voiceprint_similarity_threshold': 'Stimmabdruck-Schwelle',
           'minimum_embedding_seconds': 'Minimales Stimmabdruck-Audio (s)',
-          'boundary_tail_seconds': 'Grenz-Nachlauf (s)',
-          'speaker_change_detection': 'Sprecherwechsel-Erkennung',
-          'num_speakers': 'Feste Sprecherzahl (-1 = auto)',
           'min_duration_on': 'Minimale Sprechdauer (s)',
           'min_duration_off': 'Minimale Stille (s)',
           'max_refine_seconds': 'Maximale Nachbearbeitungsdauer (s)',
@@ -14484,12 +14400,6 @@
             'Ähnlichkeit für benannte Stimmprofile. Höher reduziert Fehlzuordnungen, kann aber Treffer übersehen.',
           'minimum_embedding_seconds':
             'Mindestlänge zur Stimmprofilberechnung, damit zu kurze Laute keine Identität bestimmen.',
-          'boundary_tail_seconds':
-            'Reservierter Parameter für Grenznachlauf; derzeit ungenutzt und ohne Wirkung.',
-          'speaker_change_detection':
-            'Reservierter Parameter. Das gewählte Segmentierungsmodell steuert die Erkennung; diese Einstellung ist wirkungslos.',
-          'num_speakers':
-            'Sprecherzahl bei der Nachbearbeitung. -1 schätzt automatisch; sonst positive Ganzzahl eingeben.',
           'min_duration_on': 'Mindestsprechdauer zur Filterung sehr kurzer Sprecherabschnitte.',
           'min_duration_off':
             'Mindestpause zwischen Sprachabschnitten. Kürzere Pausen werden zusammengeführt.',
@@ -14534,8 +14444,6 @@
           'Усиливает тихий звук только для детектора; модель всё равно должна подтвердить речь. Исходная запись не меняется. 0 выкл., 1 вкл.',
         'defaultSilenceHint':
           'Тишина для завершения сегмента. В реальном времени при автоопределении языка ожидание не менее 2 секунд; иначе используется это значение.',
-        'windowsChunkHint':
-          'Порог блочной обработки. В Windows блоки длинного аудио не короче 60000 мс; меньшие значения всё ещё влияют на границу короткого и длинного аудио.',
         'sections': {
           'audio': 'Аудио',
           'asr': 'Распознавание и определение конца',
@@ -14570,9 +14478,6 @@
           'online_similarity_threshold': 'Порог проверки голосового профиля',
           'voiceprint_similarity_threshold': 'Порог совпадения отпечатка',
           'minimum_embedding_seconds': 'Минимальное аудио для отпечатка (с)',
-          'boundary_tail_seconds': 'Хвост границы (с)',
-          'speaker_change_detection': 'Обнаружение смены говорящего',
-          'num_speakers': 'Фиксированное число говорящих (-1 = авто)',
           'min_duration_on': 'Минимальная длительность речи (с)',
           'min_duration_off': 'Минимальная пауза (с)',
           'max_refine_seconds': 'Максимальная длительность обработки (с)',
@@ -14628,12 +14533,6 @@
             'Порог сходства с именованным голосовым профилем. Высокий порог снижает ошибки, но может пропускать совпадения.',
           'minimum_embedding_seconds':
             'Минимальная длина аудио для извлечения голосовых признаков; слишком короткие звуки исключаются.',
-          'boundary_tail_seconds':
-            'Резервный параметр хвоста границы. Сейчас не используется и не влияет на результат.',
-          'speaker_change_detection':
-            'Резервный параметр. Обнаружение определяется выбранной моделью сегментации; эта настройка не действует.',
-          'num_speakers':
-            'Число говорящих после встречи. -1 — автооценка; иначе положительное целое число.',
           'min_duration_on':
             'Минимальная длительность речи при сегментации для отсеивания коротких фрагментов.',
           'min_duration_off':

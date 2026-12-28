@@ -214,12 +214,11 @@ void main() {
     ]);
     await show(BreviaApp(model: model));
     await capture('mobile-library');
-    final previewComputer = DesktopConnection(
+    model.desktop = DesktopConnection(
       address: 'https://192.168.1.24:43187',
       fingerprint: 'preview',
       name: 'MacBook Pro',
     );
-    model.desktop = previewComputer;
     model.desktopOnline = true;
     model.notifyListeners();
     await capture('mobile-library-connected');
@@ -228,7 +227,6 @@ void main() {
     await capture('mobile-library-offline');
     model.desktop = null;
     model.notifyListeners();
-    await previewComputer.dispose();
     final meetings = [...model.meetings];
     model.meetings = [];
     model.notifyListeners();
@@ -717,7 +715,6 @@ void main() {
     await capture('mobile-shared-meeting');
     await tester.pumpWidget(const SizedBox());
     phone.dispose();
-    await host.dispose();
     model.dispose();
     writeCaptureRun(Directory(output), sources, screenshots, {
       'method': 'Flutter widget RepaintBoundary, isolated fixtures',

@@ -12,7 +12,7 @@ function readReview(raw) {
 
 // 仅修订已有来源支持的条目，来源和人工编辑状态在写回前再次核对。
 async function reviewGlossary(worker, payload, generate, control) {
-  const meeting = worker.store.getMeeting(payload.meeting_id, { compact: true });
+  const meeting = worker.store.getMeeting(payload.meeting_id, true);
   const before = meeting.summary?.data;
   if (!before?.claims?.length || !before.markdown) return {};
   const transcript = meeting.segments.map((s) => s.text).join('\n');
@@ -161,7 +161,7 @@ async function reviewGlossary(worker, payload, generate, control) {
       updates.delete(claim.id);
   }
   await control.wait();
-  const current = worker.store.getMeeting(meeting.id, { compact: true });
+  const current = worker.store.getMeeting(meeting.id, true);
   if (
     worker.active ||
     current.workspace_id !== meeting.workspace_id ||

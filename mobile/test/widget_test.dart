@@ -1411,7 +1411,6 @@ void main() {
         connection.call('GET', '/meetings'),
         throwsFormatException,
       );
-      await connection.dispose();
     },
   );
   test('pairing only accepts private IPv4 HTTPS endpoints', () {

@@ -1563,7 +1563,7 @@ try {
     currentMeetingDetail = null;
     applyBackendDetail(meeting);
     const selected = !chosen || uiData.detail.refinedModelId === chosen;
-    uiData.detail.summary = { markdown: 'saved memo', hasFull: true };
+    uiData.detail.summary = { markdown: 'saved memo' };
     detailActiveTab='summary';
     renderMeetingDetail();
     document.querySelector('[data-open-summary-edit]').click();
@@ -1989,10 +1989,12 @@ try {
     const advancedCopy = advancedSettingCopy[locale] || advancedSettingCopy.en;
     if (advancedSettings.vad_runtime === 'mlx-audio' && !quietHint.includes(advancedCopy.mlxQuietHint)) errors.push('wrong MLX quiet speech explanation');
     const originalAdvancedValues = structuredClone(advancedSettings.settings);
-    advancedSettings.settings.diarization.boundary_tail_seconds = 7;
+    if (['boundary_tail_seconds','speaker_change_detection','num_speakers'].some(key => key in advancedSettings.settings.diarization)) errors.push('retired diarization settings');
+    const hidden = advancedSettings.inactive_fields.find(key => key in advancedSettings.settings.live_asr);
+    if (hidden) advancedSettings.settings.live_asr[hidden] = 0.25;
     chunk.value = '31';
     settingsModal.querySelector('[data-reset-advanced-settings]').click();
-    if (chunk.value !== String(advancedSettings.defaults.audio.chunk_seconds) || advancedSettings.settings.diarization.boundary_tail_seconds !== 7) errors.push('reset overwrites hidden advanced settings');
+    if (chunk.value !== String(advancedSettings.defaults.audio.chunk_seconds) || (hidden && advancedSettings.settings.live_asr[hidden] !== 0.25)) errors.push('reset overwrites hidden advanced settings');
     if (!advancedForm.querySelector('[data-save-state="dirty"]')) errors.push('reset shows unsaved defaults as saved');
     advancedSettings.settings = originalAdvancedValues;
     renderModal('advanced-settings');
@@ -4449,7 +4451,7 @@ try {
       if(currentCaptureMode!=='both'||!prepareForm.querySelector('#phone-device-setting').hidden) errors.push('capture: starting another meeting did not restore the default source');
       const data=await window.brevia.initialize();const meeting=await window.brevia.meeting.get({meeting_id:data.meetings[0].id});
       summaryGeneratingMeetingId=undefined;applyBackendDetail(meeting);await showView('detail');await new Promise(resolve=>setTimeout(resolve,350));
-      uiData.detail.summary={markdown:'# Review\\n\\nSaved memo',hasFull:true};detailActiveTab='summary';renderMeetingDetail();setDetailLayoutMode('transcript');
+      uiData.detail.summary={markdown:'# Review\\n\\nSaved memo'};detailActiveTab='summary';renderMeetingDetail();setDetailLayoutMode('transcript');
       const detail=document.getElementById('detail-view');
       for(const code of ['zh','en','es','ja','ko','fr','de','ru']){
         applyLanguage(code);
@@ -6076,7 +6078,7 @@ try {
       ],
       [
         'desktop-live',
-        `(async()=>{closeModal(); await new Promise(resolve=>setTimeout(resolve,250)); meetingActive=true; breviaClient.state.meeting={...breviaClient.state.meeting,tags:[]};breviaClient.state.inputs={mic:true,system:true};document.querySelector('#pause').disabled=false;document.querySelector('#pause').innerHTML=interfaceIcon('pause')+'<span>'+t('暂停')+'</span>'; document.querySelector('#live-name').textContent='产品周会'; uiData.live.transcript=[['10:02','我们先回顾一下上周的进展。整体来说，核心功能已经稳定，当前重点是提升会议纪要的准确性和可用性。接下来会重点看真实使用场景。'],['10:04','我们建议优先邀请 3 个有代表性的客户，结合他们的真实会议内容，收集使用反馈和典型问题，再决定后续的扩展节奏。'],['10:06','另外，关于数据存储方式，我们需要向客户解释清楚：录音和文字内容优先保存在本地，在线服务需要明确确认。'],['10:08','本周先完成测试版本，下周开始试点。各负责人同步准备使用指南和反馈入口。']].map(([time,text],i)=>({time,text,speaker:{name:''},translation:i===2?'In addition, regarding the storage method, we need to explain it clearly to customers: prioritize local storage of audio and text.':undefined}));document.querySelector('#transcript-scroll').innerHTML=uiData.live.transcript.map((entry,i)=>renderTranscriptSegment({...entry,live:true,showSpeaker:i>0,speaker:{name:i===2?'陈明':'王琳'},palette:liveSpeakerPalette})).join(''); await showView('live'); liveNotesEditor?.setMarkdown('## 一、试点范围\\n\\n- 先在产品团队与 3 个核心客户中进行试点\\n- 覆盖会议场景：周会、需求评审、客户访谈\\n- 试点周期 4 周，收集使用反馈并评估效果\\n- 重点验证：转写准确性、会议纪要、行动项提取\\n\\n## 二、待办事项\\n\\n- [ ] 优化会议纪要生成效果（负责人：张伟）\\n- [ ] 准备试点使用指南与 FAQ（负责人：李娜）\\n- [ ] 整理客户反馈入口（4 月 28 日）');latestAiSuggestion={id:'visual-suggestion',type:'conclusion',text:'本周先完成测试版本，下周开始小范围试点，随后汇总使用反馈并评估效果。'};aiNoteUserTyping=false;renderAiSuggestion();clearTimeout(aiSuggestionAutoFadeTimer); })()`,
+        `(async()=>{closeModal(); await new Promise(resolve=>setTimeout(resolve,250)); meetingActive=true; breviaClient.state.meeting={...breviaClient.state.meeting,tags:[]};breviaClient.state.inputs={mic:true,system:true};document.querySelector('#pause').disabled=false;document.querySelector('#pause').innerHTML=interfaceIcon('pause')+'<span>'+t('暂停')+'</span>'; document.querySelector('#live-name').textContent='产品周会'; const sampleTranscript=[['10:02','我们先回顾一下上周的进展。整体来说，核心功能已经稳定，当前重点是提升会议纪要的准确性和可用性。接下来会重点看真实使用场景。'],['10:04','我们建议优先邀请 3 个有代表性的客户，结合他们的真实会议内容，收集使用反馈和典型问题，再决定后续的扩展节奏。'],['10:06','另外，关于数据存储方式，我们需要向客户解释清楚：录音和文字内容优先保存在本地，在线服务需要明确确认。'],['10:08','本周先完成测试版本，下周开始试点。各负责人同步准备使用指南和反馈入口。']].map(([time,text],i)=>({time,text,speaker:{name:''},translation:i===2?'In addition, regarding the storage method, we need to explain it clearly to customers: prioritize local storage of audio and text.':undefined}));document.querySelector('#transcript-scroll').innerHTML=sampleTranscript.map((entry,i)=>renderTranscriptSegment({...entry,live:true,showSpeaker:i>0,speaker:{name:i===2?'陈明':'王琳'},palette:liveSpeakerPalette})).join(''); await showView('live'); liveNotesEditor?.setMarkdown('## 一、试点范围\\n\\n- 先在产品团队与 3 个核心客户中进行试点\\n- 覆盖会议场景：周会、需求评审、客户访谈\\n- 试点周期 4 周，收集使用反馈并评估效果\\n- 重点验证：转写准确性、会议纪要、行动项提取\\n\\n## 二、待办事项\\n\\n- [ ] 优化会议纪要生成效果（负责人：张伟）\\n- [ ] 准备试点使用指南与 FAQ（负责人：李娜）\\n- [ ] 整理客户反馈入口（4 月 28 日）');latestAiSuggestion={id:'visual-suggestion',type:'conclusion',text:'本周先完成测试版本，下周开始小范围试点，随后汇总使用反馈并评估效果。'};aiNoteUserTyping=false;renderAiSuggestion();clearTimeout(aiSuggestionAutoFadeTimer); })()`,
       ],
       ['desktop-live-dark', `applyTheme('dark')`],
       [

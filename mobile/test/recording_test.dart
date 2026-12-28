@@ -214,7 +214,6 @@ void main() {
         engine.closing = true;
         await engine.fake.stream.close();
         await engine.dispose();
-        await engine.connection?.dispose();
         await directory.delete(recursive: true);
       }
     },
@@ -510,7 +509,6 @@ void main() {
         expect(engine.fake.starts, 0);
       } finally {
         await engine.dispose();
-        await connection.dispose();
         await root.delete(recursive: true);
       }
     },
@@ -739,28 +737,45 @@ void main() {
     },
   );
 
+  test('one foreground service reconnect schedules only one sync', () async {
+    final engine = RecoverySender(
+      RecordingStore(Directory('/unused'), {'id': 'test', 'state': 'ended'}),
+      DesktopConnection(address: 'https://192.168.1.2', fingerprint: 'test'),
+    );
+    addTearDown(engine.dispose);
+    engine.retryAt = DateTime.now().add(Duration(seconds: 15));
+    await engine.command({'action': 'reconnect'});
+    await Future<void>.delayed(Duration.zero);
+    expect(engine.syncs, 1);
+    expect(engine.retryAt.isBefore(DateTime.now()), isTrue);
+  });
+
   test(
-    'reconnect wakes a pending sender without waiting for backoff',
+    'foreground retry wakes only the current recording and pending senders',
     () async {
       final connection = DesktopConnection(
         address: 'https://192.168.1.2',
         fingerprint: 'test',
       );
-      final sender = RecoverySender(
-        RecordingStore(Directory('/unused'), {'id': 'test', 'state': 'ended'}),
+      final phone = AppModel()..desktop = connection;
+      addTearDown(phone.dispose);
+      RecoverySender sender(String id, String state) => RecoverySender(
+        RecordingStore(Directory('/unused'), {'id': id, 'state': state}),
         connection,
-      );
-      sender.retryAt = DateTime.now().add(Duration(seconds: 15));
-      await connection.reconnect();
-      await Future<void>.delayed(Duration.zero);
-      expect(sender.syncs, 1);
-      expect(sender.retryAt.isBefore(DateTime.now()), isTrue);
-      await sender.dispose();
-      await connection.reconnect();
-      await Future<void>.delayed(Duration.zero);
-      expect(sender.syncs, 1);
-      await connection.dispose();
-      await connection.reconnect();
+      )..retryAt = DateTime.now().add(Duration(seconds: 15));
+      final live = sender('live', 'recording');
+      final pending = sender('pending', 'ended');
+      phone.engine = live;
+      phone.senders['pending'] = pending;
+      phone.retryTransfers();
+      for (final engine in [live, pending]) {
+        expect(engine.syncs, 1);
+        expect(engine.retryAt.isBefore(DateTime.now()), isTrue);
+      }
+      await phone.releaseEngines();
+      phone.retryTransfers();
+      expect(live.syncs, 1);
+      expect(pending.syncs, 1);
     },
   );
 
@@ -1062,7 +1077,6 @@ void main() {
         expect((await RecordingStore.metadata(dir))['uploaded'], 2);
       } finally {
         await engine.dispose();
-        await connection.dispose();
         await dir.delete(recursive: true);
       }
     },

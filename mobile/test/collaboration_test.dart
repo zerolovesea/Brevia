@@ -258,7 +258,6 @@ void main() {
       final host = Host()
         ..gate = Completer<void>()
         ..snapshotRequested = Completer<void>();
-      addTearDown(host.dispose);
       final library = DesktopLibrary(host, directory: dir);
       library.editingNotes.add('one');
       await library.refresh();

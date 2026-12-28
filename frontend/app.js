@@ -939,9 +939,7 @@ function renderAdvancedSettings(settings, metadata = {}) {
           ? copy.mlxQuietHint
           : fieldPath === 'vad.default.min_silence_duration'
             ? copy.defaultSilenceHint
-            : key === 'diarization_chunk_ms' && metadata.diarization_chunk_floor_ms
-              ? copy.windowsChunkHint
-              : copy.hints[key];
+            : copy.hints[key];
         const bounds = capMinimum
           ? `0 / ≥ ${capMinimum} s`
           : limits.min === limits.max && limits.min !== undefined
@@ -1001,7 +999,6 @@ function validateAdvancedSettings(form) {
     if (isCap) hint.textContent = `${copy.hints.max_speech_seconds} · 0 / ≥ ${capMinimum} s`;
     const invalid =
       (limits.exclusive_min && value <= limits.min) ||
-      limits.exclude?.includes(value) ||
       (isCap && (value || advancedSettings.speech_cap_default_seconds) < capMinimum) ||
       (input === quietMinimum && value > quietMaximum?.valueAsNumber);
     input.closest('label').title = hint.textContent;
@@ -1580,7 +1577,7 @@ function clearMeetingDetail() {
   detailNotesBeforeEdit = '';
   Object.assign(uiData.detail, {
     notes: '',
-    summary: { empty: true, sections: [] },
+    summary: {},
     transcript: [],
     originalTranscript: [],
     refinedTranscript: [],
@@ -2031,7 +2028,7 @@ function renderPrepareSelects(
 ) {
   const workspaceOptions = [
     ['', t('公开工作区')],
-    ...(typeof workspaces !== 'undefined' ? workspaces.map((ws) => [ws.id, ws.name]) : []),
+    ...workspaces.map((ws) => [ws.id, ws.name]),
     ['__new_workspace__', `+ ${t('新建工作区')}`],
   ];
   const workspaceValue =
@@ -2335,7 +2332,6 @@ function refinedModelOptions(language) {
     downloadWord: labels.download,
     recommendedWord: (asrCopy.recommended || {})[locale] || (asrCopy.recommended || {}).en || '',
     formatSize: formatBytes,
-    fallbackId: DEFAULT_REFINED_MODEL_ID,
   });
 }
 // 用户显式改选的识别模型偏好，按会议语言分别记（跨语言的首选没有意义）。
@@ -8434,18 +8430,17 @@ async function transitionPage(current, next, swap) {
     if (previous) await previous.catch(() => {});
     if (revision !== pageTransitionRevision) return false;
     if (
-      typeof settleCorrectionDraft === 'function' &&
       (correctionDraft ||
         (next.id !== 'detail-view' && uiData.detail.transcriptEditing) ||
         correctionPanelState?.saving) &&
       (!(await settleCorrectionDraft()) || revision !== pageTransitionRevision)
     )
       return false;
-    if (typeof closeCorrectionPanel === 'function') closeCorrectionPanel();
+    closeCorrectionPanel();
     closeSearchPopup();
     closeMeetingPopovers();
     if (document.querySelector('.segment-context-menu')) closeSegmentContextMenu();
-    if (typeof closeSegmentProfilePanel === 'function') closeSegmentProfilePanel(true);
+    closeSegmentProfilePanel(true);
     if (typeof glossaryUI !== 'undefined') glossaryUI.stopPlayback();
     if (
       !settingsModal.hidden &&
@@ -8991,7 +8986,6 @@ function adoptMobileMeeting(meeting) {
     liveNotesBase = meeting.notes || '';
     liveNotesBaseline = liveNotesEditor.getMarkdown();
   }
-  if (typeof syncCorrectionControls === 'function') syncCorrectionControls();
 }
 function activateMeeting(meeting, payload) {
   if (livePaletteMeetingId !== meeting.id) {
@@ -9000,7 +8994,7 @@ function activateMeeting(meeting, payload) {
     for (const person of meeting.speakers || [])
       speakerColor(person.id || person.name, liveSpeakerPalette);
   }
-  if (typeof syncCorrectionControls === 'function') queueMicrotask(syncCorrectionControls);
+  queueMicrotask(syncCorrectionControls);
   desktopSaveError = '';
   desktopSavedMeeting = null;
   document.querySelector('#pause').disabled = false;
@@ -10177,7 +10171,7 @@ function showHomeResults(meetings, query) {
     const title = highlightSearchMatch(meeting.title, query);
     if (!meeting.snippets?.length || meeting.title.toLowerCase().includes(query.toLowerCase()))
       titles.push(
-        `<button type="button" class="home-hit" data-home-hit="${id}">${interfaceIcon('document')}<span>${title}</span><small>${meetingDateLabel(meeting.created_at || meeting.createdAt)}</small></button>`,
+        `<button type="button" class="home-hit" data-home-hit="${id}">${interfaceIcon('document')}<span>${title}</span><small>${meetingDateLabel(meeting.created_at)}</small></button>`,
       );
     for (const snippet of meeting.snippets || []) {
       const start = Number(snippet.start_ms);
@@ -10292,15 +10286,15 @@ async function updateSearchPopup() {
   } else {
     searchResultsPanel.innerHTML = `<div class="search-results-head">${escapeHtml(query)}<small>${t('{count} 条结果').replace('{count}', String(meetings.length))}</small></div>${meetings
       .map((meeting) => {
-        const created =
-          meeting.created_at || meeting.createdAt
-            ? new Date(meeting.created_at || meeting.createdAt).toLocaleDateString(
-                BreviaI18n.localeTag(locale),
-                { month: 'short', day: 'numeric' },
-              )
-            : '';
-        const durationMs = meeting.duration_ms != null ? meeting.duration_ms : meeting.durationMs;
-        const duration = durationMs ? `${Math.round(durationMs / 60000)} ${t('分钟')}` : '';
+        const created = meeting.created_at
+          ? new Date(meeting.created_at).toLocaleDateString(BreviaI18n.localeTag(locale), {
+              month: 'short',
+              day: 'numeric',
+            })
+          : '';
+        const duration = meeting.duration_ms
+          ? `${Math.round(meeting.duration_ms / 60000)} ${t('分钟')}`
+          : '';
         const snippet =
           meeting.snippets && meeting.snippets.length
             ? `<p class="search-snippet"><b>${highlightSearchMatch(meeting.snippets[0].speaker_name, query)}</b><span>${highlightSearchMatch(meeting.snippets[0].text, meeting.snippets[0].matched_term || query)}</span></p>`
@@ -10849,7 +10843,7 @@ async function openMeetingRow(
   const request = ++meetingOpenRequest;
   const navigationRevision = pageTransitionRevision;
   if (currentMeetingDetail?.id !== meetingId) {
-    if (typeof settleCorrectionDraft === 'function' && !(await settleCorrectionDraft())) return;
+    if (!(await settleCorrectionDraft())) return;
     if (request !== meetingOpenRequest || navigationRevision !== pageTransitionRevision) return;
     if (settingsModal.matches(':popover-open')) closeModal();
   }
@@ -10981,9 +10975,7 @@ async function handleMeetingActions(event) {
     if (action.dataset.meetingAction === 'workspace') {
       const rect = action.getBoundingClientRect();
       document.querySelectorAll('.meeting-workspace-menu').forEach((menu) => menu.remove());
-      if (typeof showWorkspaceAssignMenu === 'function') {
-        showWorkspaceAssignMenu(index, rect);
-      }
+      showWorkspaceAssignMenu(index, rect);
       return;
     }
     if (action.dataset.meetingAction === 'rename') {
@@ -11206,7 +11198,7 @@ document.addEventListener('click', (event) => {
     void moveSelectedMeetings(workspaceItem.dataset.workspaceId);
     return;
   }
-  if (workspaceItem && typeof switchWorkspace === 'function') {
+  if (workspaceItem) {
     const workspaceId = workspaceItem.dataset.workspaceId || '';
     closeWorkspacePicker(true);
     void switchWorkspace(workspaceId);
@@ -11215,7 +11207,7 @@ document.addEventListener('click', (event) => {
   }
 
   const newWorkspaceBtn = event.target.closest('[data-new-workspace]');
-  if (newWorkspaceBtn && typeof showNewWorkspaceDialog === 'function') {
+  if (newWorkspaceBtn) {
     showNewWorkspaceDialog(null, null, newWorkspaceBtn);
     return;
   }
@@ -11232,7 +11224,7 @@ document.addEventListener('click', (event) => {
 // 工作区右键菜单
 document.addEventListener('contextmenu', (event) => {
   const workspaceItem = event.target.closest('.workspace-item');
-  if (workspaceItem && typeof showEditWorkspaceDialog === 'function') {
+  if (workspaceItem) {
     const workspaceId = workspaceItem.dataset.workspaceId;
     // 只有非公开工作区才能右键编辑
     if (workspaceId) {
@@ -11273,9 +11265,7 @@ function syncPlaybackFloatingCaption() {
     (item) =>
       playerAudio.currentTime >= item.startSeconds && playerAudio.currentTime < item.endSeconds,
   );
-  const segmentId = segment
-    ? String(segment.segmentId ?? segment.speaker?.segmentId ?? segment.startSeconds)
-    : null;
+  const segmentId = segment ? String(segment.segmentId ?? segment.startSeconds) : null;
   if (segmentId === playbackCaptionSegmentId) return;
   playbackCaptionSegmentId = segmentId;
   window.brevia.floatingCaption.update({
@@ -11629,7 +11619,7 @@ function openSegmentContextMenu(meetingId, segmentId, x, y, segmentInfo) {
     uiData.detail.hasRefined &&
     uiData.detail.transcriptVersion === 'original'
   );
-  segmentContextMenu.innerHTML = `<button type="button" data-add-segment-note>${interfaceIcon('notes')}<span>${t('加入笔记')}</span></button>${canMark ? `<button type="button" data-open-segment-profile-menu>${interfaceIcon('waveform')}<span>${t('添加到声纹库')}</span></button><button type="button" data-mark-segment-speaker>${interfaceIcon('person')}<span>${t('标记说话人')}</span></button>` : ''}${personItem}${canMark && typeof openCorrection === 'function' ? `<button type="button" data-context-correction>${interfaceIcon('search')}<span>${t('替换此词…')}</span></button>` : ''}`;
+  segmentContextMenu.innerHTML = `<button type="button" data-add-segment-note>${interfaceIcon('notes')}<span>${t('加入笔记')}</span></button>${canMark ? `<button type="button" data-open-segment-profile-menu>${interfaceIcon('waveform')}<span>${t('添加到声纹库')}</span></button><button type="button" data-mark-segment-speaker>${interfaceIcon('person')}<span>${t('标记说话人')}</span></button>` : ''}${personItem}${canMark ? `<button type="button" data-context-correction>${interfaceIcon('search')}<span>${t('替换此词…')}</span></button>` : ''}`;
   segmentContextMenu.dataset.correctionQuery = source?.contains(window.getSelection()?.anchorNode)
     ? window.getSelection().toString()
     : '';
@@ -13144,7 +13134,7 @@ async function translateSettledTranscriptSegment(payload, targetLanguage) {
     try {
       const meeting = await window.brevia.meeting.get({ meeting_id: meetingId });
       const segment = latestTranscriptSegments(meeting).segments.find(
-        (item) => item.id === (payload.segment_id || payload.id),
+        (item) => item.id === payload.segment_id,
       );
       const currentTarget =
         meetingActive && breviaClient?.state.meeting?.id === meetingId
@@ -13689,13 +13679,11 @@ function updateDetailNotesDraft() {
 }
 function applyInitializationResult(result) {
   modelCatalog = result.models;
+  initializeWorkspaces(result.workspaces);
   uiData.meetings = result.meetings.map(backendMeeting);
   scheduleLibraryMetrics();
-  if (typeof initializeWorkspaces === 'function') {
-    initializeWorkspaces(result.workspaces || []);
-    renderWorkspaceNav();
-    updateHomeViewTitle();
-  }
+  renderWorkspaceNav();
+  updateHomeViewTitle();
   speakerProfiles = result.speaker_profiles || [];
   modelPaths.clear();
   result.models
@@ -13844,9 +13832,9 @@ if (window.brevia) {
       time: formatMeetingTime(payload.start_ms),
       startSeconds: payload.start_ms / 1000,
       endSeconds: payload.end_ms / 1000,
+      segmentId: payload.segment_id,
       speaker: {
         id: payload.speaker,
-        segmentId: payload.segment_id,
         name: formatSpeakerName(payload.speaker_name || payload.speaker) || t('说话人'),
       },
       text: payload.text,
@@ -14466,7 +14454,6 @@ if (window.brevia) {
           uiData.detail.summaryEditBase = data.markdown;
           uiData.detail.summary = {
             ...data,
-            hasFull: true,
             blocked: meetingActive,
             generating: false,
           };
@@ -14691,8 +14678,7 @@ function desktopRecordingSnapshot() {
       (item) =>
         playerAudio.currentTime >= item.startSeconds && playerAudio.currentTime < item.endSeconds,
     );
-    const captionId = (item) =>
-      String(item.segmentId ?? item.speaker?.segmentId ?? item.startSeconds);
+    const captionId = (item) => String(item.segmentId ?? item.startSeconds);
     return {
       ready: Boolean(breviaClient?.state.initialized && desktopPreferences),
       meetingId: playback.id,
