@@ -61,6 +61,8 @@ Prenez des notes et laissez l’IA extraire décisions et tâches. Revenez aux p
 
 Réécoutez la source et confirmez les termes et leurs définitions. Chaque confirmation enrichit le glossaire commun ou celui de l’espace de travail pour les prochaines réunions : plus vous lui apprenez, mieux il comprend votre vocabulaire métier. Consultez les définitions ou rétablissez le terme d’origine dans le compte rendu ; la transcription est conservée.
 
+Importez et exportez le glossaire de chaque espace de travail au format JSON. Un aperçu permet de vérifier les conflits avant l’importation. Les définitions existantes sont conservées par défaut.
+
 ![Confirmer un terme et consulter sa définition dans le compte rendu](assets/showcase/desktop/en/glossary.gif)
 
 ## Enregistrer avec le téléphone

@@ -61,6 +61,8 @@ Notizen schreiben und mit KI Entscheidungen und Aufgaben herausarbeiten. Von den
 
 Hören Sie die Originalstelle an und bestätigen Sie Begriffe und Definitionen. Jede Bestätigung erweitert das gemeinsame oder arbeitsbereichsspezifische Glossar für künftige Meetings. Je mehr Sie ihm beibringen, desto besser versteht es Ihre Fachsprache. Definitionen und Originalformulierungen bleiben im Protokoll zugänglich; das Quelltranskript bleibt erhalten.
 
+Sie können das Glossar eines Arbeitsbereichs als JSON-Datei importieren und exportieren. Die Vorschau zeigt Konflikte vor dem Import an. Vorhandene Definitionen bleiben standardmäßig erhalten.
+
 ![Begriff und Definition bestätigen und im Protokoll anzeigen](assets/showcase/desktop/en/glossary.gif)
 
 ## Mit dem Smartphone aufnehmen

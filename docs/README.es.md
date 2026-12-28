@@ -61,6 +61,8 @@ Toma notas y extrae decisiones y tareas con IA. Vuelve a las palabras originales
 
 Reproduce la frase original y confirma los términos y sus definiciones. Cada confirmación amplía el glosario común o del espacio de trabajo para futuras reuniones: cuanto más le enseñas, mejor entiende el vocabulario de tu negocio. Consulta las definiciones o restaura la expresión original en el acta; la transcripción se conserva.
 
+Importa y exporta el glosario de cada espacio de trabajo en formato JSON. La vista previa muestra los conflictos antes de importar. Por defecto se conservan las definiciones existentes.
+
 ![Confirmar un término y consultar su definición en el acta](assets/showcase/desktop/en/glossary.gif)
 
 ## Graba con el móvil

@@ -59,6 +59,8 @@ Choose which suggested decisions and tasks to keep alongside your own notes as t
 
 When AI finds an unfamiliar term, replay the source and confirm its name and meaning. Each confirmation builds a shared or workspace-specific glossary for future meetings. The more you teach it, the better it understands your business vocabulary. View definitions or restore original wording in minutes; the source transcript is preserved.
 
+Import and export workspace glossaries as JSON files. Preview conflicts before importing. Brevia keeps existing definitions by default.
+
 ![Confirming a term and its definition, then viewing it in the minutes](assets/showcase/desktop/en/glossary.gif)
 
 ## Connect your phone
