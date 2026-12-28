@@ -7988,12 +7988,17 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
  * 使旧节点游离，若用强引用会永久持有它们（内存泄漏）。WeakRef 让被替换的节点可被回收，
  * 存活的节点仍能正常更新。@returns {void} */
 function collectTranslations() {
+  const { stageLabels } = window.BreviaLocaleData.appCopy;
+  const hasLabel = (key) =>
+    Object.hasOwn(stageLabels, key) ||
+    Object.hasOwn(catalog.zh.labels, key) ||
+    Object.hasOwn(catalog.en.labels, key);
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
     if (node.parentElement?.closest('[translate="no"]')) continue;
     const key = node.nodeValue.trim().replace(/\s+/g, ' ');
-    if (catalog.zh.labels[key] || catalog.en.labels[key])
+    if (hasLabel(key))
       translatedNodes.push({
         node: new WeakRef(node),
         key,
@@ -8017,12 +8022,12 @@ function collectTranslations() {
   );
   document.querySelectorAll('[aria-label]').forEach((element) => {
     const key = element.getAttribute('aria-label');
-    if (catalog.zh.labels[key] || catalog.en.labels[key])
+    if (hasLabel(key))
       translatedNodes.push({ element: new WeakRef(element), attribute: 'aria-label', key });
   });
   document.querySelectorAll('[title]').forEach((element) => {
     const key = element.getAttribute('title');
-    if (catalog.zh.labels[key] || catalog.en.labels[key])
+    if (hasLabel(key))
       translatedNodes.push({ element: new WeakRef(element), attribute: 'title', key });
   });
 }

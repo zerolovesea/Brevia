@@ -1018,6 +1018,7 @@ runInNewContext(text(i18nData), localeContext);
 {
   const nodes = [
     '新建会议',
+    '导入音频',
     '打开手机端\n Brevia，进入「连接电脑」，用应用扫描此二维码，或选择这台电脑并输入配对码。',
     '海外',
   ].map((nodeValue) => ({
@@ -1027,6 +1028,7 @@ runInNewContext(text(i18nData), localeContext);
   let index = 0;
   const translatedNodes = [];
   const context = {
+    window: localeContext.window,
     catalog: localeContext.window.BreviaLocaleData.catalog,
     translatedNodes,
     WeakRef,
@@ -1049,11 +1051,13 @@ runInNewContext(text(i18nData), localeContext);
     translatedNodes.map(({ key }) => key),
     [
       '新建会议',
+      '导入音频',
       '打开手机端 Brevia，进入「连接电脑」，用应用扫描此二维码，或选择这台电脑并输入配对码。',
     ],
   );
   for (const code of ['en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']) {
-    assert.notEqual(localeContext.window.BreviaLocaleData.translate('新建会议', code), '新建会议');
+    for (const { key } of translatedNodes)
+      assert.notEqual(localeContext.window.BreviaLocaleData.translate(key, code), key);
   }
   assert.equal(localeContext.window.BreviaLocaleData.translate('新建会议', 'es'), 'Nueva reunión');
 }
