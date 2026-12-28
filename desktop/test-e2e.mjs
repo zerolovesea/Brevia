@@ -1473,9 +1473,15 @@ try {
       const currentRow=meetingList.querySelector('[data-meeting-id="'+CSS.escape(meeting.id)+'"]');
       if(!currentRow||currentRow.getAttribute('aria-current')!=='page')errors.push('open meeting missing current navigation state');
       const toggle=document.querySelector('#library-toggle'),left=workspace.getBoundingClientRect().left;
-      toggle.click();await new Promise(resolve=>setTimeout(resolve,280));
+      // 等待网格和侧栏自身的过渡完成。忙碌的渲染进程可能推迟首帧。
+      const waitForLibraryLayout=()=>Promise.all(
+        [document.querySelector('.app-shell'),library].flatMap(element=>
+          element.getAnimations().filter(animation=>animation instanceof CSSTransition).map(animation=>animation.finished)
+        )
+      );
+      toggle.click();await waitForLibraryLayout();
       if(toggle.getAttribute('aria-expanded')!=='false'||getComputedStyle(library).visibility!=='hidden'||Math.abs(library.getBoundingClientRect().width)>1||workspace.getBoundingClientRect().left>=left||Math.abs(workspace.getBoundingClientRect().left-52)>1||activeView!=='detail')errors.push('library toggle did not expand current workspace');
-      shortcut.click();await waitForSearch();await new Promise(resolve=>setTimeout(resolve,280));
+      shortcut.click();await waitForSearch();await waitForLibraryLayout();
       if(toggle.getAttribute('aria-expanded')!=='true'||getComputedStyle(library).visibility!=='visible'||Math.abs(library.getBoundingClientRect().width-(innerWidth<=1050?240:260))>1||activeView!=='detail')errors.push('search did not restore library beside document');
       const wasActive=meetingActive;
       meetingActive=true;await showView('live');
