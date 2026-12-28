@@ -1144,6 +1144,7 @@ const configDir = await mkdtemp(path.join(tmpdir(), 'brevia-summary-config-'));
 const configFile = path.join(configDir, 'summary-models.json');
 const aiConfigFile = path.join(configDir, 'ai-assist.json');
 const configContext = {
+  endpointUrl: require('../macos/backend/llm-client.cjs').endpointUrl,
   z,
   readFile,
   writeAtomicFile,
@@ -1315,10 +1316,65 @@ for (const [save, load, file, value] of [
 Object.assign(configContext, { dataDir: () => configDir, path, mkdir, open, rm });
 runInNewContext(
   `${asyncFn('saveProviderConfig')}
-this.saveCredentials = (payload, save) => saveProviderConfig(payload, summaryConfig, save);`,
+${sourceFn('providerConfigWriter')}
+this.aiWriter = (read, save) => providerConfigWriter(aiAssistConfig, read, save);
+this.saveCredentials = (payload, save) => saveProviderConfig(payload, summaryConfig, readSummaryConfig, save);`,
   configContext,
 );
 const secretFile = path.join(configDir, 'secrets', 'summary-1.key');
+const unsafeService = structuredClone(storedConfig);
+unsafeService.providers[unsafeService.provider].endpoint = 'http://remote.test/v1';
+const disabledService = { ...unsafeService, enabled: false };
+{
+  const gate = Promise.withResolvers();
+  const attempts = [];
+  const write = configContext.aiWriter(
+    () => gate.promise,
+    (value) => attempts.push(value.enabled),
+  );
+  const disable = write(null, { ...disabledService, proactivity: 'assist' });
+  const invalid = write(null, { ...unsafeService, enabled: true, proactivity: 'assist' });
+  const enable = write(null, { ...storedConfig, enabled: true, proactivity: 'assist' });
+  const rejected = assert.rejects(invalid, { code: 'error.llm_https' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(attempts, [], '读取旧配置期间不可越过前一次保存');
+  gate.resolve(unsafeService);
+  await Promise.all([disable, rejected, enable]);
+  assert.deepEqual(attempts, [false, true], '保存失败后按原提交顺序继续写入');
+}
+for (const value of [
+  unsafeService,
+  disabledService,
+  {
+    ...storedConfig,
+    profiles: [
+      {
+        name: 'draft',
+        provider: unsafeService.provider,
+        entry: unsafeService.providers[unsafeService.provider],
+      },
+    ],
+  },
+])
+  await assert.rejects(configContext.saveCredentials(value, configContext.writeSummaryConfig), {
+    code: 'error.llm_https',
+  });
+// 从旧配置迁移时允许停用，重新启用前必须换地址。
+await writeConfig(unsafeService);
+await configContext.saveCredentials(disabledService, configContext.writeSummaryConfig);
+assert.equal((await readConfig()).enabled, false);
+await assert.rejects(
+  configContext.saveCredentials(unsafeService, configContext.writeSummaryConfig),
+  { code: 'error.llm_https' },
+);
+await assert.rejects(
+  configContext.saveCredentials(
+    { ...unsafeService, apiKey: 'fixture' },
+    configContext.writeSummaryConfig,
+  ),
+  { code: 'error.llm_https' },
+);
+await assert.rejects(readFile(secretFile), { code: 'ENOENT' });
 const withSecret = { ...storedConfig, apiKey: 'test-key' };
 await assert.rejects(
   configContext.saveCredentials(withSecret, async () => {
@@ -1871,6 +1927,7 @@ assert.equal(unavailableLocations.recordingsManaged, true);
         key_reference: z.string().optional(),
       }),
       desktop: { mainWindow: { webContents: sender } },
+      endpointUrl: require('../macos/backend/llm-client.cjs').endpointUrl,
       summaryProviderIds: ['custom-openai', 'built-in'],
       configuredSummaryProvider: require('../frontend/summary-providers.js')
         .configuredSummaryProvider,
@@ -1930,6 +1987,10 @@ assert.equal(unavailableLocations.recordingsManaged, true);
     /error.summary.authentication/,
   );
   for (const check of [handler, list]) {
+    await assert.rejects(
+      check(null, { ...config, endpoint: 'http://remote.test/v1', apiKey: 'test' }),
+      { code: 'error.llm_https' },
+    );
     await assert.rejects(check(null, { ...config, endpoint: 'https://other.test/v1' }), /API Key/);
     await assert.rejects(check(null, { ...config, format: 'claude' }), /API Key/);
   }

@@ -101,6 +101,48 @@ void main() {
   setUp(() => uiLanguage = 'zh');
 
   test(
+    'human-readable transcripts distinguish labels from speaker identities',
+    () {
+      final snapshot = {
+        'segments': [
+          {'speaker': 'local-user', 'speaker_name': 'Local user', 'text': '我'},
+          {
+            'speaker': 'spk-1',
+            'speaker_name': 'Unknown speaker',
+            'track': 'system',
+            'version': 'live',
+            'text': '您好',
+          },
+          {'speaker': 'spk-1', 'version': 'postprocess', 'text': '开始'},
+          {
+            'speaker': 'spk-2',
+            'speaker_name': 'spk-9',
+            'text': '登记名',
+            'translation': 1,
+          },
+          {
+            'speaker': 'spk-3',
+            'speaker_name': '林',
+            'text': '结束',
+            'translation': 'Done',
+          },
+        ],
+      };
+      final text = transcriptExport(snapshot, 'txt');
+      expect(text, contains('本机用户: 我'));
+      expect(text, contains('未识别说话人: 您好'));
+      expect(text, contains('说话人 1: 开始'));
+      expect(text, contains('spk-9: 登记名'));
+      expect(text, contains('林: 结束\nDone'));
+      expect(text, isNot(contains('登记名\n1')));
+      expect(
+        transcriptExport(snapshot, 'json'),
+        contains('"speaker": "local-user"'),
+      );
+    },
+  );
+
+  test(
     'editable cause tree preserves source quotes and valid audio references',
     () {
       final markdown = causeMarkdown(meeting);

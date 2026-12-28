@@ -53,6 +53,11 @@ Future<Map<String, dynamic>> readCachedSnapshot(File file) async {
             (segment['start_ms'] != null && segment['start_ms'] is! num)) {
           return {};
         }
+        // 译文可独立重新同步，损坏时保留当前原话和其他有效段落。
+        if (segment['translation'] != null &&
+            segment['translation'] is! String) {
+          segment.remove('translation');
+        }
       }
     }
     if ((data['notes'] == null || data['notes'] is String) &&

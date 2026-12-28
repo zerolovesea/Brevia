@@ -227,7 +227,6 @@
         '连接你的 Agent': '连接你的 Agent',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。',
-        '使用 CLI 接入': '使用 CLI 接入',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           '将此路径交给 Agent，让它运行 status 检查连接。',
         '试着这样提问': '试着这样提问',
@@ -440,7 +439,6 @@
         '暂无已信任设备': '暂无已信任设备',
         '在手机上录制会议': '在手机上录制会议',
         '一键录制，实时转写': '一键录制，实时转写',
-        '离线录音上传': '离线录音上传',
         '在手机上录制的离线音频，连接后需确认上传': '在手机上录制的离线音频，连接后需确认上传',
         '跨设备便捷': '跨设备便捷',
         '支持 iPhone 与 Android 手机录音并传输': '支持 iPhone 与 Android 手机录音并传输',
@@ -1163,6 +1161,10 @@
         'error.timeout': '操作超时，请稍后重试',
         'error.summary.live_meeting': '实时会议中，结束后再生成会议纪要。',
         'error.summary.empty_response': '纪要生成失败：模型未返回有效内容，请稍后重试。',
+        'error.llm_https': '远程 AI 服务必须使用 HTTPS。仅本机服务可使用 HTTP。',
+        'error.glossary_file_size': '请选择不超过 8 MiB 的 JSON 文件。',
+        'error.glossary_file_format':
+          'JSON 应包含 1 至 2000 条术语，每条包含 name 和 meaning 字段。',
         'error.summary.authentication': 'API Key 未配置、已失效或不匹配当前服务。',
         '已确认决定': '已确认决定',
         '商务正式': '商务正式',
@@ -1395,7 +1397,6 @@
         '连接你的 Agent': 'Connect your agent',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           'Add the configuration to your client’s MCP settings, then reconnect to use Brevia tools.',
-        '使用 CLI 接入': 'Connect through the CLI',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           'Give your agent this path and ask it to run status to check the connection.',
         '试着这样提问': 'Try asking',
@@ -1624,7 +1625,6 @@
         '暂无已信任设备': 'No trusted devices yet',
         '在手机上录制会议': 'Record meetings on your phone',
         '一键录制，实时转写': 'Record and transcribe live',
-        '离线录音上传': 'Upload offline recordings',
         '在手机上录制的离线音频，连接后需确认上传':
           'Confirm uploads of offline recordings after connecting',
         '跨设备便捷': 'Across your devices',
@@ -2531,6 +2531,10 @@
           'Live meeting in progress. Finish it before generating the meeting notes.',
         'error.summary.empty_response':
           'Meeting notes failed: the model returned no content. Please try again.',
+        'error.llm_https': 'Remote AI services require HTTPS. HTTP is only allowed on this device.',
+        'error.glossary_file_size': 'Choose a JSON file no larger than 8 MiB.',
+        'error.glossary_file_format':
+          'The JSON must contain 1 to 2,000 terms, each with name and meaning fields.',
         'error.summary.authentication':
           'The API key is missing, invalid, or rejected by this provider.',
         '已确认决定': 'Decisions',
@@ -2767,7 +2771,6 @@
         '连接你的 Agent': 'Conecta tu agente',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           'Añade la configuración a los ajustes MCP de tu cliente y vuelve a conectarlo para usar las herramientas de Brevia.',
-        '使用 CLI 接入': 'Conectar mediante la CLI',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           'Dale esta ruta a tu agente y pídele que ejecute status para comprobar la conexión.',
         '试着这样提问': 'Prueba a pedir',
@@ -3001,7 +3004,6 @@
         '暂无已信任设备': 'Aún no hay dispositivos de confianza',
         '在手机上录制会议': 'Graba reuniones en el teléfono',
         '一键录制，实时转写': 'Graba y transcribe en directo',
-        '离线录音上传': 'Subir grabaciones sin conexión',
         '在手机上录制的离线音频，连接后需确认上传':
           'Confirma la subida de grabaciones sin conexión al conectarte',
         '跨设备便捷': 'Entre dispositivos',
@@ -3914,6 +3916,11 @@
           'Reunión en directo en curso. Finalízala antes de generar las notas de la reunión.',
         'error.summary.empty_response':
           'No se pudieron generar las notas: el modelo no devolvió contenido. Inténtalo de nuevo.',
+        'error.llm_https':
+          'Los servicios de IA remotos requieren HTTPS. Solo se permite HTTP en este dispositivo.',
+        'error.glossary_file_size': 'Elige un archivo JSON de hasta 8 MiB.',
+        'error.glossary_file_format':
+          'El JSON debe contener de 1 a 2000 términos con los campos name y meaning.',
         'error.summary.authentication':
           'La clave API falta, no es válida o fue rechazada por este proveedor.',
         '已确认决定': 'Decisiones',
@@ -4153,7 +4160,6 @@
         '连接你的 Agent': 'エージェントを接続',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           'クライアントの MCP 設定に追加し、再接続すると Brevia のツールを利用できます。',
-        '使用 CLI 接入': 'CLI で接続',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           'このパスをエージェントに渡し、status を実行して接続を確認してください。',
         '试着这样提问': 'こんなふうに頼めます',
@@ -4386,7 +4392,6 @@
         '暂无已信任设备': '信頼済みデバイスはありません',
         '在手机上录制会议': 'スマートフォンで会議を録音',
         '一键录制，实时转写': '録音してリアルタイムに文字起こし',
-        '离线录音上传': 'オフライン録音をアップロード',
         '在手机上录制的离线音频，连接后需确认上传':
           '接続後、オフライン録音のアップロードを確認してください',
         '跨设备便捷': 'デバイス間で便利に',
@@ -5296,6 +5301,11 @@
         'error.summary.live_meeting': 'ライブ会議中です。終了後に会議メモを生成できます。',
         'error.summary.empty_response':
           '議事録の生成に失敗しました：モデルが内容を返しませんでした。後でもう一度お試しください。',
+        'error.llm_https':
+          'リモート AI サービスには HTTPS が必要です。HTTP はこの端末内でのみ使用できます。',
+        'error.glossary_file_size': '8 MiB 以下の JSON ファイルを選択してください。',
+        'error.glossary_file_format':
+          'JSON には name と meaning フィールドを持つ用語を 1～2,000 件含めてください。',
         'error.summary.authentication':
           'API キーが未設定、無効、またはこのプロバイダーで拒否されています。',
         '已确认决定': '決定事項',
@@ -5531,7 +5541,6 @@
         '连接你的 Agent': '에이전트 연결',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           '클라이언트의 MCP 설정에 구성을 추가한 다음 다시 연결하면 Brevia 도구를 사용할 수 있습니다.',
-        '使用 CLI 接入': 'CLI로 연결',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           '에이전트에 이 경로를 전달하고 status를 실행해 연결을 확인하도록 요청하세요.',
         '试着这样提问': '이렇게 요청해 보세요',
@@ -5755,7 +5764,6 @@
         '暂无已信任设备': '신뢰한 기기 없음',
         '在手机上录制会议': '휴대폰에서 회의 녹음',
         '一键录制，实时转写': '녹음 및 실시간 전사',
-        '离线录音上传': '오프라인 녹음 업로드',
         '在手机上录制的离线音频，连接后需确认上传': '연결 후 오프라인 녹음 업로드를 확인하세요',
         '跨设备便捷': '여러 기기에서 편리하게',
         '支持 iPhone 与 Android 手机录音并传输': 'iPhone 및 Android에서 녹음 및 전송',
@@ -6654,6 +6662,11 @@
         'error.summary.live_meeting': '실시간 회의 중입니다. 종료 후 회의록을 생성하세요.',
         'error.summary.empty_response':
           '회의록 생성 실패: 모델이 내용을 반환하지 않았습니다. 잠시 후 다시 시도하세요.',
+        'error.llm_https':
+          '원격 AI 서비스에는 HTTPS가 필요합니다. HTTP는 이 기기에서만 사용할 수 있습니다.',
+        'error.glossary_file_size': '8 MiB 이하의 JSON 파일을 선택하세요.',
+        'error.glossary_file_format':
+          'JSON에 name 및 meaning 필드가 있는 용어를 1개에서 2,000개까지 포함하세요.',
         'error.summary.authentication':
           'API 키가 없거나 유효하지 않거나 이 공급자에서 거부되었습니다.',
         '已确认决定': '결정 사항',
@@ -6890,7 +6903,6 @@
         '连接你的 Agent': 'Connecter votre agent',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           'Ajoutez la configuration aux paramètres MCP de votre client, puis reconnectez-le pour utiliser les outils Brevia.',
-        '使用 CLI 接入': 'Connexion par la CLI',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           'Donnez ce chemin à votre agent et demandez-lui de lancer status pour vérifier la connexion.',
         '试着这样提问': 'Exemples de demandes',
@@ -7127,7 +7139,6 @@
         '暂无已信任设备': 'Aucun appareil de confiance',
         '在手机上录制会议': 'Enregistrer des réunions sur le téléphone',
         '一键录制，实时转写': 'Enregistrer et transcrire en direct',
-        '离线录音上传': 'Envoyer les enregistrements hors ligne',
         '在手机上录制的离线音频，连接后需确认上传':
           'Confirmez l’envoi des enregistrements hors ligne après connexion',
         '跨设备便捷': 'Entre vos appareils',
@@ -8054,6 +8065,11 @@
           'Réunion en direct en cours. Terminez-la avant de générer les notes de la réunion.',
         'error.summary.empty_response':
           'Échec de la génération des notes : le modèle n’a renvoyé aucun contenu. Réessayez plus tard.',
+        'error.llm_https':
+          'Les services d’IA distants exigent HTTPS. HTTP est autorisé uniquement sur cet appareil.',
+        'error.glossary_file_size': 'Choisissez un fichier JSON de 8 Mio maximum.',
+        'error.glossary_file_format':
+          'Le JSON doit contenir de 1 à 2 000 termes avec les champs name et meaning.',
         'error.summary.authentication':
           'La clé API est absente, invalide ou refusée par ce fournisseur.',
         '已确认决定': 'Décisions',
@@ -8295,7 +8311,6 @@
         '连接你的 Agent': 'Agent verbinden',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           'Füge die Konfiguration zu den MCP-Einstellungen deines Clients hinzu und verbinde ihn erneut, um Brevia-Werkzeuge zu nutzen.',
-        '使用 CLI 接入': 'Über die CLI verbinden',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           'Gib deinem Agent diesen Pfad und bitte ihn, mit status die Verbindung zu prüfen.',
         '试着这样提问': 'Beispielanfragen',
@@ -8536,7 +8551,6 @@
         '暂无已信任设备': 'Noch keine vertrauenswürdigen Geräte',
         '在手机上录制会议': 'Besprechungen auf dem Telefon aufnehmen',
         '一键录制，实时转写': 'Aufnehmen und live transkribieren',
-        '离线录音上传': 'Offline-Aufnahmen hochladen',
         '在手机上录制的离线音频，连接后需确认上传':
           'Offline-Aufnahmen nach der Verbindung zum Hochladen bestätigen',
         '跨设备便捷': 'Geräteübergreifend',
@@ -9465,6 +9479,11 @@
           'Live-Besprechung läuft. Beenden Sie sie, bevor Sie die Besprechungsnotizen erstellen.',
         'error.summary.empty_response':
           'Notizen konnten nicht erstellt werden: das Modell lieferte keine Inhalte. Bitte erneut versuchen.',
+        'error.llm_https':
+          'Externe KI-Dienste erfordern HTTPS. HTTP ist nur auf diesem Gerät zulässig.',
+        'error.glossary_file_size': 'Wähle eine JSON-Datei mit höchstens 8 MiB aus.',
+        'error.glossary_file_format':
+          'Die JSON-Datei muss 1 bis 2.000 Begriffe mit den Feldern name und meaning enthalten.',
         'error.summary.authentication':
           'Der API-Schlüssel fehlt, ist ungültig oder wurde von diesem Anbieter abgelehnt.',
         '已确认决定': 'Entscheidungen',
@@ -9707,7 +9726,6 @@
         '连接你的 Agent': 'Подключите агента',
         '将配置添加到客户端的 MCP 设置，重新连接后即可使用 Brevia 工具。':
           'Добавьте конфигурацию в настройки MCP вашего клиента и переподключитесь, чтобы использовать инструменты Brevia.',
-        '使用 CLI 接入': 'Подключение через CLI',
         '将此路径交给 Agent，让它运行 status 检查连接。':
           'Передайте этот путь агенту и попросите выполнить status для проверки подключения.',
         '试着这样提问': 'Примеры запросов',
@@ -9936,7 +9954,6 @@
         '暂无已信任设备': 'Пока нет доверенных устройств',
         '在手机上录制会议': 'Запись встреч на телефоне',
         '一键录制，实时转写': 'Запись и расшифровка в реальном времени',
-        '离线录音上传': 'Загрузка офлайн-записей',
         '在手机上录制的离线音频，连接后需确认上传':
           'После подключения подтвердите загрузку офлайн-записей',
         '跨设备便捷': 'На разных устройствах',
@@ -10844,6 +10861,11 @@
           'Идёт встреча в реальном времени. Завершите её перед созданием заметок встречи.',
         'error.summary.empty_response':
           'Не удалось создать заметки: модель не вернула содержимое. Повторите попытку позже.',
+        'error.llm_https':
+          'Для удалённых сервисов ИИ требуется HTTPS. HTTP разрешён только на этом устройстве.',
+        'error.glossary_file_size': 'Выберите файл JSON размером до 8 МиБ.',
+        'error.glossary_file_format':
+          'В JSON должно быть от 1 до 2000 терминов с полями name и meaning.',
         'error.summary.authentication':
           'Ключ API отсутствует, недействителен или отклонён этим поставщиком.',
         '已确认决定': 'Решения',

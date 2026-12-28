@@ -950,8 +950,7 @@ class _DesktopMeetingPageState extends State<DesktopMeetingPage> {
                         shown[ended ? i : shown.length - 1 - i] as Map;
                     final ms = (segment['start_ms'] as num? ?? 0).toInt();
                     final content = segment['text']?.toString() ?? '';
-                    final speaker =
-                        segment['speaker_name'] ?? segment['speaker'];
+                    final speaker = mobileSpeakerName(segment);
                     final mark =
                         '> [${_time(ms)}](#brevia-highlight-$ms) ${content.replaceAll(RegExp(r'[\r\n]+'), ' ').trim()}';
                     return Container(
@@ -973,9 +972,7 @@ class _DesktopMeetingPageState extends State<DesktopMeetingPage> {
                                 Text(
                                   [
                                     _time(ms),
-                                    if (speaker != null &&
-                                        speaker.toString().isNotEmpty)
-                                      speaker,
+                                    if (speaker.isNotEmpty) speaker,
                                   ].join('  ·  '),
                                   style: Theme.of(ctx).textTheme.labelSmall
                                       ?.copyWith(color: c.onSurfaceVariant),
@@ -985,10 +982,10 @@ class _DesktopMeetingPageState extends State<DesktopMeetingPage> {
                                   content,
                                   style: Theme.of(ctx).textTheme.bodyLarge,
                                 ),
-                                if (segment['translation'] is String &&
-                                    segment['translation'].isNotEmpty)
+                                if (transcriptTranslation(segment)
+                                    case final String translated)
                                   Text(
-                                    segment['translation'],
+                                    translated,
                                     style: TextStyle(color: c.onSurfaceVariant),
                                   ),
                               ],

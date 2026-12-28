@@ -194,8 +194,7 @@ const methods = {
         let fd = session.writers.get(name);
         if (fd === undefined) {
           const file = this.checkedAudioPath(mid, name);
-          if (fresh) fs.writeFileSync(file, wavHeader(0, sampleRate), { flag: 'wx', mode: 0o600 });
-          else {
+          if (!fresh) {
             const info = wavInfo(file);
             if (
               info.offset !== 44 ||
@@ -205,25 +204,35 @@ const methods = {
             )
               throw new Error('Inconsistent recorded audio chunk');
           }
-          fd = fs.openSync(file, 'r+');
+          // 新片从独占创建到首批样本提交复用同一个描述符。
+          fd = fs.openSync(file, fresh ? 'wx+' : 'r+', 0o600);
           session.writers.set(name, fd);
         }
         const size = 44 + offset * 2;
-        const actual = fs.fstatSync(fd).size;
-        if (actual !== size) {
-          // 手机有可重放的原始分片，未写入 WAV 头的尾部必须从断点重传。其他录音保留现场。
-          if (actual < size || !replayable) throw new Error('Incomplete recorded audio chunk');
-          fs.ftruncateSync(fd, size);
+        if (!fresh) {
+          const actual = fs.fstatSync(fd).size;
+          if (actual !== size) {
+            // 手机有可重放的原始分片，未写入 WAV 头的尾部必须从断点重传。其他录音保留现场。
+            if (actual < size || !replayable) throw new Error('Incomplete recorded audio chunk');
+            fs.ftruncateSync(fd, size);
+          }
         }
         const full = offset + take / 2 === chunkSamples;
         try {
+          if (fresh) writeAll(fd, wavHeader(0, sampleRate), 0);
           writeAll(fd, data.subarray(at, at + take), size);
           writeAll(fd, wavHeader(size + take - 44, sampleRate), 0);
           // 整片关闭后不会再出现在 flushAudio 的待同步集合中。
           if (full) fs.fsyncSync(fd);
         } catch (error) {
-          fs.ftruncateSync(fd, size);
-          writeAll(fd, wavHeader(size - 44, sampleRate), 0);
+          if (fresh) {
+            session.writers.delete(name);
+            fs.closeSync(fd);
+            fs.unlinkSync(this.checkedAudioPath(mid, name));
+          } else {
+            fs.ftruncateSync(fd, size);
+            writeAll(fd, wavHeader(size - 44, sampleRate), 0);
+          }
           throw error;
         }
         if (fresh) {

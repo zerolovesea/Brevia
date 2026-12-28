@@ -116,7 +116,7 @@ Los motores de inferencia vienen incluidos. No necesitas instalar Python ni un e
 
 ## Tus datos
 
-No requiere cuenta. Grabaciones, reuniones y modelos se guardan en tus dispositivos. La sincronización usa HTTPS local. La IA local funciona sin conexión; si eliges un proveedor en línea, se le enviará el texto correspondiente. [Privacy](https://brevia.work/privacy.html).
+No requiere cuenta. Grabaciones, reuniones y modelos se guardan en tus dispositivos. La sincronización usa HTTPS local. La IA local funciona sin conexión; si eliges un proveedor en línea, se le enviará el texto correspondiente. Los servicios de IA remotos requieren HTTPS. Solo se permite HTTP en este dispositivo. [Privacy](https://brevia.work/privacy.html).
 
 ## Tecnologías
 

@@ -116,7 +116,7 @@ Die Inferenz-Engines sind enthalten. Python oder eine zusätzliche Inferenz-Lauf
 
 ## Deine Daten
 
-Kein Konto erforderlich. Aufnahmen, Meetings und Modelle bleiben auf deinen Geräten. Das Smartphone synchronisiert per lokalem HTTPS. Lokale KI funktioniert offline; bei einem gewählten Onlinedienst werden die betreffenden Texte an diesen Anbieter gesendet. [Privacy](https://brevia.work/privacy.html).
+Kein Konto erforderlich. Aufnahmen, Meetings und Modelle bleiben auf deinen Geräten. Das Smartphone synchronisiert per lokalem HTTPS. Lokale KI funktioniert offline; bei einem gewählten Onlinedienst werden die betreffenden Texte an diesen Anbieter gesendet. Externe KI-Dienste erfordern HTTPS. HTTP ist nur auf diesem Gerät zulässig. [Privacy](https://brevia.work/privacy.html).
 
 ## Technik
 

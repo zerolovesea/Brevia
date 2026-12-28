@@ -1,3 +1,11 @@
+// 桌面高亮、导出及模型上下文共用同一边界。英文缩写可与汉字相邻，但不能嵌在标识符里。
+function glossaryTermPattern(original) {
+  return (
+    (/^[a-z0-9]/i.test(original) ? '(?<![A-Za-z0-9_])' : '') +
+    original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
+    (/[a-z0-9]$/i.test(original) ? '(?![A-Za-z0-9_])' : '')
+  );
+}
 // 术语只替换正文；保留链接、代码和 Markdown 结构，避免复制或导出后改变原意。
 function replaceGlossaryMarkdown(markdown, mentions) {
   if (typeof markdown !== 'string' || !mentions.length) return markdown;
@@ -6,12 +14,7 @@ function replaceGlossaryMarkdown(markdown, mentions) {
     '(?<protected>!?\\[[^\\]\\n]*\\]\\([^)\\n]+\\)|(?<ticks>`+)[^\\n]*?\\k<ticks>(?!`)|<[^>\\n]*>|https?://[^\\s<>]+|〔[\\d:·,，–—\\s-]+〕|\\[[\\d:·,，–—\\s-]+\\])|(?<term>' +
       [...names.keys()]
         .sort((a, b) => b.length - a.length)
-        .map(
-          (original) =>
-            (/^[a-z0-9]/i.test(original) ? '(?<![A-Za-z0-9_])' : '') +
-            original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-            (/[a-z0-9]$/i.test(original) ? '(?![A-Za-z0-9_])' : ''),
-        )
+        .map(glossaryTermPattern)
         .join('|') +
       ')',
     'gu',
@@ -48,4 +51,5 @@ function replaceGlossaryMarkdown(markdown, mentions) {
     })
     .join('\n');
 }
-if (typeof module !== 'undefined') module.exports = { replaceGlossaryMarkdown };
+if (typeof module !== 'undefined')
+  module.exports = { glossaryTermPattern, replaceGlossaryMarkdown };

@@ -1,3 +1,5 @@
+const { glossaryTermPattern } = require('../../frontend/glossary-markdown.js');
+
 // 排除常见虚词，保留单字专业名词；用户已确认的词条由调用方豁免。
 function isTermCandidate(original) {
   return (
@@ -48,10 +50,7 @@ function distinctMentions(mentions) {
     });
 }
 function containsTerm(text, original) {
-  const pattern =
-    (/^[a-z0-9]/i.test(original) ? '(?<![A-Za-z0-9_])' : '') +
-    original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-    (/[a-z0-9]$/i.test(original) ? '(?![A-Za-z0-9_])' : '');
-  return new RegExp(pattern, 'u').test(text);
+  if (!text?.includes(original)) return false;
+  return new RegExp(glossaryTermPattern(original), 'u').test(text);
 }
 module.exports = { isTermCandidate, containsTerm, termIdentity, distinctMentions };

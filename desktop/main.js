@@ -43,6 +43,7 @@ const {
   serializeMarkdown,
   sendGroupSummary,
 } = require('./markdown-workflow');
+const { endpointUrl } = require('../macos/backend/llm-client.cjs');
 const { uploadShare } = require('./cloud-share.cjs');
 const { MobileServer } = require('./mobile-server');
 const { AgentService } = require('./agent-service.cjs');
@@ -1231,8 +1232,37 @@ function handleTaskControl(channel, schema) {
   });
 }
 
-async function saveProviderConfig(payload, schema, save) {
+// 每个功能单独排队，旧配置读取、密钥写入和配置落盘按提交顺序完成。
+function providerConfigWriter(schema, read, save) {
+  let pending = Promise.resolve();
+  return (_, payload) => {
+    const write = pending.then(() => saveProviderConfig(payload, schema, read, save));
+    pending = write.catch(() => {});
+    return write;
+  };
+}
+
+async function saveProviderConfig(payload, schema, read, save) {
   const config = schema.parse(payload);
+  const endpoints = (value) =>
+    new Set(
+      [
+        ...Object.values(value?.providers ?? {}).map((entry) => entry.endpoint),
+        ...(value?.profiles ?? []).map(({ entry }) => entry.endpoint),
+      ].filter(Boolean),
+    );
+  const active = config.providers[config.provider]?.endpoint;
+  let previous;
+  for (const endpoint of endpoints(config)) {
+    try {
+      endpointUrl(endpoint);
+    } catch (error) {
+      // 允许停用或切离已有的旧服务，禁止新增、启用或为其写入密钥。
+      if (endpoint === active && (config.enabled || payload.apiKey !== undefined)) throw error;
+      previous ??= endpoints(await read());
+      if (!previous.has(endpoint)) throw error;
+    }
+  }
   if (payload.apiKey === undefined) {
     await save(config);
     return config;
@@ -1924,14 +1954,14 @@ function registerIpc() {
     const file = pick.filePaths[0];
     const info = await lstat(file);
     if (!info.isFile() || info.size > glossaryFileBytes)
-      throw new Error('Expected a JSON file up to 8 MiB');
+      throw new Error('error.glossary_file_size');
     try {
       const data = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
       return agentSchemas['glossary.import'].shape.entries.parse(
         Array.isArray(data) ? data : data?.entries,
       );
     } catch {
-      throw new Error('Expected JSON with 1–2000 entries [{ "name": "...", "meaning": "..." }]');
+      throw new Error('error.glossary_file_format');
     }
   });
   handleIpc('glossary.template', async (event) => {
@@ -1982,6 +2012,7 @@ function registerIpc() {
     workspace_id: z.union([z.literal(''), z.literal('public'), z.string().uuid()]),
     name: termText,
     meaning: z.string().trim().min(1).max(1000),
+    expected_meaning: z.string().max(1000).nullable().optional(),
   });
   const mention = z.object({ meeting_id: z.string().uuid(), original: termText });
   handleIpc('glossary.review', async (_, payload) => {
@@ -2008,7 +2039,7 @@ function registerIpc() {
         meaning: z.string().trim().max(1000),
       }),
       glossaryEntry
-        .pick({ workspace_id: true, name: true })
+        .pick({ workspace_id: true, name: true, expected_meaning: true })
         .extend({ action: z.literal('delete') }),
       glossaryEntry
         .merge(mention)
@@ -2349,24 +2380,21 @@ function registerIpc() {
   handleTaskControl('task.resume', taskControl);
   handleTaskControl('task.cancel', taskControl);
   handleIpc('summary.config.get', async () => readSummaryConfig());
-  let summaryConfigWrite = Promise.resolve();
-  handleIpc('summary.config.save', (_, payload) => {
-    // 密钥和配置一起排队，防止较早的密钥写入覆盖后续自动纪要开关。
-    const write = summaryConfigWrite.then(() =>
-      saveProviderConfig(payload, summaryConfig, writeSummaryConfig),
-    );
-    summaryConfigWrite = write.catch(() => {});
-    return write;
-  });
+  handleIpc(
+    'summary.config.save',
+    providerConfigWriter(summaryConfig, readSummaryConfig, writeSummaryConfig),
+  );
   handleIpc('ai-assist.config.get', async () => readAiAssistConfig());
-  handleIpc('ai-assist.config.save', (_, payload) =>
-    saveProviderConfig(payload, aiAssistConfig, writeAiAssistConfig),
+  handleIpc(
+    'ai-assist.config.save',
+    providerConfigWriter(aiAssistConfig, readAiAssistConfig, writeAiAssistConfig),
   );
   // 读取已保存的密钥前，列表与试连都必须匹配原服务地址和协议。
   async function onlineServiceConnection(payload) {
     const value = llmRequest.safeExtend({ apiKey: z.string().max(512).optional() }).parse(payload);
     if (!summaryProviderIds.includes(value.provider) || isBuiltInProvider(value.provider))
       throw new Error('Online provider required');
+    endpointUrl(value.endpoint);
     if (!value.apiKey) {
       const configs = await Promise.all([readSummaryConfig(), readAiAssistConfig()]);
       const trusted = configs.some((config) => {
@@ -2493,6 +2521,7 @@ function registerIpc() {
   });
   handleIpc('ai-note.start', async (_, payload) => {
     const value = aiNoteStart.parse(payload);
+    if (value.endpoint) endpointUrl(value.endpoint);
     const api_key = await getSecret(value.key_reference);
     if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
     return worker.request('ai-note.start', { ...value, api_key });

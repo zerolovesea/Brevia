@@ -63,6 +63,9 @@ function endpointUrl(input, base) {
   const url = URL.parse(input, base);
   if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
     throw new Error('Invalid LLM endpoint');
+  // URL 已规范化 IP 地址。仅本机推理服务可以不使用 TLS。
+  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+    throw Object.assign(new Error('error.llm_https'), { code: 'error.llm_https' });
   return url;
 }
 
@@ -227,4 +230,4 @@ async function listModels(payload) {
     ),
   ].sort();
 }
-module.exports = { complete, isDeepSeekV4, listModels };
+module.exports = { complete, endpointUrl, isDeepSeekV4, listModels };

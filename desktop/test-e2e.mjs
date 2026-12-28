@@ -523,6 +523,17 @@ try {
       const reopenedDraft = settingsModal.querySelector('[data-editor] form') === edit && edit.elements.name.value === 'ACD2';
       await edit.onsubmit(new Event('submit', { cancelable: true }));
       const edited = settingsModal.querySelector('dt')?.textContent === 'ACD2' && settingsModal.querySelector('dd')?.textContent === '更新释义';
+      settingsModal.querySelector('[data-edit]').click();
+      const stale = settingsModal.querySelector('[data-editor] form');
+      stale.elements.meaning.value = '旧草稿';
+      await window.brevia.glossary.import({
+        workspace_id: '', entries: [{ name: 'ACD2', meaning: '另一入口更新' }], preview: false, overwrite: true,
+      });
+      await stale.onsubmit(new Event('submit', { cancelable: true }));
+      const conflict = stale.isConnected && stale.elements.meaning.value === '旧草稿' &&
+        stale.querySelector('[role=alert]')?.textContent.includes('另一入口更新');
+      stale.querySelector('[data-cancel]').click();
+      const preserved = settingsModal.querySelector('dd')?.textContent === '另一入口更新';
       const erase=settingsModal.querySelector('[data-delete]');
       const hold=${holdGesture};
       await hold(erase,100);
@@ -530,12 +541,15 @@ try {
       await hold(erase);
       const deleted = ![...settingsModal.querySelectorAll('dt')].some(e => e.textContent === 'ACD2') && document.activeElement?.hasAttribute('data-action');
       closeModal(); await showView('home');
-      return saved && prefilled && draftPreserved && reopenedDraft && edited && cancelled && deleted;
+      return saved && prefilled && draftPreserved && reopenedDraft && edited && conflict && preserved && cancelled && deleted;
     })()`,
     awaitPromise: true,
     returnByValue: true,
   });
-  check(glossary.result?.value === true, '术语库可添加、编辑名称与释义、取消删除及确认删除');
+  check(
+    glossary.result?.value === true,
+    '术语库可添加、编辑、取消和确认删除，并发导入时保留草稿和新释义',
+  );
 
   const sidebarNavigation = await client.send('Runtime.evaluate', {
     expression: `(async () => {

@@ -2881,7 +2881,6 @@ brevia-cause-tree [data-ink="3"] {
 }
 #detail-view brevia-cause-tree .claim-reading strong {
   font-size: 13px;
-  line-height: 1.55;
   text-wrap: pretty;
 }
 #detail-view brevia-cause-tree .claim-reading time {
@@ -3402,6 +3401,12 @@ html[data-theme="dark"] brevia-cause-tree [data-ink="3"] {
   gap: 12px;
   margin: 12px 0;
   font-size: 13px;
+}
+.glossary-form output {
+  max-height: 6em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  color: var(--color-danger);
 }
 .glossary-form input,
 .glossary-form textarea,

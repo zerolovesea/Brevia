@@ -3088,8 +3088,8 @@ async function generateMeetingSummary(
         title: t(
           uiData.detail.summary.markdown ? '纪要生成失败，现有纪要仍保留。' : '纪要生成失败',
         ),
-        detail: error.detail || error.message,
-        configure: false,
+        detail: userFacingError(error.detail || error.message),
+        configure: error.code === 'error.llm_https',
       };
       syncSummaryFeedback();
       if (activeView !== 'detail' || currentMeetingDetail?.id !== meetingId)
@@ -4303,11 +4303,14 @@ async function checkModelService(trigger) {
     }
   } catch (error) {
     if (!current()) return;
-    const message = isSummaryAuthenticationError(error)
-      ? '请检查 API 地址、密钥和服务商访问策略。'
-      : listing
-        ? '无法获取列表，请手动填写模型 ID'
-        : '连接失败，请重试';
+    const message =
+      error.code === 'error.llm_https'
+        ? error.code
+        : isSummaryAuthenticationError(error)
+          ? '请检查 API 地址、密钥和服务商访问策略。'
+          : listing
+            ? '无法获取列表，请手动填写模型 ID'
+            : '连接失败，请重试';
     showToast(t(message), undefined, 'error');
     if (listing) form.elements.model.focus();
   } finally {
@@ -9576,8 +9579,9 @@ async function startAiNoteForMeeting(meetingId) {
       language: locale,
       scenario: promptSettings.scenario('ai_note', meetingId),
     });
-  } catch {
-    /* Best Effort：AI 辅助启动失败不影响录音与字幕主链路 */
+  } catch (error) {
+    // 提醒旧配置迁移地址，录音和字幕继续运行。
+    if (error.code === 'error.llm_https') showToast(t(error.code), undefined, 'error');
   }
 }
 function stopAiNoteForMeeting(meetingId) {
@@ -9633,14 +9637,13 @@ function clearPendingAiSuggestions() {
 }
 const pendingNoteSources = new Map();
 function noteLineKey(text) {
-  const key = text
-    .trim()
-    .replace(/^(?:#{1,6}|[-*+]|\d+\.)\s+/, '')
+  const content = text.trim().replace(/^(?:#{1,6}|[-*+]|\d+[.)])\s+/, '');
+  const key = content
     .normalize('NFKC')
     .replace(/\s+/g, ' ')
     .replace(/[。.!！]+$/, '')
     .trim();
-  return key || text.trim();
+  return key || content;
 }
 function notesContainSuggestion(text) {
   const keys = text.split('\n').map(noteLineKey).filter(Boolean);
@@ -9681,7 +9684,12 @@ if (window.brevia?.on)
     if (!meetingActive || payload.meeting_id !== breviaClient?.state.meeting?.id) return;
     if (seenAiSuggestions.has(payload.id)) return;
     seenAiSuggestions.add(payload.id);
-    if (aiAssistConfig.proactivity === 'auto') {
+    // 缺少可回查的原话时仍可由用户核对后采纳，不能自动写入。
+    if (
+      aiAssistConfig.proactivity === 'auto' &&
+      payload.evidence_complete &&
+      payload.text.split('\n').some((line) => /[\p{L}\p{N}]/u.test(noteLineKey(line)))
+    ) {
       if (aiNoteUserTyping) pendingAutoSuggestions.push(payload);
       else appendAiSuggestion(payload);
       return;
@@ -14128,9 +14136,13 @@ if (window.brevia) {
   });
   window.brevia.on('refinement.cancelled', async ({ meeting_id, meeting }) => {
     if (meeting_id === refinementCard.dataset.meetingId) hideRefinementProgress();
-    if (meeting && meeting.id === currentMeetingDetail?.id) {
+    // 主动取消仅返回会议 ID，原有逐字稿可直接继续使用。
+    if (meeting_id === currentMeetingDetail?.id) {
       uiData.detail.refineState = 'idle';
-      applyBackendDetail(meeting);
+      if (!detailIsEditing()) {
+        if (meeting?.id === meeting_id) applyBackendDetail(meeting);
+        else renderMeetingDetail();
+      }
     }
     void refreshBackendMeetings();
   });

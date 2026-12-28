@@ -374,7 +374,9 @@ function createLLMHandlers(worker) {
           total: 100,
           stage: 'summary.prepare',
         });
-        const knownTerms = worker.store.glossaryContext?.(meeting, transcript) || [];
+        // 术语只匹配发言正文，排除段号、说话人和日期标注。
+        const speech = segments.map((segment) => segment.text).join('\n');
+        const knownTerms = worker.store.glossaryContext?.(meeting, speech) || [];
         const glossaryRevision =
           worker.store.one?.(
             'SELECT revision FROM glossary_revisions WHERE meeting_id=?',
@@ -449,7 +451,7 @@ function createLLMHandlers(worker) {
                 await require('./glossary-analysis.cjs').analyzeTerms(
                   worker,
                   meeting,
-                  transcript,
+                  speech,
                   {
                     ...options,
                     terminology_sensitivity:

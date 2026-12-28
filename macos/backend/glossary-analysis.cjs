@@ -31,10 +31,11 @@ async function analyzeTerms(worker, meeting, transcript, options, generate, cont
   const { estimatedTokens } = require('./summary-facts.cjs');
   const context = options.context_size || 8192;
   const dictionary = [];
+  const matchedAliases = aliases.filter((a) => containsTerm(transcript, a.original));
+  const aliasTargets = new Set(matchedAliases.map((a) => a.name));
   let overhead = 0;
-  for (const term of [...catalog.values()].sort(
-    (a, b) => Number(transcript.includes(b.name)) - Number(transcript.includes(a.name)),
-  )) {
+  for (const term of catalog.values()) {
+    if (!aliasTargets.has(term.name) && !containsTerm(transcript, term.name)) continue;
     const row = [term.name, term.meaning];
     const cost = estimatedTokens(JSON.stringify(row));
     if (overhead + cost > Math.min(2000, Math.floor(context / 4))) continue;
@@ -43,9 +44,7 @@ async function analyzeTerms(worker, meeting, transcript, options, generate, cont
   }
   const included = new Set(dictionary.map((row) => row[0]));
   const aliasesText = JSON.stringify(
-    aliases
-      .filter((a) => included.has(a.name) && transcript.includes(a.original))
-      .map((a) => [a.original, a.name]),
+    matchedAliases.filter((a) => included.has(a.name)).map((a) => [a.original, a.name]),
   );
   const definitions = JSON.stringify(dictionary);
   const budget = Math.min(
@@ -58,7 +57,7 @@ async function analyzeTerms(worker, meeting, transcript, options, generate, cont
     const fingerprint = createHash('sha256')
       .update(
         JSON.stringify([
-          'noun-review-v4',
+          'noun-review-v5',
           sensitivity,
           scope,
           options.provider,
@@ -97,33 +96,32 @@ async function analyzeTerms(worker, meeting, transcript, options, generate, cont
         value.terms.some((t) => !t || typeof t.original !== 'string' || !t.original.trim())
       )
         throw new SyntaxError('Invalid terminology response: candidate spelling is missing');
-      if (
-        value.terms.length &&
-        !value.terms.some(
-          (t) =>
-            t.original.length <= 80 &&
-            part.includes(t.original) &&
-            meeting.segments.some((s) => s.text.includes(t.original)),
+      const candidates = [];
+      for (const t of value.terms) {
+        if (t.original.length > 80 || !containsTerm(part, t.original)) continue;
+        const sources = meeting.segments.filter((s) => containsTerm(s.text, t.original));
+        if (!sources.length) continue;
+        const known = catalog.get(typeof t.suggestion === 'string' ? t.suggestion.trim() : t.match);
+        const confirmed =
+          known && (known.name === t.original || byOriginal.get(t.original)?.name === known.name);
+        if (
+          !confirmed &&
+          isTermCandidate(t.original) &&
+          (typeof t.quote !== 'string' || !t.quote.trim())
         )
+          throw new SyntaxError('Invalid terminology response: source quote is missing');
+        candidates.push({ t, sources, known, confirmed });
+      }
+      // 只有原文完全没有模型给出的字串才需要重试。嵌在标识符里的词已过滤。
+      if (
+        !candidates.length &&
+        value.terms.length &&
+        !value.terms.some((t) => t.original.length <= 80 && part.includes(t.original))
       )
         throw new SyntaxError(
           'Invalid terminology response: no candidate occurs in the transcript',
         );
-      if (
-        value.terms.some((t) => {
-          if (!isTermCandidate(t.original) || !part.includes(t.original)) return false;
-          const known = catalog.get(
-            typeof t.suggestion === 'string' ? t.suggestion.trim() : t.match,
-          );
-          const confirmed =
-            known &&
-            (known.name === t.original ||
-              aliases.some((a) => a.original === t.original && a.name === known.name));
-          return !confirmed && (typeof t.quote !== 'string' || !t.quote.trim());
-        })
-      )
-        throw new SyntaxError('Invalid terminology response: source quote is missing');
-      return value.terms;
+      return candidates;
     }
     let terms;
     try {
@@ -164,20 +162,7 @@ async function analyzeTerms(worker, meeting, transcript, options, generate, cont
     )
       return false;
     let changed = false;
-    for (const t of Array.isArray(terms) ? terms : []) {
-      if (
-        typeof t?.original !== 'string' ||
-        !t.original.trim() ||
-        t.original.length > 80 ||
-        !part.includes(t.original) ||
-        !meeting.segments.some((s) => s.text.includes(t.original))
-      )
-        continue;
-      const known = catalog.get(typeof t.suggestion === 'string' ? t.suggestion.trim() : t.match);
-      const confirmed =
-        known &&
-        (known.name === t.original ||
-          aliases.some((a) => a.original === t.original && a.name === known.name));
+    for (const { t, sources, known, confirmed } of terms) {
       if (!confirmed && !isTermCandidate(t.original)) continue;
       if (
         !confirmed &&
@@ -203,10 +188,9 @@ async function analyzeTerms(worker, meeting, transcript, options, generate, cont
       const meaning =
         known?.meaning || (typeof t.meaning === 'string' ? t.meaning.trim().slice(0, 1000) : '');
       const reason = typeof t.reason === 'string' ? t.reason.trim().slice(0, 180) : '';
-      const sources = meeting.segments.filter((s) => containsTerm(s.text, t.original));
       const quote =
         typeof t.quote === 'string' &&
-        t.quote.includes(t.original) &&
+        containsTerm(t.quote, t.original) &&
         sources.some((s) => s.text.includes(t.quote))
           ? t.quote.slice(0, 500)
           : null;

@@ -464,24 +464,6 @@ function resolveClaims(claims, segments, markdown, accepted = false) {
   }
   return claims;
 }
-function latestSegments(segments) {
-  const refined = segments.filter(
-    (s) => s.version.startsWith('postprocess') && String(s.text || '').trim(),
-  );
-  const revision = refined.length
-    ? refined.reduce((maximum, s) => Math.max(maximum, s.revision), -Infinity)
-    : null;
-  let base =
-    revision !== null
-      ? refined.filter((s) => s.revision === revision)
-      : segments.filter((s) => s.version === 'live' && String(s.text || '').trim());
-  if (!base.length && segments.every((s) => s.version === 'user'))
-    base = segments.filter((s) => String(s.text || '').trim());
-  const current = new Map(base.map((s) => [s.id, s]));
-  for (const item of segments)
-    if (item.version === 'user' && current.has(item.id)) current.set(item.id, item);
-  return [...current.values()].sort((a, b) => a.start_ms - b.start_ms);
-}
 function normalizeSummaryMarkdown(markdown) {
   const text = String(markdown || '');
   const protectedPattern =
@@ -523,6 +505,5 @@ module.exports = {
   claimLineIndex,
   alignReplacement,
   resolveClaims,
-  latestSegments,
   normalizeSummaryMarkdown,
 };

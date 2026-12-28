@@ -116,7 +116,7 @@ Les moteurs d’inférence sont inclus. Aucun Python ni environnement d’infér
 
 ## Vos données
 
-Aucun compte nécessaire. Enregistrements, réunions et modèles restent sur vos appareils. La synchronisation utilise HTTPS sur le réseau local. L’IA locale fonctionne hors ligne ; si vous choisissez un service en ligne, le texte concerné lui est envoyé. [Privacy](https://brevia.work/privacy.html).
+Aucun compte nécessaire. Enregistrements, réunions et modèles restent sur vos appareils. La synchronisation utilise HTTPS sur le réseau local. L’IA locale fonctionne hors ligne ; si vous choisissez un service en ligne, le texte concerné lui est envoyé. Les services d’IA distants exigent HTTPS. HTTP est autorisé uniquement sur cet appareil. [Privacy](https://brevia.work/privacy.html).
 
 ## Technologies
 

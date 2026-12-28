@@ -1071,7 +1071,7 @@ test('术语含义局部核对保留原话、无关条目及并发人工改稿',
     language: 'zh',
     refined_model_id: 'test',
   });
-  const text = '成本100，收入120，RY为1.2，还没确定是否扩大投放。';
+  const text = 'CAPITAL 成本100，收入120，RY为1.2，还没确定是否扩大投放。';
   store.saveSegment({
     meeting_id: meeting.id,
     segment_id: 'source',
@@ -1103,6 +1103,16 @@ test('术语含义局部核对保留原话、无关条目及并发人工改稿',
     claims: [claim],
   };
   store.saveSummary(meeting.id, before, '');
+  // 校对后正文只剩 CAPITAL，之前确认过的 API 释义不能随 RY 一起送去复核。
+  store.run('INSERT INTO glossary_mentions(meeting_id,original) VALUES(?,?)', meeting.id, 'API');
+  store.updateGlossary({
+    action: 'resolve',
+    meeting_id: meeting.id,
+    original: 'API',
+    workspace_id: 'public',
+    name: 'API',
+    meaning: '旧术语释义',
+  });
   const { reviewGlossary } = require('./glossary-review.cjs');
   const generate = async (_options, prompt = '') =>
     JSON.stringify(
@@ -1113,7 +1123,10 @@ test('术语含义局部核对保留原话、无关条目及并发人工改稿',
   const result = await reviewGlossary(
     { store },
     { meeting_id: meeting.id, original: 'RY' },
-    generate,
+    async (options, prompt) => {
+      assert.doesNotMatch(prompt, /旧术语释义/);
+      return generate(options, prompt);
+    },
     new TaskControl(),
   );
   assert.ok(result.summary.markdown.includes('尚未确定扩大投放'));
@@ -2366,6 +2379,128 @@ test('同库不同连接的读取能看到最新提交，预览不占用写锁�
   }
 });
 
+test('新分片建头失败可重试，跨片不重开或覆盖已存在的录音', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Retry', language: 'zh', refined_model_id: 'test' }).id;
+  store.settings = { ...store.settings, audio: { ...store.settings.audio, chunk_seconds: 1 } };
+  const pcm = Buffer.alloc(32000, 7);
+  store.appendAudio(id, 'mic', pcm);
+  const file = store.checkedAudioPath(id, 'mic-00001.wav');
+  const append = () => store.appendAudio(id, 'mic', Buffer.from([1, 2, 3, 4]), 16000, 1000, true);
+  fs.writeFileSync(file, 'existing');
+  assert.throws(append, { code: 'EEXIST' });
+  assert.equal(fs.readFileSync(file, 'utf8'), 'existing');
+  fs.unlinkSync(file);
+  const write = fs.writeSync;
+  const header = t.mock.method(fs, 'writeSync', (...args) => {
+    if (args[1].toString('ascii', 0, 4) === 'RIFF') throw new Error('header failure');
+    return write(...args);
+  });
+  assert.throws(append, /header failure/);
+  header.mock.restore();
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(store.audioSessions.get(id).writers.size, 0);
+  const open = fs.openSync;
+  const reopen = t.mock.method(fs, 'openSync', (name, flags, ...args) => {
+    if (name === file && flags === 'r+') throw new Error('unexpected second open');
+    return open(name, flags, ...args);
+  });
+  assert.equal(append(), 16002);
+  reopen.mock.restore();
+  store.closeAudioSessions();
+  assert.deepEqual(fs.readFileSync(store.audioFiles(id).mic[0]).subarray(44), pcm);
+  assert.deepEqual(fs.readFileSync(file).subarray(44), Buffer.from([1, 2, 3, 4]));
+  assert.equal(wavInfo(file).frames, 2);
+});
+
+test('旧库校对仍指向初稿时，用原句核对当前稿并采用最新逐词时间', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Upgrade', language: 'en', refined_model_id: 'test' }).id;
+  store.setStatus(id, 'ready');
+  const source = { segment_id: 'mic-0', start_ms: 0, end_ms: 1600, text: 'Budget is 20' };
+  const refine = (item) => store.replaceSegments(id, [item], ...store.nextRefinementVersion(id));
+  refine(source);
+  const correct = (text) => store.saveSegmentTexts(id, [{ segment_id: 'mic-0', text }]);
+  correct('Budget is 50');
+  const words = [{ text: 'Budget', start_ms: 0, end_ms: 400 }];
+  refine({ ...source, word_timestamps: words });
+  // 旧库不会随精修移动人工稿的来源版本。
+  store.run(
+    "UPDATE segments SET revision=0,word_timestamps=NULL WHERE meeting_id=? AND version='user'",
+    id,
+  );
+  const [current] = store.currentSegments(id);
+  assert.deepEqual(store.translationContext(id, 'mic-0')[1], current);
+  assert.equal(current.text, 'Budget is 50');
+  assert.equal(current.revision, 1);
+  assert.deepEqual(JSON.parse(current.word_timestamps), words);
+  assert.equal(store.searchMeetings('Budget is 50').length, 1);
+  correct('Budget is 60');
+  refine(source);
+  assert.equal(store.currentSegments(id)[0].text, 'Budget is 60');
+  refine({ ...source, text: 'Budget is 70' });
+  assert.equal(store.currentSegments(id)[0].text, 'Budget is 70');
+  assert.equal(store.searchMeetings('Budget is 60').length, 0);
+});
+
+test('重新精修按来源继承校对，合段、改词或换人后保留历史并统一当前稿', (t) => {
+  const { store } = setup(t);
+  const id = store.createMeeting({ title: 'Review', language: 'en', refined_model_id: 'test' }).id;
+  store.setStatus(id, 'ready');
+  const segment = (start_ms, end_ms, text, speaker = 'A') => ({
+    segment_id: 'mic-' + start_ms,
+    track: 'mic',
+    start_ms,
+    end_ms,
+    text,
+    speaker,
+  });
+  const refine = (rows) => store.replaceSegments(id, rows, ...store.nextRefinementVersion(id));
+  const initial = [
+    segment(0, 1800, 'Ready'),
+    segment(1800, 4200, 'Budget'),
+    segment(4200, 5000, 'Done'),
+    segment(5000, 6400, 'Alpha'),
+    segment(6400, 7000, 'Hello'),
+  ];
+  refine(initial);
+  store.saveSegmentTexts(
+    id,
+    initial.map((row) => ({ segment_id: row.segment_id, text: 'Edited ' + row.text })),
+  );
+  refine([
+    segment(0, 4200, 'Ready. Budget is 50.'),
+    initial[2],
+    segment(5000, 6400, 'Beta'),
+    segment(6400, 7000, 'Hello', 'B'),
+  ]);
+  const full = store.getMeeting(id);
+  const current = store.getMeeting(id, true).segments;
+  assert.deepEqual(current, full.current_segments);
+  assert.deepEqual(
+    current.map((r) => r.text),
+    ['Ready. Budget is 50.', 'Edited Done', 'Beta', 'Hello'],
+  );
+  assert.equal(current[0].end_ms, 4200);
+  assert.equal(current[3].speaker, 'B');
+  assert.equal(store.searchMeetings('Budget is 50').length, 1);
+  assert.equal(store.searchMeetings('Edited Ready').length, 0);
+  assert.equal(store.searchMeetings('Edited Done').length, 1);
+  assert.equal(store.listMeetings({ query: 'Beta' }).length, 1);
+  assert.equal(store.translationContext(id, 'mic-0')[1].text, current[0].text);
+  assert.equal(store.metrics().subtitle_count, 4);
+  assert.ok(full.segments.some((r) => r.text === 'Edited Ready'));
+  store.saveSegmentTexts(id, [
+    { segment_id: 'mic-0', text: 'Final budget is 50.', expected: current[0] },
+  ]);
+  const [edit] = store.currentSegments(id, 'mic-0');
+  assert.equal(edit.revision, 1);
+  assert.equal(edit.end_ms, 4200);
+  assert.equal(edit.text, 'Final budget is 50.');
+  assert.equal(store.searchMeetings('Final budget').length, 1);
+  assert.ok(store.getMeeting(id).segments.some((r) => r.text === 'Edited Ready'));
+});
+
 test('录音短写后继续写足，失败回滚整段并允许从同一样本重试', (t) => {
   const { store } = setup(t);
   const id = store.createMeeting({ title: 'PCM', language: 'zh', refined_model_id: 'test' }).id;
@@ -2480,4 +2615,85 @@ test('最终退出即使录音同步失败也释放文件和数据库', (t) => {
   assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
   assert.throws(() => store.one('SELECT 1'), /closed|not open/i);
   assert.equal(store.audioSessions.size, 0);
+});
+
+test('术语编辑、删除及确认以打开时的释义为准，不能覆盖后来导入的内容', (t) => {
+  const { store } = setup(t);
+  const row = { workspace_id: 'public', name: 'API' };
+  const edit = { ...row, action: 'edit', original_name: row.name, meaning: '草稿' };
+  store.updateGlossary({ ...row, action: 'save', meaning: '原释义', expected_meaning: null });
+  const batch = {
+    workspace_id: row.workspace_id,
+    entries: [{ name: row.name, meaning: '新释义' }],
+    overwrite: true,
+  };
+  const { preview_token } = store.transferGlossary(batch);
+  store.transferGlossary({ ...batch, preview: false, preview_token });
+  const conflict = { code: 'error.glossary_conflict' };
+  const stale = [
+    edit,
+    { ...edit, name: '改名' },
+    { ...row, action: 'delete' },
+    { ...row, action: 'resolve', original: 'A P I', meaning: '旧建议' },
+  ];
+  for (const change of stale)
+    assert.throws(() => store.updateGlossary({ ...change, expected_meaning: '原释义' }), conflict);
+  assert.throws(
+    () => store.updateGlossary({ ...row, action: 'save', meaning: '新增', expected_meaning: null }),
+    conflict,
+  );
+  assert.equal(store.glossaryContext({ id: 'test' }, 'API')[0].meaning, '新释义');
+  store.updateGlossary({ ...row, action: 'delete', expected_meaning: '新释义' });
+  assert.throws(() => store.updateGlossary({ ...edit, expected_meaning: '新释义' }), conflict);
+  store.updateGlossary({ ...row, action: 'save', meaning: '重新创建', expected_meaning: null });
+  assert.throws(() => store.updateGlossary({ ...edit, expected_meaning: '新释义' }), conflict);
+  store.updateGlossary({ ...edit, expected_meaning: '重新创建' });
+  assert.equal(store.glossaryContext({ id: 'test' }, 'API')[0].meaning, '草稿');
+});
+
+test('完整原词才进入上下文、术语扫描与旧纪要更新判断，别名和中文使用同一匹配规则', async (t) => {
+  const { store } = setup(t);
+  const save = (meaning) =>
+    store.updateGlossary({ action: 'save', workspace_id: '', name: 'API', meaning });
+  save('接口释义');
+  store.run('INSERT INTO glossary_aliases VALUES(?,?,?)', '', 'A.P.I', 'API');
+  const make = glossarySummary(store);
+  const text = 'CAPITAL 和 X.A.P.I2、API_KEY';
+  const id = make('旧稿', text, null, 'legacy');
+  const meeting = store.getMeeting(id, true);
+  const { replaceGlossaryMarkdown } = require('../../frontend/glossary-markdown.js');
+  const mentions = ['API', 'A.P.I'].map((original) => ({ original, name: '接口' }));
+  assert.equal(replaceGlossaryMarkdown(text, mentions), text);
+  assert.equal(replaceGlossaryMarkdown('调用API和A.P.I。', mentions), '调用接口和接口。');
+  assert.deepEqual(store.glossaryContext(meeting, text), []);
+  assert.deepEqual(
+    store.glossaryContext(meeting, '调用API和A.P.I。').map((m) => m.original),
+    ['API', 'A.P.I'],
+  );
+  const previous = make('完整别名', '使用A.P.I', null, 'legacy');
+  await require('./glossary-analysis.cjs').analyzeTerms(
+    { store, emit() {} },
+    meeting,
+    text,
+    { context_size: 8192 },
+    async (_, prompt) => {
+      assert.doesNotMatch(prompt, /接口释义/);
+      return JSON.stringify({
+        terms: [
+          { original: 'API', match: 'API' },
+          { original: 'CAPITAL', quote: text },
+        ],
+      });
+    },
+    new TaskControl(),
+  );
+  assert.deepEqual(
+    store.glossary().mentions.map((m) => m.original),
+    ['CAPITAL'],
+  );
+  save('已修改');
+  assert.deepEqual(
+    store.glossary().regeneration.map((m) => m.id),
+    [previous],
+  );
 });

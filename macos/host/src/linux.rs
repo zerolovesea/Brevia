@@ -52,20 +52,21 @@ pub fn watch_sleep(app: &AppHandle) {
         }
     };
     let handle = app.clone();
-    connection.signal_subscribe(
+    let subscription = connection.subscribe_to_signal(
         Some("org.freedesktop.login1"),
         Some("org.freedesktop.login1.Manager"),
         Some("PrepareForSleep"),
         Some("/org/freedesktop/login1"),
         None,
         gio::DBusSignalFlags::NONE,
-        move |_, _, _, _, _, parameters| {
-            if parameters.get::<(bool,)>() == Some((true,)) {
+        move |signal| {
+            if signal.parameters.get::<(bool,)>() == Some((true,)) {
                 crate::control::notify(&handle, json!({"host":"app.suspend"}));
             }
         },
     );
-    app.manage(connection);
+    // 订阅持有 D-Bus 连接，随应用状态释放时自动取消。
+    app.manage(subscription);
 }
 
 pub fn open(target: &str) -> Result<(), Box<dyn Error>> {

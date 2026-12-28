@@ -4,17 +4,7 @@ import 'i18n.dart';
 import 'meeting_artifacts.dart';
 import 'storage.dart';
 
-String mobileSpeakerName(dynamic name) {
-  final value = name?.toString() ?? '';
-  if ([
-    'local-user',
-    'local user',
-    'local_user',
-  ].contains(value.toLowerCase())) {
-    return tr('说话人');
-  }
-  return value.isEmpty ? tr('说话人') : value;
-}
+export 'meeting_artifacts.dart' show mobileSpeakerName;
 
 /// 只构建可见段落。说话人颜色以完整逐字稿为准，搜索时不重新分配。
 class MeetingTranscript extends StatelessWidget {
@@ -72,7 +62,7 @@ class MeetingTranscript extends StatelessWidget {
         }
         if (index == length) return SizedBox(height: 34, child: activity);
         final s = rows[index] as Map;
-        final name = mobileSpeakerName(s['speaker_name'] ?? s['speaker']);
+        final name = mobileSpeakerName(s);
         final body = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -82,7 +72,7 @@ class MeetingTranscript extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    name,
+                    name.isEmpty ? tr('说话人') : name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium,
@@ -115,11 +105,11 @@ class MeetingTranscript extends StatelessWidget {
                 context,
               ).textTheme.bodyLarge?.copyWith(fontSize: 15, height: 1.6),
             ),
-            if ((s['translation'] ?? '').toString().isNotEmpty)
+            if (transcriptTranslation(s) case final String translated)
               Padding(
                 padding: EdgeInsets.only(top: 6),
                 child: SelectableText(
-                  s['translation'],
+                  translated,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),

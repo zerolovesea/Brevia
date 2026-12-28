@@ -296,6 +296,7 @@ const { MobileServer } = require('./mobile-server');
     );
     // Restart between durable acknowledgment and worker consumption.
     await server.disable();
+    assert.equal(server.sessions.get(id).marks, undefined);
     const legacyDevices = JSON.parse(await fs.readFile(deviceFile, 'utf8'));
     legacyDevices[0].libraryAccess = false;
     delete legacyDevices[1].libraryAccess;
@@ -338,6 +339,33 @@ const { MobileServer } = require('./mobile-server');
     assert.equal(start.refined_model_id, 'test-model');
     assert.deepEqual(start.tags, ['手机录音']);
     assert.equal(server.sessions.get(id).finished, true);
+    assert.equal(server.pendingSessions.size, 0);
+    const readMarks = async (meetingId) =>
+      (await call('GET', `/meetings/${meetingId}/snapshot`, null, token)).body.marks;
+    assert.equal(server.sessions.get(id).marks, undefined);
+    assert.equal(snapshot.body.marks.length, 3);
+    assert.deepEqual(await readMarks(id), snapshot.body.marks);
+    const lateMark = { id: randomUUID(), sample: 1, note: '补传' };
+    const postMark = (meetingId, mark) => call('POST', `/meetings/${meetingId}/marks`, mark, token);
+    const concurrent = { ...lateMark, id: randomUUID(), note: '并发补传' };
+    const marks = [...snapshot.body.marks, lateMark, concurrent];
+    const checkHistory = async () => {
+      const saved = await readMarks(id);
+      assert.deepEqual(new Set(saved), new Set(marks));
+      assert.equal(saved.length, marks.length);
+      assert.equal(server.sessions.get(id).marks, undefined);
+    };
+    const responses = await Promise.all([
+      postMark(id, lateMark),
+      postMark(id, concurrent),
+      postMark(id, lateMark),
+    ]);
+    assert.ok(responses.every((r) => r.status === 200));
+    await checkHistory();
+    assert.deepEqual(
+      new Set((await call('POST', '/meetings', session, token)).body.marks),
+      new Set(marks),
+    );
     const task = { action: 'refine', request_id: randomUUID() };
     assert.equal((await call('POST', `/meetings/${id}/action`, task, token)).status, 200);
     await waitForTask(id, token);
@@ -395,6 +423,23 @@ const { MobileServer } = require('./mobile-server');
       200,
     );
     assert.equal(server.sessions.get(id).workspace_id, null);
+    await checkHistory();
+    const manifest = path.join(directory, id, 'session.json');
+    await fs.rename(manifest, manifest + '.unavailable');
+    try {
+      // 补传时如暂时无法读到原清单，不允许用空重点覆盖历史。
+      assert.equal((await postMark(id, { ...lateMark, id: randomUUID() })).status, 404);
+      await assert.rejects(fs.stat(manifest), { code: 'ENOENT' });
+    } finally {
+      await fs.rename(manifest + '.unavailable', manifest);
+    }
+    await server.disable();
+    server = new MobileServer(options);
+    await server.init();
+    assert.equal(server.sessions.get(id).marks, undefined);
+    await server.enable();
+    clearInterval(server.timer);
+    await checkHistory();
     // 桌面发起的会议只向选定手机下发采集指令，不回传逐字稿或笔记。
     await assert.rejects(server.startCapture(linked.body.deviceId, session), /打开 Brevia/);
     assert.equal((await call('POST', '/capture', { available: true })).status, 401);
@@ -567,6 +612,7 @@ const { MobileServer } = require('./mobile-server');
     const resumedId = randomUUID();
     await call('POST', '/meetings', { ...session, id: resumedId }, token);
     await call('PUT', `/meetings/${resumedId}/chunks`, chunk, token);
+    await postMark(resumedId, lateMark);
     await server.finishReceived(resumedId);
     await server.drain();
     await server.drain();
@@ -574,10 +620,15 @@ const { MobileServer } = require('./mobile-server');
     const tail = { ...chunk, seq: 1, start_sample: 2 };
     assert.equal((await call('PUT', `/meetings/${resumedId}/chunks`, tail, token)).status, 200);
     assert.equal(server.sessions.get(resumedId).finished, false);
+    assert.ok(server.pendingSessions.has(resumedId));
+    assert.deepEqual(await readMarks(resumedId), [lateMark]);
+    await postMark(resumedId, concurrent);
     await call('POST', `/meetings/${resumedId}/end`, { count: 2, samples: 4 }, token);
     await server.drain();
     await server.drain();
     assert.equal(server.sessions.get(resumedId).finished, true);
+    assert.equal(server.sessions.get(resumedId).marks, undefined);
+    assert.deepEqual(await readMarks(resumedId), [lateMark, concurrent]);
     // 后端删除的标记必须覆盖内存缓存，离线客户端不能重建会议。
     await server.save({
       id: resumedId,

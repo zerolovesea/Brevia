@@ -138,6 +138,46 @@ class _MeetingNoteImageState extends State<MeetingNoteImage> {
   }
 }
 
+final _numberedSpeaker = RegExp(r'^(?:(mic|system)-)?spk-(\d+)$');
+
+/// 逐字稿含身份和显示名，历史引文只有名称。转换仅用于显示，不改变配色和 JSON 导出。
+String mobileSpeakerName(Object? source) {
+  final segment = source is Map ? source : null;
+  final id = segment?['speaker_id'] ?? segment?['speaker'];
+  final label = segment == null
+      ? source
+      : segment['speaker_name'] ?? segment['speaker'] ?? id;
+  final name = label?.toString() ?? '';
+  if (name == 'Unknown speaker' &&
+      (id == null ||
+          id == name ||
+          (id == 'spk-1' &&
+              segment?['version'] == 'live' &&
+              const {'mix', 'system'}.contains(segment?['track'])))) {
+    return tr('未识别说话人');
+  }
+  // 已登记的显示名即使恰好类似另一位说话人的编号，也保留原文。
+  const local = {'local-user', 'local user', 'local_user'};
+  if (local.contains(name.toLowerCase()) &&
+      (id == null || local.contains(id.toString().toLowerCase()))) {
+    return tr('本机用户');
+  }
+  if (id != null && id != name) return name;
+  final match = _numberedSpeaker.firstMatch(name);
+  if (match == null) return name;
+  return [
+    if (match[1] == 'mic') tr('本机'),
+    if (match[1] == 'system') tr('远端'),
+    tr('说话人'),
+    match[2],
+  ].join(' ');
+}
+
+String? transcriptTranslation(Map segment) {
+  final value = segment['translation'];
+  return value is String && value.isNotEmpty ? value : null;
+}
+
 String mobileSpeakerIdentity(Map segment) =>
     (segment['speaker_id'] ??
             segment['speaker'] ??
@@ -366,7 +406,7 @@ class MeetingEvidenceTree extends StatelessWidget {
                                               ),
                                             ),
                                           Text(
-                                            '${src['speaker'] ?? ''}',
+                                            mobileSpeakerName(src),
                                             style: theme.textTheme.labelMedium,
                                           ),
                                         ],
@@ -443,7 +483,7 @@ String causeMarkdown(Map meeting, {bool plain = false}) {
       );
       for (final src in _rows(claim['sources'])) {
         final stamp = _playable(src) ? '${_stamp(src['start_ms'])} · ' : '';
-        final quote = "${src['speaker'] ?? ''} · ${src['text'] ?? ''}"
+        final quote = "${mobileSpeakerName(src)} · ${src['text'] ?? ''}"
             .replaceAll(RegExp(r'[\r\n]+'), ' ');
         if (plain) {
           graph.add('    $stamp$quote');
@@ -467,16 +507,12 @@ String transcriptExport(Map meeting, String format) {
   final captions = format == 'srt' || format == 'vtt';
   final out = <String>[if (format == 'vtt') 'WEBVTT'];
   for (final (i, row) in rows.indexed) {
-    final speaker = row['speaker_name'] ?? row['speaker'];
+    final speaker = mobileSpeakerName(row);
     final line = [
-      if (speaker != null && '$speaker'.isNotEmpty) '$speaker: ',
+      if (speaker.isNotEmpty) '$speaker: ',
       row['text'] ?? '',
     ].join();
-    final translated = row['translation'];
-    final body = [
-      line,
-      if (translated is String && translated.isNotEmpty) translated,
-    ].join('\n');
+    final body = [line, ?transcriptTranslation(row)].join('\n');
     if (captions) {
       String cue(dynamic ms) =>
           _stamp(ms, subtitle: true, vtt: format == 'vtt');

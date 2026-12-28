@@ -762,8 +762,15 @@ void main() {
       expect(waitingForComputer(meeting, model), false);
       for (final language in languageNames.keys) {
         uiLanguage = language;
-        expect(mobileSpeakerName('Local user'), tr('说话人'));
-        expect(mobileSpeakerName('local-user'), tr('说话人'));
+        expect(mobileSpeakerName('Local user'), tr('本机用户'));
+        expect(mobileSpeakerName('local-user'), tr('本机用户'));
+        expect(mobileSpeakerName('Unknown speaker'), tr('未识别说话人'));
+        expect(mobileSpeakerName('spk-2'), '${tr('说话人')} 2');
+        expect(mobileSpeakerName('mic-spk-3'), '${tr('本机')} ${tr('说话人')} 3');
+        expect(
+          mobileSpeakerName('system-spk-12'),
+          '${tr('远端')} ${tr('说话人')} 12',
+        );
         expect(mobileSpeakerName('Alice'), 'Alice');
       }
     },
@@ -795,14 +802,20 @@ void main() {
       expect(find.text('暂无转写。电脑处理后的文字会显示在这里。'), findsNothing);
       model.live!['snapshot'] = {
         'segments': [
-          {'text': 'Partial transcript', 'speaker_name': 'Local user'},
+          {
+            'text': 'Partial transcript',
+            'speaker_name': 'Local user',
+            'translation': 42,
+          },
         ],
         'notes': 'Partial notes',
       };
       model.notifyListeners();
       await tester.pump();
       expect(find.text('Partial transcript'), findsOneWidget);
-      expect(find.text('说话人'), findsOneWidget);
+      expect(find.text('本机用户'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.text('42'), findsNothing);
       expect(dots, findsNWidgets(3));
       await tester.tap(find.text('笔记'));
       await tester.pump(const Duration(milliseconds: 300));

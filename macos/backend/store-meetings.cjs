@@ -8,7 +8,6 @@ const {
   confirmedDate,
   parseClaims,
   resolveClaims,
-  latestSegments,
   normalizeSummaryMarkdown,
 } = require('./meeting-evidence.cjs');
 // 列表不随会议数重复传输整篇笔记。详情和旧调用方仍可读取完整记录。
@@ -222,7 +221,7 @@ module.exports = {
                     : ' ORDER BY s.start_ms,s.version'),
                 mid,
               );
-        const current = compact ? this.currentSegments(mid) : latestSegments(all),
+        const current = this.currentSegments(mid),
           data = (s) => {
             let words = JSON.parse(s.word_timestamps || '[]');
             if (compact)

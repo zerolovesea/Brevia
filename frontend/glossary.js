@@ -140,17 +140,7 @@ const glossaryUI = (() => {
           (!m.scope || m.scope === (currentMeetingDetail.workspace_id || 'public')),
       )
       .sort((a, b) => b.original.length - a.original.length);
-    const re = new RegExp(
-      terms
-        .map(
-          (m) =>
-            (/^[a-z0-9]/i.test(m.original) ? '(?<![A-Za-z0-9_])' : '') +
-            m.original.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-            (/[a-z0-9]$/i.test(m.original) ? '(?![A-Za-z0-9_])' : ''),
-        )
-        .join('|'),
-      'gu',
-    );
+    const re = new RegExp(terms.map((m) => glossaryTermPattern(m.original)).join('|'), 'gu');
     return { terms, re };
   }
   function paint(root, mentions) {
@@ -276,6 +266,10 @@ const glossaryUI = (() => {
     }
   }
   const reportError = (error) => showToast(error.detail || error.message, undefined, 'error');
+  function definition(entries, scope, name, inherit) {
+    const find = (id) => entries.find((row) => row.scope === id && row.name === name);
+    return find(scope) ?? (inherit && scope ? find('') : undefined);
+  }
   function stopPlayback() {
     sourcePlaybackVersion++;
     const audio = sourceAudio;
@@ -292,6 +286,7 @@ const glossaryUI = (() => {
     return `<form class="glossary-form">
       <label>${t('术语名称')}<input name="name" required maxlength="80" value="${escapeHtml(entry?.name || m?.suggestion || m?.original || '')}"></label>
       <label>${t('释义')}<textarea name="meaning" ${m || entry ? '' : 'required'} maxlength="1000" rows="2" placeholder="${t('这个词在会议中指什么？')}">${escapeHtml(entry?.meaning || m?.suggestion_meaning || '')}</textarea></label>
+      <output role="alert" hidden></output>
       <footer>${
         m
           ? `<div class="glossary-scope" title="${t('保存到工作区')}">${interfaceIcon('folder')}${desktopSelect(
@@ -333,11 +328,15 @@ const glossaryUI = (() => {
       const submit = f.querySelector('.modal-action');
       submit.disabled = true;
       const { name, meaning } = f.elements;
+      const workspace_id = f.elements.scope?.value ?? target;
+      const term = name.value.trim();
+      const base = m ? definition(m.entries, workspace_id, term, true) : entry;
       try {
         await update({
           action: m ? 'resolve' : entry ? 'edit' : 'save',
           ...(entry && { original_name: entry.name }),
-          workspace_id: f.elements.scope?.value ?? target,
+          workspace_id,
+          expected_meaning: base?.meaning ?? null,
           name: name.value,
           meaning: meaning.value,
           ...(m && { meeting_id: m.meeting_id, original: m.original }),
@@ -347,7 +346,21 @@ const glossaryUI = (() => {
           if (f.isConnected && activeModal === 'glossary') render(entry ? name.value.trim() : null);
         }
       } catch (error) {
-        reportError(error);
+        if (error.code !== 'error.glossary_conflict') return reportError(error);
+        await refresh().catch(reportError);
+        const source = entry && definition(state.entries, workspace_id, entry.name, false);
+        const current =
+          entry && source?.meaning !== entry.meaning
+            ? source
+            : definition(state.entries, workspace_id, term, !!m);
+        const warning = f.querySelector('output');
+        warning.textContent =
+          t('内容已变化，请重新打开后再编辑。') +
+          ' ' +
+          (current
+            ? t('已有释义') + ' · ' + current.name + ' · ' + displayMeaning(current.meaning)
+            : t('已删除'));
+        warning.hidden = false;
       } finally {
         delete f.dataset.saving;
         submit.disabled = false;
@@ -606,7 +619,12 @@ const glossaryUI = (() => {
         const entry = rows[Number(b.dataset.delete)];
         b.disabled = true;
         try {
-          await update({ action: 'delete', workspace_id: entry.scope, name: entry.name });
+          await update({
+            action: 'delete',
+            workspace_id: entry.scope,
+            name: entry.name,
+            expected_meaning: entry.meaning,
+          });
           showToast(t('已删除'), undefined, 'deleted');
           if (activeModal === 'glossary' && !preserveEditor(lib)) {
             if (b.isConnected) render(null);
@@ -614,6 +632,7 @@ const glossaryUI = (() => {
               settingsModal.querySelector('[data-action]')?.focus();
           }
         } catch (error) {
+          if (error.code === 'error.glossary_conflict') await refresh().catch(reportError);
           reportError(error);
         } finally {
           b.disabled = false;
@@ -651,6 +670,7 @@ const glossaryUI = (() => {
     clearTimeout(timer);
     stopPlayback();
     prompt.hidePopover();
+    prompt.replaceChildren();
     active = null;
   }
   function promptContent(m, questionId = 'glossary-question', source = '') {
@@ -668,6 +688,8 @@ const glossaryUI = (() => {
       queuePaused = false;
       promptedMeetings.add(m.meeting_id);
     }
+    // 浮窗可切换工作区。保留打开时的词库，后台导入或切换语言时不能移动基线。
+    m = { ...m, entries: m.entries ?? state.entries };
     active = m;
     seen.add(key(m));
     prompt.innerHTML = promptContent(m);
@@ -682,7 +704,7 @@ const glossaryUI = (() => {
     loadSource({ meeting_id: m.meeting_id, original: m.original })
       .then((source) => {
         if (!sourceBox.isConnected || active !== m) return;
-        const index = source?.text.indexOf(m.original) ?? -1;
+        const index = source?.text.search(new RegExp(glossaryTermPattern(m.original), 'u')) ?? -1;
         if (index < 0 && timed) {
           closePrompt(false);
           schedulePrompt();

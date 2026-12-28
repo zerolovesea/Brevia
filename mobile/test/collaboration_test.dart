@@ -556,6 +556,10 @@ void main() {
     'a live caption becomes a source-linked note only when sent for desktop review',
     (tester) async {
       final host = Host();
+      host.detail['segments'].single.addAll({
+        'speaker': 'system-spk-3',
+        'translation': {'invalid': true},
+      });
       final model = Phone(MemoryLibrary(host));
       await tester.pumpWidget(
         MaterialApp(
@@ -564,6 +568,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Ship Friday'), findsOneWidget);
+      expect(find.textContaining('远端 说话人 3'), findsOneWidget);
       await tester.tap(find.byTooltip('标记到笔记'));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();

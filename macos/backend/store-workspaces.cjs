@@ -9,9 +9,17 @@ const {
 } = require('./glossary-candidate.cjs');
 const { wavInfo, wavHeader } = require('./store-audio.cjs');
 const { utcNow } = require('./store-base.cjs');
-const { replaceGlossaryMarkdown } = require('../../frontend/glossary-markdown.js');
+const {
+  glossaryTermPattern,
+  replaceGlossaryMarkdown,
+} = require('../../frontend/glossary-markdown.js');
 // 预览包含只写 Agent 无权读取的旧释义。签名仅在当前进程有效，不保留用户的预览数据。
 const previewKey = randomBytes(32);
+
+function entryMeaning(store, scope, name) {
+  return store.one('SELECT meaning FROM glossary_entries WHERE scope=? AND name=?', scope, name)
+    ?.meaning;
+}
 
 function effectiveMeaning(store, workspace, name) {
   return store.one(
@@ -19,6 +27,14 @@ function effectiveMeaning(store, workspace, name) {
     name,
     workspace,
   )?.meaning;
+}
+
+function checkGlossaryBase(expected, actual) {
+  // 旧调用方可省略基线。null 要求词条仍不存在，不能与空释义合并。
+  if (expected !== undefined && expected !== (actual ?? null))
+    throw Object.assign(new Error('内容已变化，请重新打开后再编辑。'), {
+      code: 'error.glossary_conflict',
+    });
 }
 
 function effectiveAlias(store, workspace, original) {
@@ -80,7 +96,7 @@ function movedSummaryChanged(store, meeting, target) {
     .join('\n');
   return candidates.some(
     ({ original, name }) =>
-      transcript.includes(original) &&
+      containsTerm(transcript, original) &&
       (name || !mentions.some((m) => m.dismissed && m.original === original)) &&
       changed(original, name),
   );
@@ -136,17 +152,7 @@ module.exports = {
     );
     if (!mentions.length) return meeting;
     const names = new Map(mentions.map((m) => [m.original, m.name]));
-    const re = new RegExp(
-      mentions
-        .map(
-          (m) =>
-            (/^[a-z0-9]/i.test(m.original) ? '(?<![A-Za-z0-9_])' : '') +
-            escapeRegExp(m.original) +
-            (/[a-z0-9]$/i.test(m.original) ? '(?![A-Za-z0-9_])' : ''),
-        )
-        .join('|'),
-      'gu',
-    );
+    const re = new RegExp(mentions.map((m) => glossaryTermPattern(m.original)).join('|'), 'gu');
     const replace = (value) =>
       typeof value === 'string' ? value.replace(re, (m) => names.get(m)) : value;
     return {
@@ -192,12 +198,14 @@ module.exports = {
     );
     return [
       ...[...definitions.values()]
-        .filter((t) => transcript.includes(t.name))
+        .filter((t) => containsTerm(transcript, t.name))
         .map((t) => ({ original: t.name, name: t.name, meaning: t.meaning })),
       ...[...terms.values()]
         .filter(
           (a) =>
-            !ignored.has(a.original) && transcript.includes(a.original) && definitions.has(a.name),
+            !ignored.has(a.original) &&
+            containsTerm(transcript, a.original) &&
+            definitions.has(a.name),
         )
         .map((a) => ({
           original: a.original,
@@ -341,10 +349,10 @@ module.exports = {
         .map((s) => s.text)
         .join('\n');
       if (
-        [...direct].some((name) => transcript.includes(name)) ||
+        [...direct].some((name) => containsTerm(transcript, name)) ||
         [...aliases.keys()].some(
           (original) =>
-            transcript.includes(original) &&
+            containsTerm(transcript, original) &&
             !mentions.some((m) => m.dismissed && m.original === original),
         )
       )
@@ -474,20 +482,15 @@ module.exports = {
             );
       } else if (p.action === 'edit' || p.action === 'delete') {
         const name = p.action === 'edit' ? p.original_name : p.name;
-        const previous = this.one(
-          'SELECT meaning FROM glossary_entries WHERE scope=? AND name=?',
-          p.workspace_id,
-          name,
-        );
-        if (!previous) throw new Error('Term unavailable');
-        if (p.action === 'delete' || name !== p.name || previous.meaning !== p.meaning) {
+        const previous = entryMeaning(this, p.workspace_id, name);
+        checkGlossaryBase(p.expected_meaning, previous);
+        if (previous === undefined) throw new Error('Term unavailable');
+        if (name !== p.name) checkGlossaryBase(null, entryMeaning(this, p.workspace_id, p.name));
+        if (p.action === 'delete' || name !== p.name || previous !== p.meaning) {
           const changed = [name];
           if (p.workspace_id && name !== p.name) {
-            const inherited = this.one(
-              "SELECT meaning FROM glossary_entries WHERE scope='' AND name=?",
-              p.name,
-            );
-            if (inherited && inherited.meaning !== p.meaning) changed.push(p.name);
+            const inherited = entryMeaning(this, '', p.name);
+            if (inherited !== undefined && inherited !== p.meaning) changed.push(p.name);
           }
           this.markTermsChanged(p.workspace_id, changed, {
             removed: p.action === 'delete' || name !== p.name ? name : undefined,
@@ -528,6 +531,11 @@ module.exports = {
         const previous = effectiveMeaning(this, p.workspace_id, p.name);
         const meaning = p.meaning || previous || '';
         const resolving = p.action === 'resolve';
+        if (p.expected_meaning !== undefined)
+          checkGlossaryBase(
+            p.expected_meaning,
+            resolving ? previous : entryMeaning(this, p.workspace_id, p.name),
+          );
         const alias = resolving ? effectiveAlias(this, p.workspace_id, p.original) : undefined;
         const changed = previous !== undefined && previous !== meaning ? [p.name] : [];
         // 其他会议保留各自确认的原意，只提示曾使用旧别名映射的纪要。

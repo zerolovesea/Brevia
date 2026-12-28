@@ -7317,6 +7317,10 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     breviaClient: { state: { meeting: { id: 'live' } } },
     aiAssistConfig: { proactivity: 'auto' },
     aiNoteUserTyping: true,
+    aiSuggestionQueue: [],
+    latestAiSuggestion: null,
+    showNextAiSuggestion() {},
+    updateSuggestionCount() {},
     currentNotesMarkdown: () => markdown,
     replaceLiveNotes(text) {
       markdown = text;
@@ -7338,8 +7342,18 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     start,
   );
   runInNewContext(summaryAppSource.slice(start, end), context);
-  const send = (id, type, text) =>
-    handlers['ai-note.suggestion']({ id, type, text, meeting_id: 'live', source_tracked: true });
+  const send = (id, type, text, evidence_complete = true) =>
+    handlers['ai-note.suggestion']({
+      id,
+      type,
+      text,
+      meeting_id: 'live',
+      source_tracked: true,
+      evidence_complete,
+    });
+  send('none', 'decision', '预算已批准', false);
+  send('numbered', 'decision', '1. !!!');
+  send('punctuation', 'action', '！');
   send('a', 'topic', '普工培训创业项目');
   send('a', 'topic', '普工培训创业项目');
   send('b', 'topic', '普工培训创业项目。');
@@ -7350,6 +7364,11 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
   send('e', 'number', '在鹤岗花5.5万元买房');
   send('f', 'action', '- 测试\n- 验收');
   send('g', 'action', '- 测试\n- 验收');
+  send('missing', 'decision', '没有来源', false);
+  assert.deepEqual(
+    context.aiSuggestionQueue.map((s) => s.id),
+    ['none', 'numbered', 'punctuation', 'missing'],
+  );
   assert.equal(
     markdown,
     '普工培训创业项目\n\n在鹤岗花5万元买房\n\n在鹤岗花5.5万元买房\n\n- 测试\n- 验收',
@@ -8885,6 +8904,50 @@ assert.equal(
   'refining',
   'a late failure cannot reset another meeting’s state',
 );
+// 主动取消只带会议 ID。后台取消或切换会议不能更改当前页状态。
+{
+  const events = {};
+  let renders = 0;
+  const ctx = {
+    window: { brevia: { on: (name, fn) => (events[name] = fn) } },
+    uiData: { detail: { refineState: 'idle' } },
+    currentMeetingDetail: { id: 'active' },
+    breviaClient: { state: { selectedMeetingId: 'active' } },
+    refinementCard: { dataset: { meetingId: 'active' } },
+    showRefinementProgress() {},
+    refinementTitle() {},
+    hideRefinementProgress() {},
+    refreshBackendMeetings() {},
+    detailIsEditing: () => false,
+    renderMeetingDetail() {
+      renders++;
+    },
+    applyBackendDetail(meeting) {
+      ctx.currentMeetingDetail = meeting;
+    },
+  };
+  runInNewContext(
+    summaryAppSource.slice(
+      summaryAppSource.indexOf("window.brevia.on('refinement.started'"),
+      summaryAppSource.indexOf("window.brevia.on('refinement.ready'"),
+    ),
+    ctx,
+  );
+  events['refinement.started']({ meeting_id: 'active' });
+  await events['refinement.cancelled']({ meeting_id: 'other' });
+  assert.equal(ctx.uiData.detail.refineState, 'refining');
+  await events['refinement.cancelled']({ meeting_id: 'active' });
+  assert.equal(ctx.uiData.detail.refineState, 'idle');
+  assert.equal(renders, 2);
+  events['refinement.started']({ meeting_id: 'active' });
+  await events['refinement.cancelled']({
+    meeting_id: 'active',
+    meeting: { id: 'active', status: 'refined' },
+  });
+  assert.equal(ctx.currentMeetingDetail.status, 'refined');
+  assert.equal(ctx.uiData.detail.refineState, 'idle');
+}
+
 const refinePayloads = [];
 startRefinementContext.requestRefinement = async (payload) => refinePayloads.push({ ...payload });
 runInNewContext(
@@ -10770,9 +10833,18 @@ for (const failure of ['notes', 'request', null]) {
     'error.desktop.window_unavailable',
     'error.desktop.action_pending',
     'error.desktop.closed',
+    'error.llm_https',
+    'error.glossary_file_size',
+    'error.glossary_file_format',
   ];
   for (const code of Object.keys(data.catalog)) {
-    for (const retired of ['胶囊置顶', '重置胶囊位置', '默认录音配置'])
+    for (const retired of [
+      '胶囊置顶',
+      '重置胶囊位置',
+      '默认录音配置',
+      '使用 CLI 接入',
+      '离线录音上传',
+    ])
       assert.equal(data.catalog[code].labels[retired], undefined);
     for (const key of keys) {
       assert.ok(data.catalog[code].labels[key], `${code}: ${key}`);

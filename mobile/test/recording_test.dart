@@ -617,6 +617,21 @@ void main() {
         });
         expect(await readCachedSnapshot(invalid), isEmpty);
       }
+      final mixed = File('${dir.path}/snapshot.json');
+      await writeJson(mixed, {
+        'segments': [
+          for (final translation in [
+            null,
+            42,
+            {'invalid': true},
+            '译文',
+          ])
+            {'text': 'Speech', 'translation': translation},
+        ],
+      });
+      final rows = (await readCachedSnapshot(mixed))['segments'] as List;
+      expect(rows.map((r) => r['text']), everyElement('Speech'));
+      expect(rows.map((r) => r['translation']), [null, null, null, '译文']);
     },
   );
 

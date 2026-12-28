@@ -135,7 +135,7 @@ function createAiNoteHandlers(worker) {
         );
         item.sources = item.evidence
           .map((stamp) => byTime.get(stamp))
-          .filter((row) => row.segment_id)
+          .filter((row) => row.segment_id && row.text?.trim())
           .map((row) => snapshot(row));
         const norm = normalize(item.text);
         const prior = session.claims.find(
@@ -174,6 +174,8 @@ function createAiNoteHandlers(worker) {
           importance: item.importance,
           evidence: item.evidence,
           sources: item.sources,
+          // 保留能核对的原话，但只要有一条时间戳缺失或不唯一，就需要手动确认。
+          evidence_complete: requested.size > 0 && item.sources.length === requested.size,
           source_tracked: true,
         });
       }

@@ -96,7 +96,7 @@ Replace the example paths with your own. Pass the returned `task_id` to `task.ge
 
 ## Your data
 
-No account required. Recordings and meetings stay on your devices. Local models work offline once downloaded. If you choose an online AI provider, the relevant text goes to that provider. [Privacy](https://brevia.work/privacy.html)
+No account required. Recordings and meetings stay on your devices. Local models work offline once downloaded. If you choose an online AI provider, the relevant text goes to that provider. Remote AI services require HTTPS. HTTP is allowed only on this device. [Privacy](https://brevia.work/privacy.html)
 
 ## Technology stack
 

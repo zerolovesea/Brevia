@@ -226,7 +226,7 @@ fn create_window(app: &AppHandle, label: &str, args: &Value) -> NativeResult {
     if let Some(profile) = std::env::var_os("BREVIA_DATA_DIR") {
         // 每个显式资料目录使用自己的持久 WebKit 存储。
         let digest = Sha256::digest(profile.as_encoded_bytes());
-        builder = builder.data_store_identifier(digest[..16].try_into().unwrap());
+        builder = builder.profile_identifier(digest[..16].try_into().unwrap());
     }
     #[cfg(windows)]
     if let Some(profile) = crate::preferences::profile() {
@@ -462,10 +462,9 @@ pub fn dispatch(app: &AppHandle, msg: &Value) -> NativeResult {
                     tray
                 }
                 None => TrayIconBuilder::with_id("brevia")
-                    .icon(tauri::include_image!(
+                    .icon_templated(tauri::include_image!(
                         "../../desktop/assets/trayTemplate.png"
                     ))
-                    .icon_as_template(cfg!(target_os = "macos"))
                     .menu(&menu)
                     .on_menu_event(|app, event| {
                         notify(app, json!({"host":"tray.click","id":event.id().as_ref()}))

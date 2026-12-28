@@ -1,3 +1,5 @@
+const { glossaryTermPattern } = require('../../frontend/glossary-markdown.js');
+const { containsTerm } = require('./glossary-candidate.cjs');
 const { estimatedTokens, splitByBudget } = require('./summary-facts.cjs');
 
 function readReview(raw) {
@@ -13,17 +15,24 @@ async function reviewGlossary(worker, payload, generate, control) {
   const meeting = worker.store.getMeeting(payload.meeting_id, { compact: true });
   const before = meeting.summary?.data;
   if (!before?.claims?.length || !before.markdown) return {};
-  const terms = worker.store
-    .glossary()
-    .mentions.filter(
-      (m) =>
-        m.meeting_id === meeting.id &&
-        m.name &&
-        (!m.scope || m.scope === (meeting.workspace_id || 'public')),
-    );
+  const transcript = meeting.segments.map((s) => s.text).join('\n');
+  const currentTerms = () =>
+    worker.store
+      .glossary()
+      .mentions.filter(
+        (m) =>
+          m.meeting_id === meeting.id &&
+          m.name &&
+          (!m.scope || m.scope === (meeting.workspace_id || 'public')) &&
+          containsTerm(transcript, m.original),
+      );
+  const terms = currentTerms();
   if (!terms.some((t) => t.original === payload.original)) return {};
   const snapshot = JSON.stringify(meeting.segments);
   const definitions = JSON.stringify(terms.map((t) => [t.original, t.name, t.meaning]));
+  const references = (claim, term) =>
+    containsTerm(claim.text, term.original) ||
+    claim.sources.some((source) => containsTerm(source.text, term.original));
   const affected = before.claims.filter(
     (c) =>
       !c.edited &&
@@ -34,9 +43,7 @@ async function reviewGlossary(worker, payload, generate, control) {
           (segment) => segment.text === source.text && segment.start_ms === source.start_ms,
         ),
       ) &&
-      terms.some(
-        (t) => c.text?.includes(t.original) || c.sources.some((s) => s.text?.includes(t.original)),
-      ) &&
+      terms.some((t) => references(c, t)) &&
       c.line &&
       before.markdown.split('\n').filter((line) => line === c.line).length === 1,
   );
@@ -83,26 +90,18 @@ async function reviewGlossary(worker, payload, generate, control) {
       if (!claim || updates.has(claim.id) || typeof update.text !== 'string') continue;
       let text = update.text.trim();
       const spellings = terms
-        .filter(
-          (t) =>
-            claim.text.includes(t.original) ||
-            claim.sources.some((s) => s.text.includes(t.original)),
-        )
+        .filter((t) => references(claim, t))
         .sort(
           (a, b) =>
-            Number(claim.text.includes(b.original)) - Number(claim.text.includes(a.original)),
+            Number(containsTerm(claim.text, b.original)) -
+            Number(containsTerm(claim.text, a.original)),
         );
       const names = new Set();
       for (const term of spellings)
         if (term.name !== term.original && !names.has(term.name)) {
           names.add(term.name);
           text = text.replace(
-            new RegExp(
-              (/^[a-z0-9]/i.test(term.name) ? '(?<![A-Za-z0-9_])' : '') +
-                term.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +
-                (/[a-z0-9]$/i.test(term.name) ? '(?![A-Za-z0-9_])' : ''),
-              'gu',
-            ),
+            new RegExp(glossaryTermPattern(term.name), 'gu'),
             () => term.original,
           );
         }
@@ -168,16 +167,7 @@ async function reviewGlossary(worker, payload, generate, control) {
     current.workspace_id !== meeting.workspace_id ||
     JSON.stringify(current.segments) !== snapshot ||
     JSON.stringify(current.summary?.data) !== JSON.stringify(before) ||
-    JSON.stringify(
-      worker.store
-        .glossary()
-        .mentions.filter(
-          (m) =>
-            m.meeting_id === meeting.id &&
-            m.name &&
-            (!m.scope || m.scope === (meeting.workspace_id || 'public')),
-        ),
-    ) !== JSON.stringify(terms)
+    JSON.stringify(currentTerms()) !== JSON.stringify(terms)
   )
     return {};
   const lines = new Map();

@@ -130,6 +130,7 @@ class MobileServer {
     this.discoveryNoticeAt = 0;
     this.queue = Promise.resolve();
     this.sessions = new Map();
+    this.pendingSessions = new Map();
     this.desktopTasks = {};
     this.taskProgress = new Map();
     this.fileStreams = new Map();
@@ -192,7 +193,7 @@ class MobileServer {
             state: session.task.automatic ? 'queued' : 'failed',
             error: session.task.automatic ? null : '电脑已重启，请重新提交任务',
           };
-        this.sessions.set(session.id, session);
+        this.indexSession(session);
       }
     }
     const config = await readJSON(path.join(this.directory, 'config.json'), {});
@@ -292,6 +293,10 @@ class MobileServer {
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
     }
+    // 已接收的分片仍可处理，等待本轮清单写入后再释放活动会话的重点。
+    await this.serial(() => {
+      for (const session of this.pendingSessions.values()) delete session.marks;
+    });
     await atomicJSON(path.join(this.directory, 'config.json'), { enabled: false });
     return this.status();
   }
@@ -323,6 +328,11 @@ class MobileServer {
       )
       .sort((a, b) => a.priority - b.priority)
       .map((n) => `https://${n.address}:${this.port}`);
+    const recordingCounts = new Map();
+    for (const session of this.sessions.values()) {
+      if (!session.deleted && session.samples > 0)
+        recordingCounts.set(session.owner, (recordingCounts.get(session.owner) || 0) + 1);
+    }
     return {
       enabled: !!this.server,
       name: hostname(),
@@ -333,8 +343,7 @@ class MobileServer {
         id,
         name,
         firstConnectedAt: firstConnectedAt || null,
-        recordingCount: [...this.sessions.values()].filter((s) => s.owner === id && s.samples > 0)
-          .length,
+        recordingCount: recordingCounts.get(id) || 0,
         connected: !!this.server && Date.now() - (this.lastSeen.get(id) || 0) < 15000,
         captureReady: !!this.server && Date.now() - (this.captureReady.get(id) || 0) < 6000,
       })),
@@ -421,7 +430,7 @@ class MobileServer {
   }
   revoke(id) {
     return this.serial(async () => {
-      if ([...this.sessions.values()].some((s) => s.owner === id && !s.finished))
+      if ([...this.pendingSessions.values()].some((s) => s.owner === id && !s.finished))
         throw fail(409, '该设备仍有未完成的录音，请先结束并补传');
       await this.saveDevices(this.devices.filter((d) => d.id !== id));
       this.stopDeviceStreams(id);
@@ -504,7 +513,7 @@ class MobileServer {
     for (const [id, session] of this.sessions) {
       if (session.deleted) continue;
       const saved = await readJSON(path.join(this.directory, id, 'session.json'), null);
-      if (saved?.deleted) this.sessions.set(id, saved);
+      if (saved?.deleted) this.indexSession(saved);
     }
   }
   async finishReceived(id) {
@@ -516,7 +525,6 @@ class MobileServer {
         // 明确结束当前已接收内容；手机回来后仍可在原会议补传尾部，保留时间轴。
         const next = { ...s, ...closedOnDesktop };
         await this.save(next);
-        Object.assign(s, next);
       }
       return { saved: true };
     });
@@ -530,19 +538,40 @@ class MobileServer {
         if (s.desktopCapture && s.state === 'starting' && !s.samples)
           Object.assign(next, closedOnDesktop);
         await this.save(next);
-        Object.assign(s, next);
       }
       return { requested: true, connected: Date.now() - (this.lastSeen.get(s.owner) || 0) < 15000 };
     });
   }
-  save(s) {
-    return atomicJSON(path.join(this.directory, s.id, 'session.json'), s);
+  // 保留会话对象的身份，供已在运行的分片处理检查删除与补传。历史重点仅在读取时加载。
+  indexSession(next) {
+    const current = this.sessions.get(next.id);
+    const session = current && !next.deleted ? Object.assign(current, next) : next;
+    if (session.finished || !this.server) delete session.marks;
+    this.sessions.set(session.id, session);
+    if (!session.deleted && (!session.finished || session.task?.state === 'queued'))
+      this.pendingSessions.set(session.id, session);
+    else this.pendingSessions.delete(session.id);
+  }
+  async marksFor(session) {
+    if (session.marks != null) return session.marks;
+    const saved = await readJSON(path.join(this.directory, session.id, 'session.json'), null);
+    if (!saved || saved.id !== session.id || saved.owner !== session.owner)
+      throw fail(404, '会议不存在');
+    if (saved.deleted) throw fail(410, '会议已在电脑永久删除');
+    return saved.marks ?? [];
+  }
+  async save(session) {
+    // 更新历史任务、工作区或收到迟到分片时，也必须写回完整的持久化清单。
+    if (!session.deleted && session.marks == null)
+      session = { ...session, marks: await this.marksFor(session) };
+    await atomicJSON(path.join(this.directory, session.id, 'session.json'), session);
+    this.indexSession(session);
   }
   startCapture(deviceId, payload) {
     return this.serial(async () => {
       if (!this.status().devices.some((d) => d.id === deviceId && d.connected && d.captureReady))
         throw fail(409, '请在已连接的手机上打开 Brevia，并结束其他录音');
-      if (this.active() || [...this.sessions.values()].some((s) => !s.finished))
+      if (this.active() || [...this.pendingSessions.values()].some((s) => !s.finished))
         throw fail(409, '电脑有未完成的录音，请先结束并补传');
       const value = createSession.parse({ ...payload, id: randomUUID() });
       await this.request('mobile.prepare', value);
@@ -563,7 +592,6 @@ class MobileServer {
       };
       await fs.mkdir(path.join(this.directory, s.id), { recursive: true, mode: 0o700 });
       await this.save(s);
-      this.sessions.set(s.id, s);
       try {
         const meeting = await this.request('mobile.apply', {
           ...value,
@@ -609,7 +637,6 @@ class MobileServer {
         controlVersion: s.controlVersion + 1,
       };
       await this.save(next);
-      Object.assign(s, next);
       return { requested: true };
     });
   }
@@ -853,7 +880,6 @@ class MobileServer {
     const s = this.sessions.get(id);
     if (s && !s.deleted) {
       await this.save({ ...s, task });
-      s.task = task;
     } else if (!s) {
       const tasks = { ...this.desktopTasks, [id]: task };
       await atomicJSON(path.join(this.directory, 'desktop-tasks.json'), tasks);
@@ -893,7 +919,6 @@ class MobileServer {
     if (v.action === 'workspace') {
       await this.request('workspace.assign', { meeting_id: id, workspace_id: v.workspace_id });
       await this.save({ ...session, workspace_id: v.workspace_id });
-      Object.assign(session, { workspace_id: v.workspace_id });
       return { saved: true };
     }
     const task = { id: v.request_id, action: v.action, state: 'running' };
@@ -990,7 +1015,7 @@ class MobileServer {
       if (available && level != null && this.capturePreview?.deviceId === owner)
         this.captureLevels.set(owner, { level, at: Date.now() });
       else this.captureLevels.delete(owner);
-      const s = [...this.sessions.values()].find(
+      const s = [...this.pendingSessions.values()].find(
         (s) =>
           s.owner === owner &&
           s.desktopCapture &&
@@ -1016,11 +1041,16 @@ class MobileServer {
       return this.serial(async () => {
         this.owner(req);
         const v = createSession.parse(value);
-        if (this.sessions.has(v.id)) return this.session(v.id, owner);
+        if (this.sessions.has(v.id)) {
+          const existing = this.session(v.id, owner);
+          return { ...existing, marks: await this.marksFor(existing) };
+        }
         if (
           v.transfer_mode !== 'import' &&
           (this.active() ||
-            [...this.sessions.values()].some((s) => !s.finished && s.transfer_mode !== 'import'))
+            [...this.pendingSessions.values()].some(
+              (s) => !s.finished && s.transfer_mode !== 'import',
+            ))
         )
           throw fail(409, '电脑有未完成的录音，请先结束并补传');
         await this.request('mobile.prepare', v);
@@ -1036,7 +1066,6 @@ class MobileServer {
         };
         await fs.mkdir(path.join(this.directory, s.id), { recursive: true, mode: 0o700 });
         await this.save(s);
-        this.sessions.set(s.id, s);
         return { id: s.id, next: 0, samples: 0 };
       });
     const match = /^\/meetings\/([a-f0-9-]+)\/(snapshot|chunks|end|marks|state|action)$/.exec(
@@ -1051,6 +1080,7 @@ class MobileServer {
       } catch {
         /* Durable spool can exist before worker creation. */
       }
+      const marks = await this.marksFor(s);
       this.assertAccess(owner, s.id);
       const stale = new Set(meeting?.correction?.stale_translations);
       // 不向手机传输本地路径和未筛选的模型响应。
@@ -1069,7 +1099,7 @@ class MobileServer {
         task: this.taskSnapshot(s.id, s.task),
         workspace_id: (meeting ? meeting.workspace_id : s.workspace_id) ?? null,
         error: s.error || s.captureError || s.processingWarning || null,
-        marks: s.marks,
+        marks,
         title: meeting?.title || s.title,
         notes: meeting?.notes || '',
         segments: (meeting?.segments || []).map((segment) =>
@@ -1110,7 +1140,6 @@ class MobileServer {
           else Object.assign(next, closedOnDesktop);
         }
         await this.save(next);
-        Object.assign(s, next);
         return { saved: true };
       }
       if (match[2] === 'chunks' && req.method === 'PUT') {
@@ -1146,7 +1175,6 @@ class MobileServer {
           closedOnDesktop: false,
         };
         await this.save(next);
-        Object.assign(s, next);
         return { next: s.next, samples: s.samples };
       }
       if (match[2] === 'end' && req.method === 'POST') {
@@ -1161,7 +1189,6 @@ class MobileServer {
         if (s.transfer_mode === 'import' && !s.task)
           next.task = { id: randomUUID(), action: 'refine', state: 'queued', automatic: true };
         await this.save(next);
-        Object.assign(s, next);
         this.scheduleImport();
         return { ended: true, received: true, task: s.task || null };
       }
@@ -1169,11 +1196,11 @@ class MobileServer {
         const v = z
           .object({ id: uuid, sample: z.number().int().nonnegative(), note: highlightNote })
           .parse(value);
-        if (!s.marks.some((m) => m.id === v.id)) {
-          if (s.marks.length >= 10000) throw fail(400, '重点数量已达上限');
-          const next = { ...s, marks: [...s.marks, v] };
+        const marks = await this.marksFor(s);
+        if (!marks.some((m) => m.id === v.id)) {
+          if (marks.length >= 10000) throw fail(400, '重点数量已达上限');
+          const next = { ...s, marks: [...marks, v] };
           await this.save(next);
-          Object.assign(s, next);
         }
         return { saved: true };
       }
@@ -1184,7 +1211,7 @@ class MobileServer {
     if (
       this.importing ||
       this.importTimer ||
-      ![...this.sessions.values()].some(
+      ![...this.pendingSessions.values()].some(
         (s) => !s.deleted && s.transfer_mode === 'import' && s.ended && s.task?.state === 'queued',
       )
     )
@@ -1202,7 +1229,7 @@ class MobileServer {
       this.scheduleImport();
       return;
     }
-    const s = [...this.sessions.values()].find(
+    const s = [...this.pendingSessions.values()].find(
       (value) =>
         !value.deleted &&
         value.transfer_mode === 'import' &&
@@ -1224,7 +1251,6 @@ class MobileServer {
         if (this.sessions.get(s.id)?.deleted) return;
         const next = { ...s, processed: s.next, finished: true, error: null };
         await this.save(next);
-        Object.assign(s, next);
       });
       if (this.sessions.get(s.id)?.deleted) return;
       const result =
@@ -1256,7 +1282,7 @@ class MobileServer {
     try {
       // 迟到的分片可让旧会话再次排队，不能抢在正在录音的会话前阻塞唯一的 worker。
       const active = this.active();
-      const s = [...this.sessions.values()].find(
+      const s = [...this.pendingSessions.values()].find(
         (value) =>
           !value.finished &&
           !value.deleted &&
@@ -1301,7 +1327,6 @@ class MobileServer {
             if (this.sessions.get(s.id) !== s || s.deleted) return;
             const next = { ...s, processed: s.processed + 1, error: null };
             await this.save(next);
-            Object.assign(s, next);
           });
           setImmediate(() => {
             void this.drain();
@@ -1317,7 +1342,6 @@ class MobileServer {
             });
             const next = { ...s, finished: true, error: null };
             await this.save(next);
-            Object.assign(s, next);
           });
         }
       } catch (e) {

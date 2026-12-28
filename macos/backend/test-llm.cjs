@@ -357,6 +357,9 @@ test('多条实时建议保留精度、长度和所有有效来源，精确重�
     '第一行\n' + '详细说明'.repeat(40),
     '保留，第一个，第二个，第三个',
   ].map((text) => ({ type: 'action', text, evidence: ['00:01', '00:02', '00:03', '00:04'] }));
+  items[1].evidence = ['00:01', '00:01'];
+  items[2].evidence = [];
+  items[3].evidence = ['00:02', '00:05'];
   const events = [];
   const worker = {
     store: { getMeeting: () => ({ id: 'test' }), recordAiClaim() {} },
@@ -371,8 +374,14 @@ test('多条实时建议保留精度、长度和所有有效来源，精确重�
   handlers['ai-note.start']({ ...input, proactivity: 'quiet', scenario: '列出所有事项和详细说明' });
   for (const n of [1, 2, 3])
     worker.aiNoteOnSegment({ ...input, segment_id: 's' + n, start_ms: n * 1000, text: '内容' + n });
+  for (const n of [5000, 5100])
+    worker.aiNoteOnSegment({ ...input, segment_id: 's' + n, start_ms: n, text: '多人同时说话' });
   handlers['ai-note.request'](input);
   await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    events.slice(0, 4).map((item) => item.evidence_complete),
+    [false, true, false, false],
+  );
   assert.deepEqual(
     events.map((item) => item.text),
     items.map((item) => item.text),
@@ -623,7 +632,14 @@ test('纪要生成保留并发文稿保护，拒绝分享时不启动推理', as
     store: {
       getMeeting: () => meeting,
       meetingExists: () => true,
-      glossaryContext: () => [{ original: 'budget', name: 'budget', meaning: 'annual spending' }],
+      glossaryContext: (_meeting, text) => {
+        assert.equal(
+          text,
+          meeting.segments[0].text,
+          '术语只在原始正文匹配，不引入段号、说话人或日期标注',
+        );
+        return [{ original: 'budget', name: 'budget', meaning: 'annual spending' }];
+      },
       saveSummary: (_id, data, _raw, expected) => {
         saved = true;
         assert.deepEqual(expected, {
@@ -2080,6 +2096,44 @@ test('重新生成等待旧术语扫描取消后启动本轮扫描，不误报�
   assert.equal(scans, 1);
   assert.ok(!events.includes('glossary.failed'));
   assert.equal(tasks.hasAny(), false);
+});
+
+test('模型请求只对回环地址允许 HTTP，查询、推理和重定向共用校验', async (t) => {
+  const { listModels } = require('./llm-client.cjs');
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(url.origin);
+    if (url.pathname.startsWith('/redirect'))
+      return new Response(null, { status: 307, headers: { location: 'http://remote.test/next' } });
+    return Response.json({ data: [{ id: 'ok' }], choices: [{ message: { content: 'ok' } }] });
+  });
+  for (const format of ['openai', 'claude']) {
+    for (const endpoint of [
+      'http://remote.test/v1',
+      'http://127.0.0.1.example.test',
+      'http://192.168.0.2',
+      'http://[2001:db8::1]',
+    ]) {
+      const options = { endpoint, format, model: 'demo', api_key: 'fixture' };
+      await assert.rejects(listModels(options), { code: 'error.llm_https' });
+      await assert.rejects(complete(options, 'fixture'), { code: 'error.llm_https' });
+    }
+  }
+  assert.deepEqual(requests, []);
+  await assert.rejects(
+    complete({ endpoint: 'https://remote.test/redirect', model: 'demo' }, 'fixture'),
+    { code: 'error.llm_https' },
+  );
+  assert.deepEqual(requests, ['https://remote.test']);
+  for (const endpoint of [
+    'http://127.0.0.1:9100',
+    'http://localhost',
+    'http://[::1]',
+    'https://remote.test',
+  ]) {
+    assert.deepEqual(await listModels({ endpoint }), ['ok']);
+    assert.equal(await complete({ endpoint, model: 'demo' }, 'fixture'), 'ok');
+  }
 });
 
 test('端点和密钥格式错误不会回显凭据', async () => {

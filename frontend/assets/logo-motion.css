@@ -1,7 +1,6 @@
 /* 共享 1500ms 时钟：标记先落位，字形显现，字标延后收稳。 */
 :root {
   --p2m-duration: 1500ms;
-  --p2m-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
 }
 #mark {
   transform-box: fill-box;

@@ -1,9 +1,6 @@
+const { currentTranscriptSql } = require('./store-current.cjs');
 const { utcNow, speakerNameSql } = require('./store-base.cjs');
-const {
-  claimLineIndex,
-  latestSegments,
-  normalizeSummaryMarkdown,
-} = require('./meeting-evidence.cjs');
+const { claimLineIndex, normalizeSummaryMarkdown } = require('./meeting-evidence.cjs');
 const conflict = () =>
   Object.assign(new Error('部分内容已变化，请更新预览'), { code: 'error.transcript_conflict' });
 const segmentValues = (p) => [
@@ -25,29 +22,14 @@ const insert =
   'INSERT INTO segments(id,meeting_id,revision,version,track,start_ms,end_ms,speaker,text,word_timestamps,translation,user_edited,asr_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)';
 module.exports = {
   currentSegments(mid, id) {
-    const revision = this.one(
-      "SELECT MAX(revision) n FROM segments WHERE meeting_id=? AND version GLOB 'postprocess*' AND TRIM(text)<>''",
-      mid,
-    ).n;
-    let base =
-      revision !== null
-        ? "version GLOB 'postprocess*' AND revision=?"
-        : "(version='live' OR (version='user' AND NOT EXISTS(SELECT 1 FROM segments WHERE meeting_id=? AND version<>'user')))";
-    const params = [mid, revision ?? mid];
-    if (id !== undefined && id !== null) {
-      base += ' AND id=?';
-      params.push(id);
-    }
-    params.push(mid);
-    return latestSegments(
-      this.query(
-        'WITH base AS (SELECT id,version FROM segments WHERE meeting_id=? AND ' +
-          base +
-          " AND TRIM(text)<>'') SELECT s.*," +
-          speakerNameSql +
-          " speaker_name FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker WHERE s.meeting_id=? AND s.id IN(SELECT id FROM base) AND(s.version='user' OR EXISTS(SELECT 1 FROM base b WHERE b.id=s.id AND b.version=s.version))",
-        ...params,
-      ),
+    const singleSegment = id != null;
+    return this.query(
+      `WITH ${currentTranscriptSql({ singleMeeting: true, singleSegment })}
+       SELECT s.*, ${speakerNameSql} speaker_name
+       FROM current_transcript s
+       LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker
+       ORDER BY s.start_ms`,
+      singleSegment ? { mid, id } : { mid },
     );
   },
   correctionState(mid) {
@@ -89,8 +71,15 @@ module.exports = {
         code: 'error.transcript_limit',
       });
     const version = base.version === 'live' ? 'live' : 'user';
+    // 同一开始时间的新段首次校对时，保留旧段的人工稿，不覆盖它的时段和原文。
+    if (base.version.startsWith('postprocess'))
+      this.run(
+        "UPDATE segments SET version='user-'||revision WHERE meeting_id=? AND id=? AND version='user'",
+        mid,
+        base.id,
+      );
     this.run(
-      'INSERT INTO segments(id,meeting_id,revision,version,track,start_ms,end_ms,speaker,text,word_timestamps,translation,user_edited) VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(meeting_id,id,version) DO UPDATE SET text=excluded.text,user_edited=1',
+      'INSERT INTO segments(id,meeting_id,revision,version,track,start_ms,end_ms,speaker,text,word_timestamps,translation,user_edited) VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(meeting_id,id,version) DO UPDATE SET text=excluded.text,revision=excluded.revision,word_timestamps=excluded.word_timestamps,user_edited=1',
       base.id,
       mid,
       base.revision,
