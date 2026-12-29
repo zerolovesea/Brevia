@@ -4366,22 +4366,27 @@ mark.polish-change:is(:hover, :focus-visible) {
   text-decoration-color: color-mix(in srgb, var(--library-link) 50%, transparent);
   text-underline-offset: 3px;
 }
-/* 删词只留一个细短标记，复制与搜索不包含删除的文字。 */
-mark.polish-change[data-change="removed"]:not(.is-leaving) {
-  display: inline-block;
-  width: 0.52em;
-  height: 0.9em;
-  vertical-align: -0.07em;
-  border-radius: 3px;
+.segment-meta .polish-original {
+  order: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: color-mix(in srgb, var(--library-link) 50%, var(--color-text-muted));
+  cursor: help;
 }
-mark.polish-change[data-change="removed"]:not(.is-leaving)::before {
-  content: "";
-  display: block;
-  width: 2px;
-  height: 0.6em;
-  margin: 0.15em auto;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--library-link) 55%, transparent);
+.polish-original .interface-icon {
+  width: 13px;
+  height: 13px;
+}
+.polish-original:is(:hover, :focus-visible) {
+  color: var(--library-link);
+  background: color-mix(in srgb, var(--library-link) 10%, transparent);
+}
+.segment.is-editing .polish-original {
+  display: none;
 }
 mark.polish-change.is-leaving {
   background: transparent;
@@ -4394,10 +4399,22 @@ mark.polish-change.is-leaving::before {
 }
 .page-tooltip.polish-original-tooltip {
   max-width: min(360px, calc(100vw - 16px));
+  max-height: min(260px, 36vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   white-space: pre-wrap;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
   border-radius: 7px;
   font-size: 12px;
   line-height: 1.55;
   box-shadow: var(--ui-menu-shadow);
+}
+.page-tooltip.polish-scrollable {
+  pointer-events: auto;
+}
+.page-tooltip.polish-original-tooltip mark {
+  color: inherit;
+  background: rgb(124 184 255 / 30%);
+  border-radius: 3px;
 }

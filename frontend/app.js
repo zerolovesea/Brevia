@@ -13580,7 +13580,10 @@ finalTranscript.addEventListener('input', (event) => {
 finalTranscript.addEventListener('click', async (event) => {
   // 点击字幕段的时间戳/说话人区域 → 定位播放该段。
   const segmentMeta = event.target.closest('.segment-meta');
-  if (segmentMeta && !event.target.closest('[data-speaker-menu], .segment-tools')) {
+  if (
+    segmentMeta &&
+    !event.target.closest('[data-speaker-menu], .segment-tools, .polish-original')
+  ) {
     const start = Number(segmentMeta.closest('.segment')?.dataset.start);
     if (Number.isFinite(start)) {
       clearSegmentPlayback();

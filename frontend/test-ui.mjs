@@ -1480,18 +1480,21 @@ componentContext.t = (value) => value;
     if (text.includes(body))
       assert.ok(changes.some((c) => c.before === c.after && c.before.includes(body)));
   }
-  assert.equal(renderPolishedTranscript('不变', '不变'), '不变');
-  assert.match(renderPolishedTranscript('今天见', '今天见。'), /data-change="added"[^>]+今天见/);
+  assert.equal(renderPolishedTranscript('不变', '不变').html, '不变');
+  const addition = renderPolishedTranscript('今天见', '今天见。');
+  assert.equal(addition.original, '');
+  assert.match(addition.html, /data-change="added"[^>]+今天见/);
+  const cuts = renderPolishedTranscript('嗯，今天，呃，我们见。', '今天我们见。');
+  assert.equal(cuts.html, '今天我们见。');
+  assert.equal(cuts.original.match(/polish-original/g)?.length, 1);
+  assert.match(cuts.original, /data-tooltip="嗯，今天，呃，我们见。"/);
+  assert.doesNotMatch(renderPolishedTranscript('<b>今天', '今天').original, /<b>/);
   assert.match(
-    renderPolishedTranscript('我们今天见', '我们见'),
-    /data-change="removed" data-before="今天"/,
-  );
-  assert.match(
-    renderPolishedTranscript('设计稿已近完成', '设计稿已经完成'),
+    renderPolishedTranscript('设计稿已近完成', '设计稿已经完成').html,
     /data-change="replaced" data-before="已近"/,
   );
   assert.doesNotMatch(
-    renderPolishedTranscript('<b title="original">', '<img src=x onerror=alert(1)>'),
+    renderPolishedTranscript('<b title="original">', '<img src=x onerror=alert(1)>').html,
     /<b |<img|title="original"/,
   );
 }

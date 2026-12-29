@@ -156,13 +156,9 @@ function applyCorrectionMeeting(meeting) {
       const data = liveSegmentData.get(segment.id);
       if (data) data.text = segment.text;
       if (!row || correctionDraft?.segment.id === segment.id) continue;
-      const copy = row.querySelector('.segment-copy > p');
-      if (copy)
-        copy.innerHTML = renderCorrectedTranscript(
-          transcriptPolish.liveText(segment),
-          meeting.correction?.highlights?.[segment.id],
-          data?.polish?.source === segment.text ? segment.text : undefined,
-        );
+      updateLiveTranscriptText(row, transcriptPolish.liveText(segment), segment.text, {
+        highlight: meeting.correction?.highlights?.[segment.id],
+      });
       row.classList.toggle('is-user-edited', Boolean(segment.user_edited));
       const translation = row.querySelector('.translation');
       if (translation) {
@@ -236,9 +232,9 @@ function closeLiveCorrection() {
   copy.innerHTML = draft.original;
   // 编辑期间可能收到新的润色结果，或用户已关闭实时润色。恢复当前稿，避免复用过渡中的旧标记。
   const segment = liveSegmentData.get(draft.segment.id);
-  if (segment && (segment.polish || copy.querySelector('.polish-change'))) {
+  if (segment && (segment.polish || draft.row.querySelector('.polish-change'))) {
     const text = transcriptPolish.liveText({ id: draft.segment.id, text: segment.text });
-    copy.querySelector('p').innerHTML = renderPolishedTranscript(segment.text, text);
+    updateLiveTranscriptText(draft.row, text, segment.text);
   }
   draft.row.classList.remove('is-editing', 'is-modified');
   draft.row.querySelector('.live-modified-state')?.remove();

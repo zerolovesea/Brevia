@@ -230,23 +230,41 @@ function showPageTooltip(anchor, text) {
   pageTooltip ||= Object.assign(document.createElement('div'), {
     className: 'page-tooltip',
     role: 'tooltip',
+    onpointerleave: hidePageTooltip,
   });
   if (!pageTooltip.parentNode) document.body.append(pageTooltip);
   const quick = anchor.matches('[data-quick-recording]');
   pageTooltip.classList.toggle('quick-recording-tooltip', quick);
   const polish = anchor.matches('.polish-change');
   pageTooltip.classList.toggle('polish-original-tooltip', polish);
-  pageTooltip.textContent = text || '';
+  const original = anchor.matches('.polish-original');
+  if (original) {
+    const copy = anchor.closest('.segment').querySelector('.segment-copy > p:not(.translation)');
+    pageTooltip.textContent = t('原文') + ' · ';
+    for (const { before, after } of polishChanges(text, copy.textContent)) {
+      if (before.trim() && !after.trim()) {
+        const removed = document.createElement('mark');
+        removed.textContent = before;
+        pageTooltip.append(removed);
+      } else pageTooltip.append(before);
+    }
+  } else pageTooltip.textContent = text || '';
   if (!pageTooltip.textContent) return;
   pageTooltip.hidden = false;
   pageTooltip.style.visibility = 'hidden';
+  pageTooltip.scrollTop = 0;
   const rect = anchor.getBoundingClientRect();
   const box = pageTooltip.getBoundingClientRect();
-  pageTooltip.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8))}px`;
+  // 长原文需要把鼠标从图标移进提示框内滚动，两者之间不能留空隙。
+  const scrollable = polish && pageTooltip.scrollHeight > pageTooltip.clientHeight;
+  pageTooltip.classList.toggle('polish-scrollable', scrollable);
+  const gap = scrollable ? 0 : 8;
+  const left = original ? rect.left + (rect.width - box.width) / 2 : rect.left;
+  pageTooltip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - box.width - 8))}px`;
   const top =
-    (quick || polish) && rect.top - box.height - 8 < 40
-      ? rect.bottom + 8
-      : rect.top - box.height - 8;
+    (quick || polish) && rect.top - box.height - gap < 40
+      ? rect.bottom + gap
+      : rect.top - box.height - gap;
   pageTooltip.style.top = `${Math.max(8, Math.min(top, window.innerHeight - box.height - 8))}px`;
   pageTooltip.style.visibility = '';
 }
@@ -303,24 +321,42 @@ if (typeof document !== 'undefined') {
       controls[event.shiftKey ? controls.length - 1 : 0].focus();
     }
   });
-  const hideOriginal = () => {
-    if (pageTooltip?.classList.contains('polish-original-tooltip')) hidePageTooltip();
+  const hideOriginal = (event) => {
+    if (
+      (event.type !== 'scroll' || event.target !== pageTooltip) &&
+      pageTooltip?.classList.contains('polish-original-tooltip')
+    )
+      hidePageTooltip();
   };
   document.addEventListener('scroll', hideOriginal, true);
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hideOriginal();
+    if (event.key === 'Escape') hideOriginal(event);
+    if (
+      event.target.matches?.('.polish-change') &&
+      pageTooltip?.matches('.polish-scrollable:not([hidden])') &&
+      (event.key === 'ArrowDown' || event.key === 'ArrowUp')
+    ) {
+      event.preventDefault();
+      pageTooltip.scrollBy(0, event.key === 'ArrowDown' ? 56 : -56);
+    }
   });
   document.addEventListener('pointerover', (event) => {
     const anchor = event.target.closest?.(
       '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
     );
-    if (anchor) showPageTooltip(anchor, anchor.dataset.tooltip);
+    if (anchor && !anchor.contains(event.relatedTarget))
+      showPageTooltip(anchor, anchor.dataset.tooltip);
   });
   document.addEventListener('pointerout', (event) => {
     const anchor = event.target.closest?.(
       '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
     );
-    if (anchor && !anchor.contains(event.relatedTarget)) hidePageTooltip();
+    if (
+      anchor &&
+      !anchor.contains(event.relatedTarget) &&
+      !pageTooltip?.contains(event.relatedTarget)
+    )
+      hidePageTooltip();
   });
   document.addEventListener('focusin', (event) => {
     const anchor = event.target.closest?.(
@@ -441,8 +477,7 @@ function detectCaptionSignals(text) {
   return signals;
 }
 /** 渲染一条逐字稿条目，用于实时会议或已完成的会议。@param {{time: string, startSeconds?: number, endSeconds?: number, speaker: object, text: string, translation?: string, segmentId?: string, textEditable?: boolean}} entry 逐字稿数据。@returns {string} 条目标记。 */
-function renderCorrectedTranscript(text, word, polishSource) {
-  if (polishSource !== undefined) return renderPolishedTranscript(polishSource, text);
+function renderCorrectedTranscript(text, word) {
   if (!word) return escapeHtml(text);
   return String(text)
     .split(word)
@@ -498,6 +533,10 @@ function renderTranscriptSegment({
             : '';
         })()
       : '';
+  const polished =
+    !textEditable && polishSource !== undefined
+      ? renderPolishedTranscript(polishSource, text)
+      : null;
   const translationLine = translation
     ? translationStale
       ? `<p class="translation is-stale">${t('译文 · 待更新')}</p>`
@@ -508,7 +547,7 @@ function renderTranscriptSegment({
   const copy =
     textEditable && segmentId
       ? `<div class="segment-copy${textModified ? ' is-modified' : ''}">${textModified ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<textarea class="segment-text-input"${textSaving ? ' disabled' : ''}${textError ? ' aria-invalid="true"' : ''} data-segment-text="${escapeHtml(segmentId)}" rows="1" maxlength="4000" aria-label="${escapeHtml(t('字幕文本'))}">${escapeHtml(text)}</textarea>${textError ? `<small class="segment-edit-error" role="alert">${escapeHtml(textError)}</small>` : ''}${translationLine}</div>`
-      : `<div class="segment-copy">${userEdited ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<p>${renderCorrectedTranscript(text, replacementHighlight, polishSource)}</p>${translationLine}</div>`;
+      : `<div class="segment-copy">${userEdited ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<p>${polished?.html ?? renderCorrectedTranscript(text, replacementHighlight)}</p>${translationLine}</div>`;
   const segmentToolActions = [
     ...(!live && segmentId && timing && endSeconds > startSeconds
       ? [['play', 'play', '播放此段']]
@@ -540,7 +579,7 @@ function renderTranscriptSegment({
       ? speakerMenuTrigger(speaker, palette, 'segment-speaker')
       : '';
   const timestamp = time ? `<time>${escapeHtml(time)}</time>` : '';
-  return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta">${timestamp}${identity}${live ? overlap : ''}${signalBadge}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
+  return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta">${timestamp}${identity}${live ? overlap : ''}${signalBadge}${polished?.original || ''}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
 }
 function renderMeetingMenu({ title, status, deleted = false }, index) {
   const workspaceMenu =

@@ -80,11 +80,10 @@ function polishChanges(source, text) {
 }
 
 function renderPolishedTranscript(source, text) {
-  if (source === text) return escapeHtml(text);
   const changes = polishChanges(source, text);
-  return changes
+  const html = changes
     .map(({ before, after }, index) => {
-      if (before === after) return escapeHtml(after);
+      if (before === after || !after.trim()) return escapeHtml(after);
       // 纯插入没有可逐字对应的原词，提示里展示插入前的相邻原文。
       const original =
         before ||
@@ -93,12 +92,28 @@ function renderPolishedTranscript(source, text) {
           ...Array.from(changes[index + 1]?.before || '').slice(0, 18),
         ].join('');
       const hint = t('原文') + ' · ' + original;
-      const kind = !before ? 'added' : !after ? 'removed' : 'replaced';
-      const label = !before ? t('新增') : !after ? t('已删除') : '';
-      const tooltip = (label ? label + '  ' : '') + hint;
-      return `<mark class="polish-change" data-change="${kind}" data-before="${escapeHtml(before)}" data-tooltip="${escapeHtml(tooltip)}" tabindex="0" aria-description="${escapeHtml(tooltip)}">${after ? `<span>${escapeHtml(after)}</span>` : ''}</mark>`;
+      const kind = before ? 'replaced' : 'added';
+      const tooltip = before ? hint : t('新增') + '  ' + hint;
+      return `<mark class="polish-change" data-change="${kind}" data-before="${escapeHtml(before)}" data-tooltip="${escapeHtml(tooltip)}" tabindex="0" aria-description="${escapeHtml(tooltip)}"><span>${escapeHtml(after)}</span></mark>`;
     })
     .join('');
+  // 删词不占用正文空间，同一段里的删减只在说话人信息旁提示一次。
+  const original = changes.some(({ before, after }) => before.trim() && !after.trim())
+    ? `<span class="polish-change polish-original" tabindex="0" role="img" aria-label="${escapeHtml(t('原文'))}" aria-description="${escapeHtml(source)}" data-tooltip="${escapeHtml(source)}">${interfaceIcon('ai')}</span>`
+    : '';
+  return { html, original };
+}
+
+function updateLiveTranscriptText(row, text, source, { highlight, animate } = {}) {
+  const copy = row.querySelector('.segment-copy > p:not(.translation)');
+  if (!copy) return;
+  const polished = source !== text ? renderPolishedTranscript(source, text) : null;
+  const changed = copy.textContent !== text;
+  copy.innerHTML = polished?.html ?? renderCorrectedTranscript(text, highlight);
+  row.querySelector('.polish-original')?.remove();
+  if (polished?.original)
+    row.querySelector('.segment-meta')?.insertAdjacentHTML('beforeend', polished.original);
+  if (animate && polished && changed) animatePolishChanges(row);
 }
 
 // 只在收到新结果时播放。切换版本、重新打开会议和普通重绘不重播。
@@ -228,14 +243,8 @@ const transcriptPolish = (() => {
   }
   function paint(id, text, source = text) {
     const row = liveSegments.get(id);
-    const copy = row?.querySelector('.segment-copy > p:not(.translation)');
-    if (!copy || correctionDraft?.segment.id === id) return;
-    if (source === text) copy.textContent = text;
-    else {
-      const changed = copy.textContent !== text;
-      copy.innerHTML = renderPolishedTranscript(source, text);
-      if (changed) animatePolishChanges(copy);
-    }
+    if (!row || correctionDraft?.segment.id === id) return;
+    updateLiveTranscriptText(row, text, source, { animate: true });
     if (id === latestLiveSegmentId && floatingCaptionMode === 'live' && text.length <= 4000)
       window.brevia.floatingCaption?.update({
         segmentId: id,

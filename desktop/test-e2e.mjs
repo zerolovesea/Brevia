@@ -4297,7 +4297,7 @@ try {
       const saveConfig = window.brevia.polish.config.save, originalPolishConfig = polishConfig;
       const previous = breviaClient.state.meeting, wasActive = meetingActive;
       const errors=[];
-      const id = 'polish-fixture', text = '今天见', toggle = document.querySelector('[data-live-polish]');
+      const id = 'polish-fixture', text = '嗯，今天，呃，我们见', toggle = document.querySelector('[data-live-polish]');
       const last = latestLiveSegmentId;
       try {
         polishConfig=null;
@@ -4306,14 +4306,16 @@ try {
         const calls=[];
         window.brevia.polish.generate = async payload => {
           calls.push(payload);
-          return {rows:[{id,source:text,text:'今天见。'}]};
+          return {rows:[{id,source:text,text:'今天我们见。'}]};
         };
         // 同一段精修稿和整理稿都沿用说话人分段布局。无对齐能力时忽略后端占位时间。
-        const sample={...meeting.segments[0], speaker:'sample', speaker_name:'Sam', start_ms:0, end_ms:1800, text:'今天见'};
+        const sample={...meeting.segments[0], speaker:'sample', speaker_name:'Sam', start_ms:0, end_ms:1800, text};
         let style;
         for(const timed of [true,false]){
+          const tail=timed?'':'一起确认本周上线的范围。'.repeat(80);
+          const polished='今天我们见'+tail;
           applyBackendDetail({...meeting, transcript_revision:1, transcript_model_id:timed?'qwen3-asr-0.6b-int8':'no-timestamps',
-            current_segments:[sample], polish:[{id:sample.id,text:'今天见。'}]});
+            current_segments:[{...sample,text:text+tail}], polish:[{id:sample.id,text:polished}]});
           for(const version of ['refined','polished']){
             document.querySelector('[data-transcript-version='+version+']').click();
             const row=finalTranscript.querySelector('.transcript-body .segment');
@@ -4323,7 +4325,20 @@ try {
             if(!avatar.offsetWidth || style!==metrics || !name.matches('[data-speaker-menu]'))errors.push('inconsistent transcript layout '+version);
             if(!!row.querySelector('time')!==timed || row.hasAttribute('data-start')!==timed || row.hasAttribute('data-end')!==timed ||
               !!row.querySelector('[data-segment-tool=play]')!==timed || !!row.querySelector('[data-segment-tool=highlight]')!==timed)errors.push('incorrect transcript timing '+version);
-            if(!!copy.querySelector('.polish-change')!==(version==='polished')) errors.push('polish mark '+version);
+            const originals = row.querySelectorAll('.segment-meta .polish-original');
+            if (copy.querySelector('.polish-change') || originals.length !== Number(version==='polished')) errors.push('group deletions '+version);
+            if (version==='polished') {
+              if(copy.textContent!==polished || row.textContent.includes('呃')) errors.push('deletions leaked into transcript');
+              originals[0].dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+              const tip=document.querySelector('.polish-original-tooltip:not([hidden])');
+              if(!tip?.textContent.includes(text) || tip.querySelectorAll('mark').length!==2) errors.push('hover deletions');
+              if(tail){
+                originals[0].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+                tip.dispatchEvent(new Event('scroll'));
+                if(tip.hidden || !tip.scrollTop || tip.offsetHeight > innerHeight * 0.4) errors.push('scroll long original');
+              }
+              originals[0].dispatchEvent(new PointerEvent('pointerout',{bubbles:true}));
+            }
           }
         }
         document.querySelector('[data-transcript-version=refined]').click();
@@ -4379,7 +4394,7 @@ try {
         breviaClient.state.meeting=meeting;
         await showView('live');
         const row = document.createElement('div');
-        row.innerHTML='<div class="segment-copy"><p>'+text+'</p></div>';
+        row.innerHTML='<div class="segment-meta"></div><div class="segment-copy"><p>'+text+'</p></div>';
         liveSegments.set(id,row);
         liveSegmentData.set(id,{text});
         toggle.click();
@@ -4412,7 +4427,8 @@ try {
         transcriptPolish.enqueue({meeting_id:meeting.id,segment_id:id});
         await new Promise(resolve=>setTimeout(resolve,750));
         if (calls.length!==1 || calls[0].model!=='polish-test' || calls[0].glossary!=='global' || calls[0].instructions!=='保留语气' ||
-            calls[0].live_ids.join()!==id || !row.querySelector('.polish-change[data-change=added]') || row.textContent!=='今天见。' || liveSegmentData.get(id).text!==text)
+            calls[0].live_ids.join()!==id || !row.querySelector('.polish-change[data-change=added]') || row.textContent!=='今天我们见。' ||
+            row.querySelectorAll('.segment-meta .polish-original').length!==1 || liveSegmentData.get(id).text!==text)
           errors.push('settled caption');
         toggle.click();
         document.querySelector('[data-stop-polish]').click();
