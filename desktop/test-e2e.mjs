@@ -4294,12 +4294,13 @@ try {
   const polishChecks = await client.send('Runtime.evaluate', {
     expression: `(async()=>{
       const meeting = currentMeetingDetail, config = summaryConfig, original = window.brevia.polish.generate;
-      const saveConfig = window.brevia.summary.config.save;
+      const saveConfig = window.brevia.polish.config.save, originalPolishConfig = polishConfig;
       const previous = breviaClient.state.meeting, wasActive = meetingActive;
       const errors=[];
       const id = 'polish-fixture', text = '今天见', toggle = document.querySelector('[data-live-polish]');
       const last = latestLiveSegmentId;
       try {
+        polishConfig=null;
         const provider='custom-openai';
         summaryConfig={provider,providers:{[provider]:{model:'fixture',endpoint:'https://example.test',keyReference:'test'}}};
         const calls=[];
@@ -4309,10 +4310,16 @@ try {
         };
         applyBackendDetail({...meeting,polish:[{id:meeting.segments[0].id,text:'校对后。'}]});
         document.querySelector('[data-transcript-version=polished]').click();
-        if (!document.querySelector('[data-copy-polish]') || document.querySelector('[data-edit-transcript]') ||
+        if (document.querySelector('[data-copy-polish]') || document.querySelector('[data-edit-transcript]') ||
           !document.querySelector('.transcript-body').textContent.includes('校对后。')) errors.push('reading copy');
+        const change=document.querySelector('.transcript-body .polish-change');
+        if(!change?.dataset.before || !change.dataset.tooltip.includes(change.dataset.before)) errors.push('original phrase not preserved');
+        change.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+        if(!document.querySelector('.polish-original-tooltip:not([hidden])')?.textContent.includes(change.dataset.before)) errors.push('hover original');
+        change.dispatchEvent(new PointerEvent('pointerout',{bubbles:true}));
+        if(document.querySelector('.polish-original-tooltip:not([hidden])')) errors.push('stale tooltip');
         document.querySelector('[data-transcript-version=refined]').click();
-        if (document.querySelector('.transcript-body').textContent.includes('校对后。')) errors.push('original changed');
+        if (document.querySelector('.transcript-body .polish-change') || document.querySelector('.transcript-body').textContent.includes('校对后。')) errors.push('original changed');
         const anchor=document.querySelector('[data-polish-start]');
         const bodyTop=()=>document.querySelector('.transcript-body').getBoundingClientRect().top;
         const before=bodyTop();
@@ -4322,9 +4329,11 @@ try {
         if (Math.abs(before-bodyTop())>1 || bounds.width>340 ||
           Math.abs(bounds.right-button.right)>1 || Math.abs(bounds.top-button.bottom)>8 ||
           getComputedStyle(detailPanel,'::backdrop').backgroundColor!=='rgba(0, 0, 0, 0)') errors.push('anchored popover');
-        if (!detailPanel || document.querySelector('dialog[open]') || !detailPanel.textContent.includes(t('将向该服务发送逐字稿、命中的术语和提示词。'))) errors.push('consent');
+        if (!detailPanel || document.querySelector('dialog[open]') || detailPanel.querySelector('.polish-form small')) errors.push('compact polish options');
         const inspectEditor = (panel) => {
           const editor = panel.querySelector('.model-editor');
+          if (editor?.querySelector('[data-summary-enabled], [name=summary-language]') ||
+              editor?.querySelector('#model-editor-title')?.textContent!==t('润色模型')) errors.push('unrelated summary preferences in polish');
           if (!editor?.checkVisibility() || editor.hasAttribute('popover') ||
               document.querySelectorAll(':popover-open').length!==1 ||
               !panel.matches(':popover-open') || panel.querySelector('.polish-form').checkVisibility() ||
@@ -4368,12 +4377,13 @@ try {
         editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
         if (editor.isConnected || !livePanel.matches(':popover-open') || !prompt.checkVisibility() || prompt.value!=='保留语气')
           errors.push('dismiss model editor lost polish draft');
-        window.brevia.summary.config.save = async () => {};
+        window.brevia.polish.config.save = async () => {};
         livePanel.querySelector('[data-configure]').click();
         const modelForm=inspectEditor(livePanel).querySelector('form');
         modelForm.elements.model.value='polish-test';
         modelForm.requestSubmit();
         await new Promise(resolve=>setTimeout(resolve,0));
+        if (requestConfig(summaryConfig).model!=='fixture' || requestConfig(polishConfig)?.model!=='polish-test') errors.push('independent model config');
         if (document.querySelectorAll(':popover-open').length!==1 || !livePanel.matches(':popover-open') ||
             !livePanel.querySelector('.polish-model [data-save-state=saved]') ||
             !livePanel.querySelector('[data-configure]').textContent.includes('polish-test') ||
@@ -4383,11 +4393,11 @@ try {
         transcriptPolish.enqueue({meeting_id:meeting.id,segment_id:id});
         await new Promise(resolve=>setTimeout(resolve,750));
         if (calls.length!==1 || calls[0].model!=='polish-test' || calls[0].glossary!=='global' || calls[0].instructions!=='保留语气' ||
-            calls[0].live_ids.join()!==id || row.textContent!=='今天见。' || liveSegmentData.get(id).text!==text)
+            calls[0].live_ids.join()!==id || !row.querySelector('.polish-change[data-change=added]') || row.textContent!=='今天见。' || liveSegmentData.get(id).text!==text)
           errors.push('settled caption');
         toggle.click();
         document.querySelector('[data-stop-polish]').click();
-        if (row.textContent!==text || toggle.getAttribute('aria-pressed')!=='false') errors.push('restore');
+        if (row.textContent!==text || row.querySelector('.polish-change') || toggle.getAttribute('aria-pressed')!=='false') errors.push('restore');
       } finally {
         document.querySelector('#detail-polish-panel:popover-open')?.hidePopover();
         transcriptPolish.stopLive();
@@ -4395,7 +4405,8 @@ try {
         liveSegmentData.delete(id);
         latestLiveSegmentId=last;
         window.brevia.polish.generate=original;
-        window.brevia.summary.config.save=saveConfig;
+        window.brevia.polish.config.save=saveConfig;
+        polishConfig=originalPolishConfig;
         summaryConfig=config;
         meetingActive=wasActive;
         breviaClient.state.meeting=previous;

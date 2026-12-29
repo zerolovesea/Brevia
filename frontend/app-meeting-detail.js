@@ -131,6 +131,7 @@ function applyBackendDetail(meeting) {
     ? uiData.detail.transcript.map((entry) => ({
         ...entry,
         text: polished.get(entry.segmentId) ?? entry.text,
+        polishSource: entry.text,
         translation: null,
         translationAvailable: false,
         replacementHighlight: '',

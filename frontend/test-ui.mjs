@@ -1461,6 +1461,40 @@ assert.match(
   'meeting navigation exposes its translated recording status',
 );
 componentContext.t = (value) => value;
+{
+  const polish = await readFile('transcript-polish.js', 'utf8');
+  runInNewContext(polish.slice(0, polish.indexOf('const transcriptPolish =')), componentContext);
+  const { polishChanges, renderPolishedTranscript } = componentContext;
+  const body = Array.from({ length: 800 }, (_, i) => '会议' + i + '。').join('');
+  for (const [source, text] of [
+    ['今天会议', '今天会议。'],
+    ['设计稿已近完成。', '设计稿已经完成。'],
+    ['我们，呃，明天见', '我们，明天见'],
+    ['Hello, 👩‍💻 café!', 'Hello, 👩‍💻 Café!'],
+    ['A ' + body + ' B', 'C ' + body + ' D'],
+  ]) {
+    const changes = polishChanges(source, text);
+    assert.equal(changes.map((c) => c.before).join(''), source);
+    assert.equal(changes.map((c) => c.after).join(''), text);
+    assert.ok(changes.some((c) => c.before === c.after && c.before.length >= 1));
+    if (text.includes(body))
+      assert.ok(changes.some((c) => c.before === c.after && c.before.includes(body)));
+  }
+  assert.equal(renderPolishedTranscript('不变', '不变'), '不变');
+  assert.match(renderPolishedTranscript('今天见', '今天见。'), /data-change="added"[^>]+今天见/);
+  assert.match(
+    renderPolishedTranscript('我们今天见', '我们见'),
+    /data-change="removed" data-before="今天"/,
+  );
+  assert.match(
+    renderPolishedTranscript('设计稿已近完成', '设计稿已经完成'),
+    /data-change="replaced" data-before="已近"/,
+  );
+  assert.doesNotMatch(
+    renderPolishedTranscript('<b title="original">', '<img src=x onerror=alert(1)>'),
+    /<b |<img|title="original"/,
+  );
+}
 assert.doesNotMatch(
   componentContext.renderTranscriptSegment({
     time: '00:00',
@@ -8043,7 +8077,7 @@ assert.match(text(components), /d\.refinedMode === 'fulltext'/);
 }
 // 设置可下载模型与已安装模型共同展示；默认值优先已安装，切换服务不会丢失密钥草稿。
 summaryContext.locale = 'zh';
-summaryContext.settingsModal.classList.contains = () => true;
+summaryContext.settingsModal.classList.contains = (name) => name === 'settings-page';
 summaryContext.modelCatalog = summaryCatalogModels;
 summaryContext.modelPaths = new Map([['qwen3.5-4b-q4km', '/tmp/installed']]);
 summaryContext.selectedBuiltinModel = '';

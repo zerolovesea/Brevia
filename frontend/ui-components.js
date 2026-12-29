@@ -234,6 +234,8 @@ function showPageTooltip(anchor, text) {
   if (!pageTooltip.parentNode) document.body.append(pageTooltip);
   const quick = anchor.matches('[data-quick-recording]');
   pageTooltip.classList.toggle('quick-recording-tooltip', quick);
+  const polish = anchor.matches('.polish-change');
+  pageTooltip.classList.toggle('polish-original-tooltip', polish);
   pageTooltip.textContent = text || '';
   if (!pageTooltip.textContent) return;
   pageTooltip.hidden = false;
@@ -241,7 +243,10 @@ function showPageTooltip(anchor, text) {
   const rect = anchor.getBoundingClientRect();
   const box = pageTooltip.getBoundingClientRect();
   pageTooltip.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - box.width - 8))}px`;
-  const top = quick && rect.top - box.height - 8 < 40 ? rect.bottom + 8 : rect.top - box.height - 8;
+  const top =
+    (quick || polish) && rect.top - box.height - 8 < 40
+      ? rect.bottom + 8
+      : rect.top - box.height - 8;
   pageTooltip.style.top = `${Math.max(8, Math.min(top, window.innerHeight - box.height - 8))}px`;
   pageTooltip.style.visibility = '';
 }
@@ -298,28 +303,35 @@ if (typeof document !== 'undefined') {
       controls[event.shiftKey ? controls.length - 1 : 0].focus();
     }
   });
+  const hideOriginal = () => {
+    if (pageTooltip?.classList.contains('polish-original-tooltip')) hidePageTooltip();
+  };
+  document.addEventListener('scroll', hideOriginal, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') hideOriginal();
+  });
   document.addEventListener('pointerover', (event) => {
     const anchor = event.target.closest?.(
-      '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip]',
+      '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
     );
     if (anchor) showPageTooltip(anchor, anchor.dataset.tooltip);
   });
   document.addEventListener('pointerout', (event) => {
     const anchor = event.target.closest?.(
-      '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip]',
+      '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
     );
     if (anchor && !anchor.contains(event.relatedTarget)) hidePageTooltip();
   });
   document.addEventListener('focusin', (event) => {
     const anchor = event.target.closest?.(
-      '.live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip]',
+      '.live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
     );
     if (anchor) showPageTooltip(anchor, anchor.dataset.tooltip);
   });
   document.addEventListener('focusout', (event) => {
     if (
       event.target.closest?.(
-        '.live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip]',
+        '.live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
       )
     )
       hidePageTooltip();
@@ -429,7 +441,8 @@ function detectCaptionSignals(text) {
   return signals;
 }
 /** 渲染一条逐字稿条目，用于实时会议或已完成的会议。@param {{time: string, startSeconds?: number, endSeconds?: number, speaker: object, text: string, translation?: string, segmentId?: string, textEditable?: boolean}} entry 逐字稿数据。@returns {string} 条目标记。 */
-function renderCorrectedTranscript(text, word) {
+function renderCorrectedTranscript(text, word, polishSource) {
+  if (polishSource !== undefined) return renderPolishedTranscript(polishSource, text);
   if (!word) return escapeHtml(text);
   return String(text)
     .split(word)
@@ -464,6 +477,7 @@ function renderTranscriptSegment({
   translationAvailable = true,
   historical = false,
   replacementHighlight = '',
+  polishSource,
   backlinks = '',
 }) {
   const timing =
@@ -494,7 +508,7 @@ function renderTranscriptSegment({
   const copy =
     textEditable && segmentId
       ? `<div class="segment-copy${textModified ? ' is-modified' : ''}">${textModified ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<textarea class="segment-text-input"${textSaving ? ' disabled' : ''}${textError ? ' aria-invalid="true"' : ''} data-segment-text="${escapeHtml(segmentId)}" rows="1" maxlength="4000" aria-label="${escapeHtml(t('字幕文本'))}">${escapeHtml(text)}</textarea>${textError ? `<small class="segment-edit-error" role="alert">${escapeHtml(textError)}</small>` : ''}${translationLine}</div>`
-      : `<div class="segment-copy">${userEdited ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<p>${renderCorrectedTranscript(text, replacementHighlight)}</p>${translationLine}</div>`;
+      : `<div class="segment-copy">${userEdited ? `<small class="segment-modified-state">${t('已修改')}</small>` : ''}<p>${renderCorrectedTranscript(text, replacementHighlight, polishSource)}</p>${translationLine}</div>`;
   const segmentToolActions = [
     ...(!live && segmentId && timing && endSeconds > startSeconds
       ? [['play', 'play', '播放此段']]
@@ -2033,7 +2047,6 @@ function renderDetailTabbar() {
     if (editing)
       actions = `<button class="tabbar-action" data-transcript-cancel type="button"${busy ? ' disabled' : ''} aria-label="${t('取消')}">${interfaceIcon('close')}${t('取消')}</button><button class="tabbar-action is-save" data-transcript-save type="button"${busy ? ' disabled' : ''} aria-label="${t(saveState === 'failed' ? '重试' : '保存')}">${interfaceIcon('check')}${t(saveState === 'failed' ? '重试' : '保存')}</button>`;
     else if (d.transcriptVersion === 'polished') {
-      actions = `<button type="button" class="tabbar-action" data-copy-polish>${interfaceIcon('copy')}${t('复制整理稿')}</button>`;
       if (d.refineState !== 'refining')
         status = `<span class="refine-state is-done" role="status">${t('已润色')}${d.polishCount < d.transcript.length ? ' ' + d.polishCount + '/' + d.transcript.length + ' · ' + t('其余显示原文') : ''}</span>`;
     }
@@ -2050,9 +2063,7 @@ function renderDetailTabbar() {
       context = `<div class="transcript-versions">${d.polishCount ? `<button type="button" data-transcript-version="polished" aria-pressed="${d.transcriptVersion === 'polished'}">${t('整理稿')}</button>` : ''}${d.hasRefined ? `<button type="button" data-transcript-version="refined" aria-pressed="${d.transcriptVersion === 'refined'}">${t('精修')}</button>` : ''}<button type="button" data-transcript-version="original"${d.hasOriginalTranscript === false ? ' disabled' : ''} aria-pressed="${d.transcriptVersion !== 'polished' && (!d.hasRefined || d.transcriptVersion === 'original')}">${t('原始')}</button></div><label class="search">${interfaceIcon('search')}<input type="search" data-transcript-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(d.transcriptSearch || '')}" /></label><span data-transcript-results role="status"></span>${renderRefineStatus(d)}`;
   }
   const find =
-    !editing &&
-    (scope !== 'transcript' || (actions && d.transcriptVersion !== 'polished')) &&
-    typeof correctionControls === 'function'
+    !editing && (scope !== 'transcript' || actions) && typeof correctionControls === 'function'
       ? correctionControls(currentMeetingDetail, scope)
       : '';
   const tabs = [
@@ -2123,7 +2134,7 @@ function renderMeetingDetail() {
     : entries;
   let transcriptBody;
   if (fulltextMode) {
-    transcriptBody = `<div class="refined-fulltext"><p class="eyebrow">${t(d.transcriptVersion === 'polished' ? '整理稿' : '精修全文')}</p><p class="refined-fulltext-hint">${t('经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。')}</p><div class="refined-fulltext-body">${visibleEntries.map((entry) => `<div data-segment-id="${escapeHtml(entry.segmentId)}">${speakerMenuTrigger(entry.speaker, palette, 'fulltext-speaker')}：${escapeHtml(entry.text)}${evidenceLinks.get(entry.segmentId) || ''}</div>`).join('')}</div></div>`;
+    transcriptBody = `<div class="refined-fulltext"><p class="eyebrow">${t(d.transcriptVersion === 'polished' ? '整理稿' : '精修全文')}</p><p class="refined-fulltext-hint">${t('经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。')}</p><div class="refined-fulltext-body">${visibleEntries.map((entry) => `<div data-segment-id="${escapeHtml(entry.segmentId)}">${speakerMenuTrigger(entry.speaker, palette, 'fulltext-speaker')}：${renderCorrectedTranscript(entry.text, '', entry.polishSource)}${evidenceLinks.get(entry.segmentId) || ''}</div>`).join('')}</div></div>`;
   } else {
     // 编辑态下用草稿覆盖后端文本，使并发刷新不会吞掉尚未保存的输入。
     const draft = d.transcriptEditing ? d.transcriptDraft || {} : {};

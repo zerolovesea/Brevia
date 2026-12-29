@@ -56,6 +56,7 @@ async function migrateLegacyData(source, target) {
     'models-location.json',
     'speaker-profiles',
     'summary-models.json',
+    'polish-models.json',
     'ai-assist.json',
     'secrets',
     'logs',

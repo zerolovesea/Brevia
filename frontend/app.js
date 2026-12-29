@@ -698,6 +698,8 @@ let summaryConfig = { version: 2, enabled: true, provider: 'built-in', providers
 // 配置写入版本号：loadSummaryConfig 读取期间若发生保存，旧值作废（防覆盖竞态）。
 let summaryConfigRevision = 0;
 let summaryConfigDraft = null;
+// 首次沿用现有连接，保存润色模型后独立读取。两种入口只共用表单草稿。
+let polishConfig = null;
 let summaryFeedback = null;
 // 内置供应商在表单里待选的模型。重新渲染（下载/删除/选择）时存活，切换供应商时重置。
 let selectedBuiltinModel = '';
@@ -3867,13 +3869,14 @@ function renderModelConfigFields(config, selectedModel, { required = true } = {}
     saveDisabled: required && isBuiltin && !modelPaths.has(currentModelId),
   };
 }
-function renderModelConfigForm(config, formClass, selectedModel) {
+function renderModelConfigForm(config, formClass, selectedModel, polish = false) {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const fields = renderModelConfigFields(config, selectedModel);
+  const saved = polish ? polishConfig || summaryConfig : summaryConfig;
   const state =
     !fields.hasDraftKey &&
-    JSON.stringify(config) === JSON.stringify(summaryConfig) &&
-    (!selectedModel || selectedModel === providerEntry(summaryConfig).model)
+    JSON.stringify(config) === JSON.stringify(saved) &&
+    (!selectedModel || selectedModel === providerEntry(saved).model)
       ? 'saved'
       : 'dirty';
   const languages = [
@@ -3883,11 +3886,13 @@ function renderModelConfigForm(config, formClass, selectedModel) {
       BreviaI18n.languageName(locale, code),
     ]),
   ];
-  const language = renderPreferenceRow(
-    '纪要语言',
-    '',
-    desktopSelect('summary-language', config.language || '', languages),
-  );
+  const language = polish
+    ? ''
+    : renderPreferenceRow(
+        '纪要语言',
+        '',
+        desktopSelect('summary-language', config.language || '', languages),
+      );
   return `<form class="${formClass} preferences-form">${settingsModal.classList.contains('settings-page') ? '' : renderAiServiceChoice(config)}${fields.markup}${language}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
 }
 function renderSummaryModelForm() {
@@ -4133,7 +4138,11 @@ async function toggleServiceKey(button) {
   }
   try {
     const key = await window.brevia.summary.revealKey({
-      section: notes ? 'ai-assist' : 'summary',
+      section: notes
+        ? 'ai-assist'
+        : form.matches('.polish-model-form') && polishConfig
+          ? 'polish'
+          : 'summary',
       provider: draft.provider,
       endpoint: entry.endpoint,
       key_reference: entry.keyReference,
@@ -4557,6 +4566,22 @@ function returnToModelEditor() {
 }
 
 function renderSummaryModelModal() {
+  if (settingsModal.classList.contains('polish-model-host')) {
+    summaryConfigDraft ||= structuredClone(polishConfig || summaryConfig);
+    const title = t('润色模型');
+    settingsModal.querySelector('.modal-title h2').textContent = title;
+    settingsModal.querySelector('.modal-title p').textContent = '';
+    return renderModelEditor(
+      'summary-model',
+      title,
+      renderModelConfigForm(
+        summaryConfigDraft,
+        'summary-model-form polish-model-form',
+        selectedBuiltinModel,
+        true,
+      ),
+    );
+  }
   summaryConfigDraft ||= structuredClone(summaryConfig);
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const page = settingsModal.classList.contains('settings-page');
@@ -5675,6 +5700,10 @@ async function openModal(kind, anchor) {
   if (revision !== modalRequestRevision || activeModal !== previousModal) return;
   if (previousModal === 'prompts') promptSettings.resetActions();
   if (modelEditorSession) closeModal();
+  settingsModal.classList.toggle(
+    'polish-model-host',
+    kind === 'summary-model' && Boolean(anchor?.closest('.polish-panel')),
+  );
   activeModal = kind;
   renderModal(kind);
   showSettingsModal(anchor);
@@ -5796,6 +5825,7 @@ function closeModal() {
   const returnTo = activeModal === 'whats-new' ? updateLogReturn : undefined;
   updateLogReturn = undefined;
   window.clearInterval(permissionPollTimer);
+  settingsModal.classList.remove('polish-model-host');
   summaryConfigDraft = null;
   aiAssistConfigDraft = null;
   selectedBuiltinModel = selectedAiAssistBuiltinModel = '';
@@ -7845,12 +7875,19 @@ settingsModal.addEventListener('dblclick', (event) => {
 });
 function saveModelConfig(form, config, keyPrefix, values = Object.fromEntries(new FormData(form))) {
   const isAiNoteForm = form.matches('.ai-assist-config-form');
-  const modelMissingMessage = isAiNoteForm
-    ? t('请先选择或填写 AI 笔记模型。')
-    : t('请先选择或填写纪要模型。');
+  const polish = form.matches('.polish-model-form');
+  const modelMissingMessage = polish
+    ? t('请选择或填写润色模型。')
+    : isAiNoteForm
+      ? t('请先选择或填写 AI 笔记模型。')
+      : t('请先选择或填写纪要模型。');
   const provider = summaryProviders.includes(values.provider) ? values.provider : config.provider;
   const preset = summaryProviderPresets[provider];
-  const savedConfig = isAiNoteForm ? aiAssistConfig : summaryConfig;
+  const savedConfig = isAiNoteForm
+    ? aiAssistConfig
+    : polish
+      ? polishConfig || summaryConfig
+      : summaryConfig;
   const savedEntry = providerEntry(savedConfig, provider);
   const entry = { model: (values.model || '').trim() };
   if (!entry.model) {
@@ -8042,6 +8079,24 @@ settingsModal.addEventListener('submit', async (event) => {
       }
       if (event.target.matches('.summary-model-form')) {
         const draft = structuredClone(summaryConfigDraft);
+        if (form.matches('.polish-model-form')) {
+          const panel = form.closest('.polish-panel');
+          if (!saveModelConfig(form, draft, 'polish', formValues)) return;
+          const provider = draft.provider;
+          const next = {
+            version: 2,
+            provider,
+            providers: { ...polishConfig?.providers, [provider]: draft.providers[provider] },
+          };
+          await window.brevia.polish.config.save({
+            ...next,
+            ...(provider !== 'built-in' && formValues.apiKey ? { apiKey: formValues.apiKey } : {}),
+          });
+          polishConfig = next;
+          completeSettingsSave(form);
+          panel?.dispatchEvent(new Event('brevia:polish-model-saved'));
+          return;
+        }
         if (!saveModelConfig(form, draft, 'summary', formValues)) return;
         const next = {
           ...summaryConfig,
@@ -8081,10 +8136,8 @@ settingsModal.addEventListener('submit', async (event) => {
           summaryFeedback = null;
           syncSummaryFeedback();
         }
-        const polish = form.closest('.polish-panel');
         completeSettingsSave(form);
-        if (polish) polish.dispatchEvent(new Event('brevia:summary-model-saved'));
-        else showToast(apiKey ? t('API Key 已保存') : t('纪要模型已保存'), undefined, 'success');
+        showToast(apiKey ? t('API Key 已保存') : t('纪要模型已保存'), undefined, 'success');
         return;
       }
     } catch (error) {
@@ -13975,6 +14028,12 @@ if (window.brevia) {
     reveal();
   });
   if (window.BreviaOnboarding.isFirstLaunch()) openOnboardingLanguage();
+  void window.brevia.polish.config
+    .get()
+    .then((config) => {
+      polishConfig ||= config;
+    })
+    .catch((error) => showToast(error.message, undefined, 'error'));
   void loadSummaryConfig().catch((error) =>
     showToast(`${t('纪要配置加载失败')}: ${error.message}`, undefined, 'error'),
   );

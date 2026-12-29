@@ -1,3 +1,141 @@
+// 按词对齐，保留空格和标点。按当前稿比较，避免把此前的人工校对也算作 AI 改动。
+const polishWords = Intl.Segmenter && new Intl.Segmenter('zh', { granularity: 'word' });
+function polishChanges(source, text) {
+  if (source === text) return [{ before: source, after: text }];
+  const tokens = (s) =>
+    polishWords ? Array.from(polishWords.segment(s), (item) => item.segment) : Array.from(s);
+  const a = tokens(source);
+  const b = tokens(text);
+  const runs = [];
+  function emit(before, after) {
+    if (!before && !after) return;
+    const last = runs.at(-1);
+    if (last && (last.before === last.after) === (before === after)) {
+      last.before += before;
+      last.after += after;
+    } else runs.push({ before, after });
+  }
+  function compare(i, end, j, stop) {
+    while (i < end && j < stop && a[i] === b[j]) emit(a[i++], b[j++]);
+    const tail = end;
+    while (end > i && stop > j && a[end - 1] === b[stop - 1]) {
+      end--;
+      stop--;
+    }
+    const rows = end - i;
+    const cols = stop - j;
+    if (!rows || !cols) emit(a.slice(i, end).join(''), b.slice(j, stop).join(''));
+    else if (rows * cols > 250000) {
+      // 长篇无时间戳全文在共同短语处拆分，限制对齐矩阵的内存。
+      const phrases = new Map();
+      for (let k = j; k <= stop - 6; k++) phrases.set(b.slice(k, k + 6).join(''), k);
+      let split = -1;
+      const middle = i + Math.floor(rows / 2);
+      for (let k = 0; k < rows / 3 && split < 0; k++) {
+        for (const x of [middle - k, middle + k]) {
+          if (x + 6 > end) continue;
+          const y = phrases.get(a.slice(x, x + 6).join(''));
+          if (y !== undefined && a.slice(x, x + 6).every((token, n) => token === b[y + n])) {
+            split = x;
+            compare(i, x, j, y);
+            compare(x, end, y, stop);
+            break;
+          }
+        }
+      }
+      if (split < 0) emit(a.slice(i, end).join(''), b.slice(j, stop).join(''));
+    } else {
+      const width = cols + 1;
+      const lengths = new Uint16Array((rows + 1) * width);
+      for (let x = rows - 1; x >= 0; x--) {
+        for (let y = cols - 1; y >= 0; y--) {
+          const p = x * width + y;
+          lengths[p] =
+            a[i + x] === b[j + y]
+              ? lengths[p + width + 1] + 1
+              : Math.max(lengths[p + width], lengths[p + 1]);
+        }
+      }
+      let p = 0;
+      while (i < end || j < stop) {
+        if (i < end && j < stop && a[i] === b[j]) {
+          emit(a[i++], b[j++]);
+          p += width + 1;
+        } else if (j === stop || (i < end && lengths[p + width] >= lengths[p + 1])) {
+          emit(a[i++], '');
+          p += width;
+        } else {
+          emit('', b[j++]);
+          p++;
+        }
+      }
+    }
+    if (tail > end) {
+      const suffix = a.slice(end, tail).join('');
+      emit(suffix, suffix);
+    }
+  }
+  compare(0, a.length, 0, b.length);
+  return runs;
+}
+
+function renderPolishedTranscript(source, text) {
+  if (source === text) return escapeHtml(text);
+  const changes = polishChanges(source, text);
+  return changes
+    .map(({ before, after }, index) => {
+      if (before === after) return escapeHtml(after);
+      // 纯插入没有可逐字对应的原词，提示里展示插入前的相邻原文。
+      const original =
+        before ||
+        [
+          ...Array.from(changes[index - 1]?.before || '').slice(-18),
+          ...Array.from(changes[index + 1]?.before || '').slice(0, 18),
+        ].join('');
+      const hint = t('原文') + ' · ' + original;
+      const kind = !before ? 'added' : !after ? 'removed' : 'replaced';
+      const label = !before ? t('新增') : !after ? t('已删除') : '';
+      const tooltip = (label ? label + '  ' : '') + hint;
+      return `<mark class="polish-change" data-change="${kind}" data-before="${escapeHtml(before)}" data-tooltip="${escapeHtml(tooltip)}" tabindex="0" aria-description="${escapeHtml(tooltip)}">${after ? `<span>${escapeHtml(after)}</span>` : ''}</mark>`;
+    })
+    .join('');
+}
+
+// 只在收到新结果时播放。切换版本、重新打开会议和普通重绘不重播。
+function animatePolishChanges(root, previous, results) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
+  const marks = [];
+  const bounds = root.getBoundingClientRect();
+  for (const mark of root.querySelectorAll('.polish-change')) {
+    const rect = mark.getBoundingClientRect();
+    if (
+      rect.bottom < Math.max(0, bounds.top) ||
+      rect.top > Math.min(innerHeight, bounds.bottom) ||
+      !rect.height
+    )
+      continue;
+    const id = mark.closest('[data-segment-id]')?.dataset.segmentId;
+    const hadPolish = previous?.has(id);
+    if (hadPolish && previous.get(id) === results.get(id)) continue;
+    marks.push({ mark, hadPolish });
+  }
+  for (const { mark, hadPolish } of marks) {
+    const enter = () => {
+      mark.classList.remove('is-leaving');
+      if (mark.isConnected)
+        mark.animate([{ opacity: 0.12 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+    };
+    if (mark.dataset.before && !hadPolish) {
+      mark.classList.add('is-leaving');
+      const fade = mark.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 100,
+        easing: 'ease-in',
+      });
+      fade.onfinish = fade.oncancel = enter;
+    } else enter();
+  }
+}
+
 // 每场录音单独开启，校对和翻译继续使用识别原文。
 const transcriptPolish = (() => {
   const toggle = document.querySelector('[data-live-polish]');
@@ -41,14 +179,25 @@ const transcriptPolish = (() => {
     refreshHeader(mid);
     try {
       const result = await window.brevia.polish.generate(payload);
-      if (result.configuration_required)
-        return showToast(t('纪要模型需要配置'), undefined, 'error');
+      if (result.configuration_required) return showToast(t('配置润色模型'), undefined, 'error');
       if (currentMeetingDetail?.id === mid) {
         const meeting = await window.brevia.meeting.get({ meeting_id: mid });
         if (currentMeetingDetail?.id === mid) {
-          if (!uiData.detail.transcriptEditing && detailActiveTab === 'transcript')
-            uiData.detail.transcriptVersion = 'polished';
+          const detail = uiData.detail;
+          const show = !detail.transcriptEditing && detailActiveTab === 'transcript';
+          const previous =
+            show && detail.transcriptVersion === 'polished'
+              ? new Map(currentMeetingDetail.polish?.map((row) => [row.id, row.text]))
+              : null;
+          if (show) detail.transcriptVersion = 'polished';
           applyBackendDetail(meeting);
+          const body = finalTranscript.querySelector('.transcript-body');
+          if (show && body && activeView === 'detail')
+            animatePolishChanges(
+              body,
+              previous,
+              new Map(meeting.polish?.map((row) => [row.id, row.text])),
+            );
         }
       }
       if (
@@ -77,11 +226,16 @@ const transcriptPolish = (() => {
     const row = liveSegmentData.get(segment.id)?.polish;
     return live && row?.source === segment.text ? row.text : segment.text;
   }
-  function paint(id, text) {
+  function paint(id, text, source = text) {
     const row = liveSegments.get(id);
     const copy = row?.querySelector('.segment-copy > p:not(.translation)');
     if (!copy || correctionDraft?.segment.id === id) return;
-    copy.textContent = text;
+    if (source === text) copy.textContent = text;
+    else {
+      const changed = copy.textContent !== text;
+      copy.innerHTML = renderPolishedTranscript(source, text);
+      if (changed) animatePolishChanges(copy);
+    }
     if (id === latestLiveSegmentId && floatingCaptionMode === 'live' && text.length <= 4000)
       window.brevia.floatingCaption?.update({
         segmentId: id,
@@ -118,7 +272,7 @@ const transcriptPolish = (() => {
         const segment = liveSegmentData.get(row.id);
         if (segment?.text !== row.source) continue;
         segment.polish = row;
-        paint(row.id, row.text);
+        paint(row.id, row.text, row.source);
       }
       if (
         followLiveTranscript &&
@@ -203,10 +357,7 @@ const transcriptPolish = (() => {
         <button type="button" class="text-button" data-polish-prompt aria-expanded="${!!prefs.instructions}" aria-controls="${id}-prompt">${t('自定义提示词')}${interfaceIcon('chevron-down')}</button>
       </div>
       <textarea id="${id}-prompt" aria-label="${t('自定义提示词')}" name="instructions" maxlength="1000" placeholder="${e(t('例如，保留英文缩写和说话人的语气。'))}"${prefs.instructions ? '' : ' hidden'}>${e(prefs.instructions)}</textarea>
-      <div class="polish-service">
-          <div class="polish-model"><button class="text-button" type="button" data-configure></button></div>
-          <small hidden>${t('将向该服务发送逐字稿、命中的术语和提示词。')}</small>
-      </div>
+      <div class="polish-model"><button class="text-button" type="button" data-configure></button></div>
       <div class="polish-footer">
         ${active ? `<button type="button" data-stop-polish class="secondary">${t('关闭润色')}</button>` : ''}
         <button class="modal-action" type="submit"></button>
@@ -215,18 +366,17 @@ const transcriptPolish = (() => {
     let config, ready;
     // 保留当前表单、选区及展开状态，只刷新模型相关的控件和提交参数。
     const refreshModel = () => {
-      config = requestConfig(summaryConfig);
+      config = requestConfig(polishConfig || summaryConfig);
       const local = config?.provider === 'built-in';
       ready = config && (!local || modelPaths.has(config.model));
       const model = ready
         ? (local ? t('本地模型') : summaryProviderLabel(config.provider)) + ' · ' + config.model
-        : t('纪要模型需要配置');
+        : t('选择模型');
       service.title = model + ' · ' + t('设置');
       service.innerHTML = `${interfaceIcon(local ? 'laptop' : 'ai')}<span>${e(model)}</span>${interfaceIcon('chevron-right')}`;
-      form.querySelector('.polish-service small').hidden = !ready || local;
       form.querySelector('[type=submit]').textContent = t(
         !ready
-          ? '配置纪要模型'
+          ? '配置润色模型'
           : active
             ? '保存'
             : realtime
@@ -236,7 +386,7 @@ const transcriptPolish = (() => {
                 : '生成整理稿',
       );
     };
-    panel.addEventListener('brevia:summary-model-saved', () => {
+    panel.addEventListener('brevia:polish-model-saved', () => {
       refreshModel();
       service.insertAdjacentHTML('afterend', renderSaveState('saved'));
     });
@@ -374,23 +524,6 @@ const transcriptPolish = (() => {
       } catch {
         job.cancelled = false;
         refreshHeader(mid);
-      }
-    }
-    if (event.target.closest('[data-copy-polish]')) {
-      const text = uiData.detail.polishedTranscript
-        .map(
-          (row) =>
-            (uiData.detail.refinedMode === 'fulltext' ? '' : row.time + ' ') +
-            row.speaker.name +
-            '\n' +
-            row.text,
-        )
-        .join('\n\n');
-      try {
-        await window.brevia.share.copyText({ text });
-        showToast(t('已复制到剪贴板'), undefined, 'success');
-      } catch (error) {
-        showToast(error.message, undefined, 'error');
       }
     }
   });

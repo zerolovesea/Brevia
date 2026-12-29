@@ -4315,11 +4315,9 @@ body .polish-form.ui-dialog-form textarea {
   min-height: 54px;
   margin-top: -4px;
 }
-.polish-panel .polish-service {
+.polish-model {
   border-top: 1px solid var(--color-line);
   padding-top: 7px;
-}
-.polish-model {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4338,23 +4336,17 @@ body .polish-form.ui-dialog-form textarea {
   width: 10px;
   height: 10px;
 }
-.polish-panel .polish-service [data-configure] {
+.polish-panel .polish-model [data-configure] {
   max-width: 100%;
   color: var(--color-text-muted);
 }
-.polish-panel .polish-service [data-configure]:hover {
+.polish-panel .polish-model [data-configure]:hover {
   color: var(--color-text);
 }
 .polish-panel [data-configure] span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.polish-panel .polish-service small:not([hidden]) {
-  display: block;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--color-text-muted);
 }
 .polish-panel .polish-footer {
   justify-content: flex-end;
@@ -4364,4 +4356,55 @@ body .polish-form.ui-dialog-form textarea {
   padding-inline: 12px;
   border-radius: 7px;
   font-size: 12px;
+}
+
+/* 标记不增加字间距，消除标记时段落仍按原位置换行。 */
+mark.polish-change {
+  color: inherit;
+  background: color-mix(in srgb, var(--library-link) 10%, transparent);
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: help;
+}
+mark.polish-change:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--library-link) 20%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--library-link) 50%, transparent);
+  text-underline-offset: 3px;
+}
+/* 删词只留一个细短标记，复制与搜索不包含删除的文字。 */
+mark.polish-change[data-change="removed"]:not(.is-leaving) {
+  display: inline-block;
+  width: 0.52em;
+  height: 0.9em;
+  vertical-align: -0.07em;
+  border-radius: 3px;
+}
+mark.polish-change[data-change="removed"]:not(.is-leaving)::before {
+  content: "";
+  display: block;
+  width: 2px;
+  height: 0.6em;
+  margin: 0.15em auto;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--library-link) 55%, transparent);
+}
+mark.polish-change.is-leaving {
+  background: transparent;
+}
+mark.polish-change.is-leaving > span {
+  display: none;
+}
+mark.polish-change.is-leaving::before {
+  content: attr(data-before);
+}
+.page-tooltip.polish-original-tooltip {
+  max-width: min(360px, calc(100vw - 16px));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: var(--ui-menu-shadow);
 }

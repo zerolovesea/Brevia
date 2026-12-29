@@ -161,6 +161,7 @@ function applyCorrectionMeeting(meeting) {
         copy.innerHTML = renderCorrectedTranscript(
           transcriptPolish.liveText(segment),
           meeting.correction?.highlights?.[segment.id],
+          data?.polish?.source === segment.text ? segment.text : undefined,
         );
       row.classList.toggle('is-user-edited', Boolean(segment.user_edited));
       const translation = row.querySelector('.translation');
@@ -231,7 +232,14 @@ async function saveLiveCorrection() {
 function closeLiveCorrection() {
   const draft = correctionDraft;
   if (!draft) return;
-  draft.row.querySelector('.segment-copy').innerHTML = draft.original;
+  const copy = draft.row.querySelector('.segment-copy');
+  copy.innerHTML = draft.original;
+  // 编辑期间可能收到新的润色结果，或用户已关闭实时润色。恢复当前稿，避免复用过渡中的旧标记。
+  const segment = liveSegmentData.get(draft.segment.id);
+  if (segment && (segment.polish || copy.querySelector('.polish-change'))) {
+    const text = transcriptPolish.liveText({ id: draft.segment.id, text: segment.text });
+    copy.querySelector('p').innerHTML = renderPolishedTranscript(segment.text, text);
+  }
   draft.row.classList.remove('is-editing', 'is-modified');
   draft.row.querySelector('.live-modified-state')?.remove();
   correctionDraft = null;

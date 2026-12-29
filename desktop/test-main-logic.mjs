@@ -1141,6 +1141,7 @@ assert.equal(stopContext.worker.active, null, 'a confirmed stop clears the activ
 
 const configDir = await mkdtemp(path.join(tmpdir(), 'brevia-summary-config-'));
 const configFile = path.join(configDir, 'summary-models.json');
+const polishFile = path.join(configDir, 'polish-models.json');
 const aiConfigFile = path.join(configDir, 'ai-assist.json');
 const configContext = {
   endpointUrl: require('../macos/backend/llm-client.cjs').endpointUrl,
@@ -1148,6 +1149,7 @@ const configContext = {
   readFile,
   writeAtomicFile,
   summaryConfigPath: () => configFile,
+  polishConfigPath: () => polishFile,
   aiAssistConfigPath: () => aiConfigFile,
   desktop: { state: { locale: 'ja' } },
   app: { getLocale: () => 'fr-FR' },
@@ -1403,8 +1405,20 @@ runInNewContext(asyncFn('pruneProviderSecrets'), configContext);
 const retained = 'summary-00000000-0000-4000-8000-000000000001';
 const favorite = 'ai-assist-00000000-0000-4000-8000-000000000002';
 const orphan = 'summary-00000000-0000-4000-8000-000000000003';
+const polishOnly = 'polish-00000000-0000-4000-8000-000000000004';
 const credential = (key) => path.join(configDir, 'secrets', key + '.key');
-for (const name of [retained, favorite, orphan]) await writeFile(credential(name), 'fixture');
+for (const name of [retained, favorite, orphan, polishOnly])
+  await writeFile(credential(name), 'fixture');
+await configContext.writeSummaryConfig(
+  {
+    version: 2,
+    provider: 'openai',
+    providers: { openai: { model: 'polish', keyReference: polishOnly } },
+  },
+  polishFile,
+);
+assert.equal((await readConfig(polishFile)).providers.openai.model, 'polish');
+assert.notEqual((await readConfig()).providers.openai?.model, 'polish');
 await writeFile(aiConfigFile, '{');
 await configContext.pruneProviderSecrets();
 assert.equal(await readFile(credential(orphan), 'utf8'), 'fixture');
@@ -1433,7 +1447,7 @@ for (const target of ['provider', 'profile', 'entry']) {
 await configContext.writeAiAssistConfig(knownAssistConfig);
 await configContext.pruneProviderSecrets();
 await assert.rejects(readFile(credential(orphan)), { code: 'ENOENT' });
-for (const name of [retained, favorite])
+for (const name of [retained, favorite, polishOnly])
   assert.equal(await readFile(credential(name), 'utf8'), 'fixture');
 assert.equal(await readFile(secretFile, 'utf8'), 'test-key');
 
@@ -1934,6 +1948,16 @@ assert.equal(unavailableLocations.recordingsManaged, true);
       configuredSummaryProvider: require('../frontend/summary-providers.js')
         .configuredSummaryProvider,
       readSummaryConfig: async () => null,
+      readPolishConfig: async () => ({
+        provider: 'custom-openai',
+        providers: {
+          'custom-openai': {
+            endpoint: 'https://polish.test/v1',
+            model: 'polish',
+            keyReference: 'saved',
+          },
+        },
+      }),
       readAiAssistConfig: async () => ({
         provider: 'custom-openai',
         providers: {
@@ -1974,10 +1998,15 @@ assert.equal(unavailableLocations.recordingsManaged, true);
     key_reference: 'saved',
   };
   assert.equal(await reveal({ sender }, lookup), 'saved-secret');
+  assert.equal(
+    await reveal({ sender }, { ...lookup, section: 'polish', endpoint: 'https://polish.test/v1' }),
+    'saved-secret',
+  );
   await assert.rejects(reveal({ sender: {} }, lookup), /Untrusted IPC/);
   for (const changed of [
     { endpoint: 'https://other.test/v1' },
     { section: 'summary' },
+    { section: 'polish' },
     { key_reference: 'other' },
   ])
     await assert.rejects(reveal({ sender }, { ...lookup, ...changed }), /authentication/);

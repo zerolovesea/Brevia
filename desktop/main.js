@@ -1287,10 +1287,11 @@ async function getSecret(reference) {
 }
 
 const summaryConfigPath = () => path.join(dataDir(), 'summary-models.json');
-async function readSummaryConfig() {
+const polishConfigPath = () => path.join(dataDir(), 'polish-models.json');
+async function readSummaryConfig(file = summaryConfigPath()) {
   let text;
   try {
-    text = await readFile(summaryConfigPath(), 'utf8');
+    text = await readFile(file, 'utf8');
   } catch (error) {
     if (error.code === 'ENOENT') return null;
     throw error;
@@ -1304,12 +1305,10 @@ async function readSummaryConfig() {
     return null;
   }
 }
-async function writeSummaryConfig(config) {
-  await writeAtomicFile(
-    summaryConfigPath(),
-    `${JSON.stringify(summaryConfig.parse(config), null, 2)}\n`,
-  );
+async function writeSummaryConfig(config, file = summaryConfigPath()) {
+  await writeAtomicFile(file, `${JSON.stringify(summaryConfig.parse(config), null, 2)}\n`);
 }
+const readPolishConfig = () => readSummaryConfig(polishConfigPath());
 
 const aiAssistConfig = z.object({
   version: z.literal(2),
@@ -1370,6 +1369,7 @@ async function pruneProviderSecrets() {
     if (!(await lstat(directory)).isDirectory()) return;
     for (const [file, schema] of [
       [summaryConfigPath(), summaryConfig],
+      [polishConfigPath(), summaryConfig],
       [aiAssistConfigPath(), aiAssistConfig],
     ]) {
       const text = await readFile(file, 'utf8').catch((error) => {
@@ -1396,7 +1396,7 @@ async function pruneProviderSecrets() {
       }
     }
     const generated =
-      /^(?:summary|ai-assist)-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.key$/;
+      /^(?:summary|ai-assist|polish)-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.key$/;
     for (const file of await readdir(directory, { withFileTypes: true })) {
       if (file.isFile() && generated.test(file.name) && !used.has(file.name.slice(0, -4)))
         await rm(path.join(directory, file.name));
@@ -2355,6 +2355,13 @@ function registerIpc() {
   handleTaskControl('task.resume', taskControl);
   handleTaskControl('task.cancel', taskControl);
   handleIpc('summary.config.get', async () => readSummaryConfig());
+  handleIpc('polish.config.get', readPolishConfig);
+  handleIpc(
+    'polish.config.save',
+    providerConfigWriter(summaryConfig, readPolishConfig, (config) =>
+      writeSummaryConfig(config, polishConfigPath()),
+    ),
+  );
   handleIpc(
     'summary.config.save',
     providerConfigWriter(summaryConfig, readSummaryConfig, writeSummaryConfig),
@@ -2371,7 +2378,11 @@ function registerIpc() {
       throw new Error('Online provider required');
     endpointUrl(value.endpoint);
     if (!value.apiKey) {
-      const configs = await Promise.all([readSummaryConfig(), readAiAssistConfig()]);
+      const configs = await Promise.all([
+        readSummaryConfig(),
+        readAiAssistConfig(),
+        readPolishConfig(),
+      ]);
       const trusted = configs.some((config) => {
         if (!config) return false;
         const saved = configuredSummaryProvider({ ...config, provider: value.provider });
@@ -2392,7 +2403,7 @@ function registerIpc() {
   handleIpc('summary.reveal-key', async (event, payload) => {
     const { section, provider, endpoint, key_reference } = z
       .object({
-        section: z.enum(['summary', 'ai-assist']),
+        section: z.enum(['summary', 'ai-assist', 'polish']),
         provider: z.enum(summaryProviderIds),
         endpoint: z.string().url().optional(),
         key_reference: z.string().min(1).max(64),
@@ -2405,7 +2416,11 @@ function registerIpc() {
       isBuiltInProvider(provider)
     )
       throw new Error('Untrusted IPC sender');
-    const config = section === 'ai-assist' ? await readAiAssistConfig() : await readSummaryConfig();
+    const config = await {
+      'ai-assist': readAiAssistConfig,
+      polish: readPolishConfig,
+      summary: readSummaryConfig,
+    }[section]();
     const entry = config?.providers?.[provider];
     if (entry?.keyReference !== key_reference || entry.endpoint !== endpoint)
       throw new Error('error.summary.authentication');
