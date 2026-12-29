@@ -833,7 +833,7 @@ const settingsFolders = document.createElement('div');
 settingsFolders.className = 'settings-folder-paths';
 settingsFolders.hidden = true;
 document.body.append(settingsFolders);
-/** 同一表单在设置中作为连续页面，在会议中作为受保护的配置弹层。 */
+/** 设置页与独立浮窗共用配置表单。 */
 function configureSettingsPage(kind) {
   const page =
     activeView === 'settings' &&
@@ -851,6 +851,8 @@ function configureSettingsPage(kind) {
       'agent-settings',
       'whats-new',
     ].includes(kind);
+  const editorOnly = !page && ['summary-model', 'ai-assist'].includes(kind);
+  settingsModal.classList.toggle('model-editor-host', editorOnly);
   settingsModal.classList.toggle('settings-page', page);
   settingsModal.classList.toggle('confirmation-modal', kind === 'confirmation');
   settingsModal.classList.remove('library-confirmation');
@@ -877,10 +879,10 @@ function configureSettingsPage(kind) {
     settingsModal.querySelector('.modal-title h2').id = 'upgrade-log-title';
     panel.setAttribute('aria-labelledby', 'upgrade-log-title');
   } else panel.removeAttribute('aria-labelledby');
-  panel.setAttribute('role', page ? 'region' : 'dialog');
+  panel.setAttribute('role', editorOnly ? 'presentation' : page ? 'region' : 'dialog');
   panel.setAttribute(
     'aria-modal',
-    String(!page && !settingsModal.classList.contains('export-modal')),
+    String(!page && !editorOnly && !settingsModal.classList.contains('export-modal')),
   );
   const navigation = settingsModal.querySelector('.settings-navigation');
   const navigationKind = ['summary-model', 'ai-assist'].includes(kind) ? 'ai-features' : kind;
@@ -3808,11 +3810,7 @@ function builtinModelEmptyState() {
   );
 }
 /** 渲染纪要模型配置表单：单选供应商 + 按供应商条件显示的字段。@returns {string} */
-function renderModelConfigFields(
-  config,
-  selectedModel,
-  { required = true, serviceChoice = false } = {},
-) {
+function renderModelConfigFields(config, selectedModel, { required = true } = {}) {
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
   const provider = config.provider;
   const preset = summaryProviderPresets[provider];
@@ -3821,18 +3819,12 @@ function renderModelConfigFields(
   const draftKey = modelConfigSecrets.get(config)?.[provider] || '';
 
   const page = settingsModal.classList.contains('settings-page');
-  const separateService = page || serviceChoice;
   const providerOptions = summaryProviders
-    .filter((id) => !separateService || id !== 'built-in')
-    .map((id) => [id, id === 'built-in' ? t('本地模型') : summaryProviderLabel(id)]);
-  const providerField =
-    separateService && isBuiltin
-      ? '<input type="hidden" name="provider" value="built-in" />'
-      : renderPreferenceRow(
-          copy.provider,
-          '',
-          desktopSelect('provider', provider, providerOptions),
-        );
+    .filter((id) => id !== 'built-in')
+    .map((id) => [id, summaryProviderLabel(id)]);
+  const providerField = isBuiltin
+    ? '<input type="hidden" name="provider" value="built-in" />'
+    : renderPreferenceRow(copy.provider, '', desktopSelect('provider', provider, providerOptions));
   let fields = '';
   let builtinModelList = '';
   let currentModelId = '';
@@ -3896,7 +3888,7 @@ function renderModelConfigForm(config, formClass, selectedModel) {
     '',
     desktopSelect('summary-language', config.language || '', languages),
   );
-  return `<form class="${formClass} preferences-form">${fields.markup}${language}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
+  return `<form class="${formClass} preferences-form">${settingsModal.classList.contains('settings-page') ? '' : renderAiServiceChoice(config)}${fields.markup}${language}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" type="button" data-cancel-model-config>${escapeHtml(t('取消'))}</button><button class="modal-action" type="submit"${fields.saveDisabled ? ' disabled' : ''}>${copy.save}</button></footer></form>`;
 }
 function renderSummaryModelForm() {
   return renderModelConfigForm(
@@ -4029,6 +4021,8 @@ function setModelSaving(kind, pending) {
   if (activeModal !== kind) return;
   const panel = settingsModal.querySelector('.preferences-ai-panel');
   if (panel) panel.inert = pending;
+  const editor = settingsModal.querySelector('.model-editor form');
+  if (editor) editor.inert = pending;
   if (kind !== 'summary-model') return;
   const toggle = settingsModal.querySelector('[data-summary-enabled]');
   if (toggle) {
@@ -4181,6 +4175,8 @@ function hideServiceModels(form) {
   const panel = form.querySelector('[data-model-browser]');
   if (!panel) return;
   if (panel.matches(':popover-open')) panel.hidePopover();
+  if (!panel.hasAttribute('popover'))
+    form.querySelector('[data-list-models]').setAttribute('aria-expanded', 'false');
   panel.hidden = true;
 }
 function showServiceModels(form, trigger, ids) {
@@ -4221,9 +4217,19 @@ function showServiceModels(form, trigger, ids) {
   };
   filter();
   panel.hidden = false;
+  // 润色浮窗里的模型搜索就地展开，选择后自动收起。
+  if (form.closest('.model-editor[data-inline]')) {
+    panel.removeAttribute('popover');
+    panel.setAttribute('role', 'group');
+    trigger.removeAttribute('aria-haspopup');
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.closest('.preferences-model-connection').append(panel);
+    search.focus();
+    return;
+  }
   const entry = trigger.closest('.model-entry');
   const position = () => positionFloating(panel, entry, ['bottom-end', 'top-end']);
-  const scroller = trigger.closest('.ai-assist-fields, .modal-body');
+  const scroller = trigger.closest('.model-editor, .modal-body');
   const dismiss = () => hideServiceModels(form);
   const cleanup = () => {
     resize.disconnect();
@@ -4264,6 +4270,8 @@ async function checkModelService(trigger) {
   const revision = modalRequestRevision;
   const current = () =>
     trigger.isConnected &&
+    (settingsModal.classList.contains('settings-page') ||
+      modelEditorSession?.editor.contains(trigger)) &&
     revision === modalRequestRevision &&
     form.dataset.savePending !== 'true' &&
     values.apiKey === form.elements.apiKey.value &&
@@ -4330,7 +4338,6 @@ function replaceModalBody(kind, markup) {
   const panelScrollTop = panel.scrollTop;
   const modalScrollTop = settingsModal.scrollTop;
   const scrollers = [
-    '.ai-assist-fields',
     '.model-library-list',
     '.speaker-directory',
     '.speaker-profile-detail',
@@ -4388,6 +4395,167 @@ function replaceModalBody(kind, markup) {
   panel.scrollTop = panelScrollTop;
   settingsModal.scrollTop = modalScrollTop;
 }
+// 设置页沿用原有的内嵌表单。会议与引导使用同一份表单内容，在入口旁展开。
+function renderModelEditor(kind, title, form) {
+  if (settingsModal.classList.contains('settings-page')) {
+    const config = kind === 'ai-assist' ? aiAssistConfig : summaryConfig;
+    return replaceModalBody(
+      kind,
+      `${renderAiSettingsTabs(kind, config)}<div class="preferences-ai-panel">${form}</div>`,
+    );
+  }
+  const content = `<header class="model-editor-heading"><button type="button" class="icon-button" data-model-back aria-label="${escapeHtml(t('返回'))}">${interfaceIcon('back')}</button><strong id="model-editor-title">${escapeHtml(title)}</strong><button type="button" class="icon-button" data-cancel-model-config aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button></header>${form}`;
+  const current = settingsModal.querySelector(
+    '.model-editor:popover-open, .model-editor[data-inline]',
+  );
+  if (current?.dataset.editor === kind) {
+    // 切换服务商只刷新浮窗内部，保留外层浮窗、焦点和滚动位置。
+    concealServiceKey?.();
+    const scroll = current.scrollTop;
+    const focused = current.querySelector(':focus');
+    const field = focused?.name;
+    current.innerHTML = content;
+    if (field)
+      [...current.querySelectorAll('[name]')]
+        .find((input) => input.name === field && input.value === focused.value)
+        ?.focus({ preventScroll: true });
+    current.scrollTop = scroll;
+    return;
+  }
+  const editor = `<section class="model-editor" id="model-editor" tabindex="-1" data-editor="${kind}" popover="auto" role="dialog" aria-labelledby="model-editor-title">${content}</section>`;
+  replaceModalBody(kind, editor);
+}
+
+function clearModelSecret(editor) {
+  concealServiceKey?.();
+  const key = editor.querySelector('input[name="apiKey"]');
+  if (key) {
+    key.value = '';
+    key.removeAttribute('value');
+  }
+}
+let modelEditorSession;
+function showModelEditor(anchor) {
+  const editor = settingsModal.querySelector('.model-editor');
+  if (!editor || editor.matches(':popover-open')) return;
+  const source =
+    (anchor instanceof HTMLElement && anchor !== document.body && anchor.getClientRects().length
+      ? anchor
+      : null) ||
+    onboardingPage?.querySelector('[data-configure-ai-summary]') ||
+    (activeModal === 'ai-assist'
+      ? aiAssistToggleButton()
+      : document.querySelector('[data-settings-modal="summary-model"]'));
+  const trigger = source?.getClientRects().length ? source : null;
+  const polish = trigger?.closest('.polish-panel:popover-open');
+  if (polish) {
+    // 在当前浮窗中切换表单。复用配置表单的事件委托，避免嵌套 form 或另开浮窗。
+    const form = trigger.form;
+    const dismiss = (event) => {
+      if (event.newState === 'closed') closeModal();
+    };
+    const release = () => {
+      modelEditorSession = undefined;
+      polish.removeEventListener('beforetoggle', dismiss);
+      clearModelSecret(editor);
+      editor.remove();
+      document.body.append(settingsModal);
+      polish.removeAttribute('aria-labelledby');
+      form.hidden = false;
+      polish.scrollTop = 0;
+      focusForKeyboard(trigger);
+    };
+    modelEditorSession = { editor, trigger, polish, release };
+    editor.removeAttribute('popover');
+    editor.removeAttribute('role');
+    editor.dataset.inline = '';
+    polish.setAttribute('aria-labelledby', 'model-editor-title');
+    form.hidden = true;
+    polish.append(settingsModal);
+    polish.scrollTop = 0;
+    polish.addEventListener('beforetoggle', dismiss);
+    editor.focus({ preventScroll: true });
+    return;
+  }
+  const place = () => {
+    if (!editor.matches(':popover-open')) return;
+    if (trigger && !trigger.getClientRects().length) return editor.hidePopover();
+    const bounds = trigger?.getBoundingClientRect() || {
+      left: 8,
+      top: 8,
+      bottom: 8,
+      right: innerWidth - 8,
+    };
+    const spaceBelow = innerHeight - bounds.bottom;
+    const side =
+      bounds.left >= editor.offsetWidth + 14
+        ? 'left'
+        : innerWidth - bounds.right >= editor.offsetWidth + 14
+          ? 'right'
+          : null;
+    // 配置项高度随服务商变化，中部入口优先横向展开，避免每次切换都从上方跳到下方。
+    if (side && Math.max(spaceBelow, bounds.top) < 510) {
+      positionFloating(
+        editor,
+        {
+          left: bounds.left - 6,
+          right: bounds.right + 6,
+          top: Math.min(bounds.top, innerHeight - editor.offsetHeight - 8),
+          bottom: bounds.bottom,
+        },
+        [side + '-start'],
+      );
+    } else {
+      const vertical = spaceBelow >= bounds.top ? 'bottom' : 'top';
+      positionFloating(editor, bounds, [vertical + '-end', vertical + '-start']);
+    }
+  };
+  const resize = new ResizeObserver(place);
+  const scroll = (event) => {
+    if (trigger && event.target.contains(trigger)) place();
+  };
+  const release = () => {
+    modelEditorSession = undefined;
+    editor.onbeforetoggle = null;
+    resize.disconnect();
+    document.removeEventListener('scroll', scroll, true);
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', 'false');
+      if (trigger.popoverTargetElement === editor) trigger.popoverTargetElement = null;
+    }
+    clearModelSecret(editor);
+    const card = trigger?.closest('#summary-config-required');
+    if (card) dismissTaskCard(card);
+  };
+  modelEditorSession = { editor, trigger, release };
+  editor.onbeforetoggle = (event) => {
+    if (event.newState !== 'closed') return;
+    release();
+    closeModal();
+  };
+  if (trigger) {
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    if (trigger instanceof HTMLButtonElement) trigger.popoverTargetElement = editor;
+  }
+  editor.showPopover(trigger ? { source: trigger } : undefined);
+  place();
+  for (const node of [editor, trigger, document.documentElement]) if (node) resize.observe(node);
+  document.addEventListener('scroll', scroll, true);
+  editor.focus({ preventScroll: true });
+}
+
+function returnToModelEditor() {
+  activeModal = modelsReturnTo;
+  modelsReturnTo = modelsReturnToPending = null;
+  renderModal(activeModal);
+  if (settingsModal.classList.contains('model-editor-host')) {
+    if (modalReturnFocus?.matches('[data-configure]'))
+      modalReturnFocus.dispatchEvent(new Event('brevia:resume-polish'));
+    showSettingsModal();
+  }
+}
+
 function renderSummaryModelModal() {
   summaryConfigDraft ||= structuredClone(summaryConfig);
   const copy = summaryModelCopy[locale] || summaryModelCopy.en;
@@ -4395,13 +4563,22 @@ function renderSummaryModelModal() {
   settingsModal.querySelector('.modal-title h2').textContent = page ? t('AI 功能') : copy.title;
   settingsModal.querySelector('.modal-title p').textContent =
     copy.featureIntro || summaryModelCopy.en.featureIntro;
-  replaceModalBody(
+  const toggle =
+    onboardingBuiltinProvider || onboardingOnlineProvider
+      ? ''
+      : `<label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(copy.featureIntro || summaryModelCopy.en.featureIntro)}"><b>${t('会后自动生成纪要')}</b></span><span class="preference-control"><span class="preference-toggle"><input role="switch" type="checkbox" data-summary-enabled${pendingModelSaves.has('summary-model') ? ' disabled' : ''}${summaryConfig.enabled ? ' checked' : ''} /><span></span></span></span></label>`;
+  const form =
+    toggle + (page ? renderAiServiceChoice(summaryConfigDraft) : '') + renderSummaryModelForm();
+  renderModelEditor(
     'summary-model',
-    `${renderAiSettingsTabs('summary-model', summaryConfig)}${page ? '<div class="preferences-ai-panel">' : ''}${onboardingBuiltinProvider || onboardingOnlineProvider ? '' : `<label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(copy.featureIntro || summaryModelCopy.en.featureIntro)}"><b>${t('会后自动生成纪要')}</b></span><span class="preference-control"><span class="preference-toggle"><input role="switch" type="checkbox" data-summary-enabled${pendingModelSaves.has('summary-model') ? ' disabled' : ''}${summaryConfig.enabled ? ' checked' : ''} /><span></span></span></span></label>`}${page ? renderAiServiceChoice(summaryConfigDraft) : ''}${renderSummaryModelForm()}${page ? '</div>' : ''}`,
+    onboardingBuiltinProvider || onboardingOnlineProvider
+      ? (aiOnboardingCopy[locale] || aiOnboardingCopy.en).serviceTitle
+      : copy.title,
+    form,
   );
 }
 
-/** 渲染「AI 笔记」设置模态框：开关、主动性与独立模型连接。@returns {void} */
+/** 渲染「AI 笔记」设置浮窗：开关、主动性与独立模型连接。@returns {void} */
 function renderAiAssistModal() {
   aiAssistConfigDraft ||= structuredClone(aiAssistConfig);
   const config = aiAssistConfigDraft;
@@ -4424,7 +4601,6 @@ function renderAiAssistModal() {
       : '';
   const fields = renderModelConfigFields(config, selectedAiAssistBuiltinModel, {
     required: config.enabled,
-    serviceChoice: true,
   });
   const state =
     !fields.hasDraftKey &&
@@ -4434,22 +4610,17 @@ function renderAiAssistModal() {
       ? 'saved'
       : 'dirty';
   const controls = `${renderAiServiceChoice(config)}${fields.markup}<fieldset class="preferences-choice-row"><legend>${t('主动性')}</legend><div class="preference-copy" aria-hidden="true">${t('主动性')}</div><div class="preferences-choice-options">${levels}</div></fieldset>${warning}`;
-  replaceModalBody(
+  renderModelEditor(
     'ai-assist',
-    `${renderAiSettingsTabs('ai-assist', aiAssistConfig)}${page ? '<div class="preferences-ai-panel">' : ''}<form id="ai-assist-config-form" class="ai-assist-config-form preferences-form"><label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(t('让 AI 在会议中帮你发现重点、提取待办并整理笔记。'))}"><b>${t('AI 笔记')}</b></span><span class="preference-control"><span class="preference-toggle"><input role="switch" aria-label="${escapeHtml(t('AI 笔记'))}" type="checkbox" name="enabled" form="ai-assist-config-form" data-ai-settings-enabled${config.enabled ? ' checked' : ''} /><span></span></span></span></label>${page ? controls : `<div class="ai-assist-fields">${controls}</div>`}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" data-cancel-model-config type="button">${t('取消')}</button><button class="modal-action" type="submit"${fields.saveDisabled && config.enabled ? ' disabled' : ''}>${t('保存配置')}</button></footer></form>${page ? '</div>' : ''}`,
+    t('配置 AI 笔记'),
+    `<form id="ai-assist-config-form" class="ai-assist-config-form preferences-form"><label class="preference-row summary-enabled-control"><span class="preference-copy" title="${escapeHtml(t('让 AI 在会议中帮你发现重点、提取待办并整理笔记。'))}"><b>${t('AI 笔记')}</b></span><span class="preference-control"><span class="preference-toggle"><input role="switch" aria-label="${escapeHtml(t('AI 笔记'))}" type="checkbox" name="enabled" form="ai-assist-config-form" data-ai-settings-enabled${config.enabled ? ' checked' : ''} /><span></span></span></span></label>${controls}<footer class="preferences-form-footer modal-form-actions">${renderSaveState(state)}${fields.testButton}<button class="secondary" data-cancel-model-config type="button">${t('取消')}</button><button class="modal-action" type="submit"${fields.saveDisabled && config.enabled ? ' disabled' : ''}>${t('保存配置')}</button></footer></form>`,
   );
-  if (!page) {
-    const toggle = settingsModal.querySelector('.modal-body .summary-enabled-control');
-    toggle.querySelector('span').remove();
-    toggle.classList.remove('preference-row');
-    settingsModal.querySelector('.modal-title').append(toggle);
-    if (meetingActive)
-      promptSettings.mountPicker(
-        settingsModal.querySelector('.modal-body'),
-        'ai_note',
-        breviaClient?.state.meeting?.id,
-      );
-  }
+  if (!page && meetingActive)
+    promptSettings.mountPicker(
+      settingsModal.querySelector('.ai-assist-config-form'),
+      'ai_note',
+      breviaClient?.state.meeting?.id,
+    );
 }
 
 async function switchAiAssistTo2B() {
@@ -4923,7 +5094,6 @@ function renderModal(kind) {
   settingsFolders.hidden = true;
   document.body.append(settingsFolders);
   configureSettingsPage(kind);
-  settingsModal.classList.toggle('summary-model-modal', kind === 'summary-model');
   if (kind === 'prompts') {
     settingsModal.querySelector('.modal-title h2').textContent = t('提示词');
     settingsModal.querySelector('.modal-title p').textContent = '';
@@ -5268,9 +5438,9 @@ function focusForKeyboard(element) {
     element?.focus({ preventScroll: true });
 }
 /** 显示设置模态框；键盘打开时接续焦点，鼠标打开时保留当前位置。@returns {void} */
-function showSettingsModal(confirmationAnchor) {
+function showSettingsModal(anchor) {
   clearTimeout(modalDismissTimer);
-  if (settingsModal.hidden) modalReturnFocus = document.activeElement;
+  if (settingsModal.hidden) modalReturnFocus = anchor || document.activeElement;
   settingsModal.querySelector('.modal-title p').hidden = false;
   settingsModal
     .querySelector('.modal-close')
@@ -5284,6 +5454,15 @@ function showSettingsModal(confirmationAnchor) {
   settingsModal.classList.add('modal-enter');
   settingsModal.style.zIndex = '60';
   settingsModal.hidden = false;
+  if (settingsModal.classList.contains('model-editor-host')) {
+    settingsModal.classList.remove('modal-enter');
+    document.querySelector('.app-shell').inert = false;
+    if (onboardingPage) onboardingPage.inert = false;
+    if (onboardingPage?.dataset.aiSettings !== 'true') document.body.classList.remove('modal-open');
+    showModelEditor(anchor || modalReturnFocus);
+    return;
+  }
+  const confirmationAnchor = activeModal === 'confirmation' ? anchor : null;
   if (settingsModal.classList.contains('export-modal') || confirmationAnchor) {
     settingsModal.setAttribute('popover', 'auto');
     const trigger =
@@ -5418,7 +5597,7 @@ function openConfirmation(title, detail, action, anchor, subject) {
       'top-end',
     ]);
 }
-async function openModal(kind) {
+async function openModal(kind, anchor) {
   const revision = ++modalRequestRevision;
   const previousModal = activeModal;
   if (kind === 'ai-features') kind = 'summary-model';
@@ -5427,7 +5606,10 @@ async function openModal(kind) {
     !settingsModal.hidden &&
     settingsModal.querySelector('.modal-body').dataset.contentKind === kind &&
     !settingsModal.classList.contains('modal-leave');
-  if (same) return;
+  if (same) {
+    if (anchor && modelEditorSession?.trigger === anchor) closeModal();
+    return;
+  }
   if (previousModal === 'models' && kind !== 'models') {
     modelsReturnTo = null;
     modelsReturnToPending = null;
@@ -5492,9 +5674,10 @@ async function openModal(kind) {
   }
   if (revision !== modalRequestRevision || activeModal !== previousModal) return;
   if (previousModal === 'prompts') promptSettings.resetActions();
+  if (modelEditorSession) closeModal();
   activeModal = kind;
   renderModal(kind);
-  showSettingsModal();
+  showSettingsModal(anchor);
   if (activeView === 'settings') syncSettingsNavigation();
   settingsModal.querySelector('.modal-body').scrollTop = 0;
   settingsModal.querySelector('.modal-panel').scrollTop = 0;
@@ -5551,6 +5734,11 @@ function refreshPermissionSettings() {
 function closeModal() {
   modalRequestRevision += 1;
   if (settingsModal.hidden) return;
+  if (modelEditorSession) {
+    const { editor, release } = modelEditorSession;
+    release();
+    if (editor.matches(':popover-open')) editor.hidePopover();
+  }
   stopSpeakerSamplePlayback();
   if (storageConfirmationPage) {
     clearTimeout(modalDismissTimer);
@@ -5610,6 +5798,7 @@ function closeModal() {
   window.clearInterval(permissionPollTimer);
   summaryConfigDraft = null;
   aiAssistConfigDraft = null;
+  selectedBuiltinModel = selectedAiAssistBuiltinModel = '';
   onboardingOnlineProvider = false;
   onboardingBuiltinProvider = false;
   // 关掉弹窗就作废「装完跳回功能设置」的意图，否则下次在模型库里随便下一个
@@ -5618,6 +5807,10 @@ function closeModal() {
   modelsReturnToPending = null;
   activeModal = undefined;
   if (activeView === 'settings') syncSettingsNavigation();
+  if (settingsModal.classList.contains('model-editor-host')) {
+    settingsModal.hidden = true;
+    return;
+  }
   settingsModal.style.zIndex = '';
   settingsModal.classList.remove('modal-enter');
   settingsModal.classList.add('modal-leave');
@@ -6399,6 +6592,7 @@ function openOnboardingAi(settingsMode = false) {
     }
     const aiWay = event.target.closest('.onboarding-ai-ways label');
     if (aiWay || event.target.closest('[data-configure-ai-summary]')) {
+      if (aiWay && !event.target.matches('input')) return;
       if (
         settingsMode &&
         !onboardingPage.querySelector('[name="onboarding-summary-enabled"]').checked
@@ -6419,7 +6613,8 @@ function openOnboardingAi(settingsMode = false) {
             ? 'openai'
             : summaryConfig.provider
           : 'built-in';
-      openModal('summary-model');
+      if (!aiWay) event.preventDefault();
+      openModal('summary-model', aiWay || event.target.closest('[data-configure-ai-summary]'));
       return;
     }
     if (event.target.closest('[data-configure-ai-notes]')) {
@@ -6429,7 +6624,8 @@ function openOnboardingAi(settingsMode = false) {
       ).checked;
       aiAssistConfigDraft.proactivity =
         onboardingPage.querySelector('[name="onboarding-ai-proactivity"]').value || 'assist';
-      openModal('ai-assist');
+      event.preventDefault();
+      openModal('ai-assist', event.target.closest('[data-configure-ai-notes]'));
       return;
     }
     if (event.target.closest('[data-onboarding-back-language]')) {
@@ -6681,7 +6877,8 @@ function openOnboardingPermissions(fixtureStatus) {
 document.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-settings-modal]');
   if (button) {
-    await openModal(button.dataset.settingsModal);
+    event.preventDefault();
+    await openModal(button.dataset.settingsModal, button);
     return;
   }
   if (!event.target.closest('#settings-view, .settings-folder-paths')) return;
@@ -6854,7 +7051,14 @@ settingsModal.addEventListener('click', async (event) => {
     event.preventDefault();
     return checkModelService(serviceCheck);
   }
-  if (event.target.closest('[data-cancel-model-config]')) {
+  if (
+    modelEditorSession?.polish &&
+    event.target.closest('.model-editor-heading [data-cancel-model-config]')
+  ) {
+    modelEditorSession.polish.hidePopover();
+    return;
+  }
+  if (event.target.closest('[data-model-back], [data-cancel-model-config]')) {
     closeModal();
     return;
   }
@@ -6912,9 +7116,7 @@ settingsModal.addEventListener('click', async (event) => {
     return;
   }
   if (event.target.closest('.modal-close') && activeModal === 'models' && modelsReturnTo) {
-    activeModal = modelsReturnTo;
-    modelsReturnTo = modelsReturnToPending = null;
-    renderModal(activeModal);
+    returnToModelEditor();
     return;
   }
   if (event.target === settingsModal && activeModal === 'upgrade-log') return;
@@ -7347,8 +7549,17 @@ settingsModal.addEventListener('click', async (event) => {
         )
         .map((model) => model.id),
     );
+    if (modelEditorSession) {
+      const { editor, trigger, polish, release } = modelEditorSession;
+      modalReturnFocus = trigger || modalReturnFocus;
+      // 暂存草稿以便从模型库返回；此处不是取消编辑。
+      release();
+      if (polish) polish.hidePopover();
+      else editor.hidePopover();
+    }
     activeModal = 'models';
     renderModal('models');
+    if (!settingsModal.classList.contains('settings-page')) showSettingsModal();
     return;
   }
   const toggleSpeakerSamples = event.target.closest('[data-toggle-speaker-samples]');
@@ -7687,7 +7898,7 @@ for (const type of ['input', 'change']) {
     if (status) status.outerHTML = renderSaveState('dirty');
   });
 }
-/** 设置页保存后保留表单；会议和首次引导中的配置弹层保存后关闭。 */
+/** 设置页保存后保留表单；会议和首次引导中的配置浮窗保存后关闭。 */
 function completeSettingsSave(form) {
   if (!form.isConnected) {
     const kind = form.matches('.ai-assist-config-form') ? 'ai-assist' : 'summary-model';
@@ -7870,8 +8081,10 @@ settingsModal.addEventListener('submit', async (event) => {
           summaryFeedback = null;
           syncSummaryFeedback();
         }
+        const polish = form.closest('.polish-panel');
         completeSettingsSave(form);
-        showToast(apiKey ? t('API Key 已保存') : t('纪要模型已保存'), undefined, 'success');
+        if (polish) polish.dispatchEvent(new Event('brevia:summary-model-saved'));
+        else showToast(apiKey ? t('API Key 已保存') : t('纪要模型已保存'), undefined, 'success');
         return;
       }
     } catch (error) {
@@ -8232,10 +8445,10 @@ function showSummaryConfigCard(error) {
     enterTaskCard(card);
   } else if (card.classList.contains('task-card-leave')) enterTaskCard(card);
   card.innerHTML = `<header class="task-card-heading"><span class="task-kind-icon">${interfaceIcon('settings')}</span><p>${copy.title}</p>${taskCardControls()}</header><strong>${copy.detail}</strong><button class="secondary" type="button">${copy.action}</button>`;
-  card.querySelector('.secondary').onclick = () => {
+  card.querySelector('.secondary').onclick = (event) => {
+    event.preventDefault();
     clearTimeout(summaryConfigDismissTimer);
-    dismissTaskCard(card);
-    openModal('summary-model');
+    openModal('summary-model', card.querySelector('.secondary'));
   };
   summaryConfigDismissTimer = setTimeout(() => dismissTaskCard(card), 30000);
 }
@@ -8449,7 +8662,8 @@ async function transitionPage(current, next, swap) {
     if (typeof glossaryUI !== 'undefined') glossaryUI.stopPlayback();
     if (
       !settingsModal.hidden &&
-      (settingsModal.classList.contains('export-modal') ||
+      (settingsModal.classList.contains('model-editor-host') ||
+        settingsModal.classList.contains('export-modal') ||
         settingsModal.classList.contains('library-confirmation'))
     )
       closeModal();
@@ -8828,6 +9042,20 @@ document.addEventListener('keydown', (event) => {
       event.stopImmediatePropagation();
       return;
     }
+    if (modelEditorSession) {
+      if (event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const browser = modelEditorSession.editor.querySelector(
+        '[data-model-browser]:not([popover], [hidden])',
+      );
+      if (browser) {
+        const form = browser.closest('form');
+        hideServiceModels(form);
+        form.querySelector('[data-list-models]').focus();
+      } else closeModal();
+      return;
+    }
     if (activeModal) {
       if (settingsModal.matches(':popover-open')) {
         event.preventDefault();
@@ -9033,6 +9261,7 @@ function activateMeeting(meeting, payload) {
   setLiveTranslationEnabled(Boolean(payload.target_language));
   renderLiveModelControl();
   latestLiveSegmentId = null;
+  transcriptPolish.stopLive();
   liveSegments.clear();
   liveSegmentData.clear();
   clearDraftSegments();
@@ -9307,7 +9536,10 @@ document
 document.querySelector('#mark-important').addEventListener('click', () => {
   if (!meetingActive) return;
   const segment = liveSegmentData.get(latestLiveSegmentId);
-  liveNotesEditor.addHighlight(Math.floor(seconds * 1000), segment?.text || t('重点'));
+  liveNotesEditor.addHighlight(
+    Math.floor(seconds * 1000),
+    segment ? transcriptPolish.liveText({ ...segment, id: latestLiveSegmentId }) : t('重点'),
+  );
   showToast(t('已加入笔记'), undefined, 'success');
 });
 // 导入和停录已落盘。切换详情是独立步骤，用户可能在等待期间开始编辑其他会议。
@@ -9333,6 +9565,7 @@ function finishCurrentRecording(meeting) {
   )
     return recordingFinishPending;
   meetingActive = false;
+  transcriptPolish.stopLive();
   dismissLiveCaptionUnavailable();
   recordingFinishPending = (async () => {
     clearInterval(timer);
@@ -9523,17 +9756,18 @@ function openAiAssistPopover(anchor) {
   pop.addEventListener('click', (event) => {
     if (event.target.closest('[data-ai-assist-configure]')) {
       pop.remove();
-      openModal('ai-assist');
+      openModal('ai-assist', anchor);
     } else if (event.target.closest('[data-ai-assist-later]')) {
       pop.remove();
     }
   });
 }
-document.querySelector('[data-ai-assist-toggle]')?.addEventListener('click', () => {
+document.querySelector('[data-ai-assist-toggle]')?.addEventListener('click', (event) => {
+  event.preventDefault();
   const button = aiAssistToggleButton();
   if (!button) return;
-  if (aiAssistEnabled()) {
-    openModal('ai-assist');
+  if (aiAssistEnabled() || modelEditorSession?.trigger === button) {
+    openModal('ai-assist', button);
     return;
   }
   openAiAssistPopover(button);
@@ -10231,6 +10465,7 @@ homeResults.addEventListener('click', async (event) => {
   if (
     detail.transcriptSearch ||
     detail.transcriptSpeaker ||
+    detail.transcriptVersion === 'polished' ||
     (detail.hasRefined && detail.transcriptVersion === 'original')
   ) {
     detail.transcriptSearch = '';
@@ -11621,8 +11856,8 @@ function openSegmentContextMenu(meetingId, segmentId, x, y, segmentInfo) {
     : '';
   const canMark = !(
     activeView === 'detail' &&
-    uiData.detail.hasRefined &&
-    uiData.detail.transcriptVersion === 'original'
+    (uiData.detail.transcriptVersion === 'polished' ||
+      (uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original'))
   );
   segmentContextMenu.innerHTML = `<button type="button" data-add-segment-note>${interfaceIcon('notes')}<span>${t('加入笔记')}</span></button>${canMark ? `<button type="button" data-open-segment-profile-menu>${interfaceIcon('waveform')}<span>${t('添加到声纹库')}</span></button><button type="button" data-mark-segment-speaker>${interfaceIcon('person')}<span>${t('标记说话人')}</span></button>` : ''}${personItem}${canMark ? `<button type="button" data-context-correction>${interfaceIcon('search')}<span>${t('替换此词…')}</span></button>` : ''}`;
   segmentContextMenu.dataset.correctionQuery = source?.contains(window.getSelection()?.anchorNode)
@@ -11717,7 +11952,10 @@ document.addEventListener('click', (event) => {
 /** 根据会议与段落 id 解析字幕元数据（live 视图从内存映射取，详情页从后端段落取）。@param {string} meetingId 会议 id。@param {string} segmentId 段落 id。@returns {{text:string, start_ms:number, speaker:string}|null} */
 function segmentInfoFor(meetingId, segmentId) {
   if (activeView === 'live' && meetingId === breviaClient?.state.meeting?.id) {
-    return liveSegmentData.get(segmentId) || null;
+    const segment = liveSegmentData.get(segmentId);
+    return segment
+      ? { ...segment, text: transcriptPolish.liveText({ ...segment, id: segmentId }) }
+      : null;
   }
   const segment = detailSegmentFor(
     meetingId,
@@ -11726,7 +11964,11 @@ function segmentInfoFor(meetingId, segmentId) {
   );
   return segment
     ? {
-        text: segment.text,
+        text:
+          uiData.detail.transcriptVersion === 'polished'
+            ? (uiData.detail.polishedTranscript.find((row) => row.segmentId === segmentId)?.text ??
+              segment.text)
+            : segment.text,
         start_ms: segment.start_ms,
         speaker: segment.speaker,
         speaker_name: segment.speaker_name,
@@ -12443,6 +12685,7 @@ function openSpeakerMenu(anchor, trigger = anchor) {
     d.transcriptEditable &&
     !d.transcriptEditing &&
     d.refineState !== 'refining' &&
+    d.transcriptVersion !== 'polished' &&
     !(d.hasRefined && d.transcriptVersion === 'original');
   speakerMenuAnchor = anchor;
   speakerMenuReturnFocus = trigger;
@@ -13955,6 +14198,7 @@ if (window.brevia) {
   window.brevia.on('meeting.interrupted', async ({ meeting_id: meetingId }) => {
     if (!meetingActive || meetingId !== breviaClient?.state.meeting?.id) return;
     meetingActive = false;
+    transcriptPolish.stopLive();
     dismissLiveCaptionUnavailable();
     clearInterval(timer);
     resetAiNoteSuggestions();
@@ -14079,6 +14323,7 @@ if (window.brevia) {
     if (shouldFollow) scrollLiveToLatest(element);
   });
   window.brevia.on('transcript.settled', async (payload) => {
+    transcriptPolish.enqueue(payload);
     if (!translationAllowed) return;
     if (floatingCaptionMode === 'live' && window.brevia?.floatingCaption) {
       window.brevia.floatingCaption.update({
@@ -14154,6 +14399,7 @@ if (window.brevia) {
   window.brevia.on('summary.started', ({ meeting_id, completed, total, stage }) =>
     showSummaryProgress(completed, total, stage, meeting_id),
   );
+  window.brevia.on('polish.progress', transcriptPolish.progress);
   window.brevia.on('summary.progress', (payload) => {
     if (summaryGeneratingMeetingId && payload.meeting_id !== summaryGeneratingMeetingId) return;
     showSummaryProgress(
@@ -14288,10 +14534,7 @@ if (window.brevia) {
             modelsReturnTo &&
             modelsReturnToPending?.has(model_id)
           ) {
-            activeModal = modelsReturnTo;
-            modelsReturnTo = null;
-            modelsReturnToPending = null;
-            renderModal(activeModal);
+            returnToModelEditor();
           } else if (activeModal === 'models') renderModal('models');
           else refreshModelConfigModels(model_id);
           renderRequiredModelsCard();

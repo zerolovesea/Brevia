@@ -85,6 +85,7 @@ const moduleProbes = [
   ['prompt-library.js', 'window.BreviaPromptLibrary'],
   ['prompt-settings.js', 'promptSettings'],
   ['hold-action.js', 'installHoldActions'],
+  ['transcript-polish.js', 'transcriptPolish'],
   ['app.js', 'settingsModal'],
   ['glossary-markdown.js', 'replaceGlossaryMarkdown'],
   ['glossary.js', 'glossaryUI'],
@@ -912,7 +913,7 @@ try {
     if (previousSource === null) localStorage.removeItem('brevia-china-model-source');
     else localStorage.setItem('brevia-china-model-source', previousSource);
     const localProvider = inheritsSource && body.querySelector('[name="provider"]').value === 'built-in'
-      && body.querySelectorAll('[data-flow-select-choice="provider"]').length === summaryProviders.length && !body.querySelector('[data-summary-enabled]')
+      && body.querySelectorAll('[name=ai-service-way]').length === 2 && body.querySelector('.model-editor:popover-open') && !body.querySelector('[data-summary-enabled]')
       && !body.querySelector('[data-china-model-source]') && settingsModal.querySelector('h2').textContent === 'AI 会议纪要';
     const offered = body.querySelectorAll('[data-flow-select-choice="model"]').length === candidates.length;
     const initialDownload = body.querySelector('[data-download-model]');
@@ -1809,6 +1810,7 @@ try {
     const routes = [...document.querySelectorAll('#settings-view .preferences-navigation [data-settings-page]')].map(button => button.dataset.settingsPage);
     await openModal('ai-features');
     const initial = settingsModal.classList.contains('settings-page')
+      && !settingsModal.querySelector('.model-editor') && settingsModal.querySelector('.summary-model-form').checkVisibility()
       && settingsModal.querySelectorAll('[data-ai-settings-tab]').length===2
       && !settingsModal.querySelector('[data-summary-enabled]').checked
       && !onboardingPage && getComputedStyle(document.querySelector('.app-shell')).display !== 'none';
@@ -1817,7 +1819,7 @@ try {
     closeModal(); await new Promise(resolve => setTimeout(resolve,350));
     const cancelled = !aiAssistConfig.enabled && !summaryConfig.enabled;
     await openModal('ai-assist');
-    const notesConfig = !!settingsModal.querySelector('.ai-assist-config-form');
+    const notesConfig = !settingsModal.querySelector('.model-editor') && settingsModal.querySelector('.ai-assist-config-form').checkVisibility();
     settingsModal.querySelector('[name="proactivity"][value="auto"]').click();
     const selected = aiAssistConfigDraft.proactivity==='auto';
     const notesSavedInPlace=await saveInPlace('ai-assist');
@@ -3876,7 +3878,7 @@ try {
       await generateMeetingSummary();
       const inlineSummaryConfig=taskCards.children.length===previousTaskCount && !detail.querySelector('[data-summary-feedback]').hidden && detail.querySelector('[data-summary-feedback]').textContent.includes(t('内置纪要模型未配置')) && uiData.detail.summary.markdown===retainedSummary && !summaryGeneratingMeetingId;
       detail.querySelector('[data-summary-feedback] [data-settings-modal]').click();
-      const configReturnsToMeeting=activeView==='detail' && activeModal==='summary-model' && currentMeetingDetail.id===meeting.id;
+      const configReturnsToMeeting=!!settingsModal.querySelector('.model-editor:popover-open') && !document.querySelector('.app-shell').inert && activeView==='detail' && activeModal==='summary-model' && currentMeetingDetail.id===meeting.id;
       closeModal();await new Promise(resolve=>setTimeout(resolve,250));
       summaryConfig.enabled=false;await generateMeetingSummary();
       const disabledSummary=!detail.querySelector('[data-summary-feedback]').hidden && detail.querySelector('[data-summary-feedback]').textContent.includes(t('内置纪要模型未配置')) && !summaryConfig.enabled;
@@ -4287,6 +4289,127 @@ try {
   check(
     Array.isArray(detailToolChecks.result?.value) && !detailToolChecks.result.value.length,
     `详情操作统一图标、间距、菜单及编辑保护：${JSON.stringify(detailToolChecks.result?.value || detailToolChecks.exceptionDetails)}`,
+  );
+
+  const polishChecks = await client.send('Runtime.evaluate', {
+    expression: `(async()=>{
+      const meeting = currentMeetingDetail, config = summaryConfig, original = window.brevia.polish.generate;
+      const saveConfig = window.brevia.summary.config.save;
+      const previous = breviaClient.state.meeting, wasActive = meetingActive;
+      const errors=[];
+      const id = 'polish-fixture', text = '今天见', toggle = document.querySelector('[data-live-polish]');
+      const last = latestLiveSegmentId;
+      try {
+        const provider='custom-openai';
+        summaryConfig={provider,providers:{[provider]:{model:'fixture',endpoint:'https://example.test',keyReference:'test'}}};
+        const calls=[];
+        window.brevia.polish.generate = async payload => {
+          calls.push(payload);
+          return {rows:[{id,source:text,text:'今天见。'}]};
+        };
+        applyBackendDetail({...meeting,polish:[{id:meeting.segments[0].id,text:'校对后。'}]});
+        document.querySelector('[data-transcript-version=polished]').click();
+        if (!document.querySelector('[data-copy-polish]') || document.querySelector('[data-edit-transcript]') ||
+          !document.querySelector('.transcript-body').textContent.includes('校对后。')) errors.push('reading copy');
+        document.querySelector('[data-transcript-version=refined]').click();
+        if (document.querySelector('.transcript-body').textContent.includes('校对后。')) errors.push('original changed');
+        const anchor=document.querySelector('[data-polish-start]');
+        const bodyTop=()=>document.querySelector('.transcript-body').getBoundingClientRect().top;
+        const before=bodyTop();
+        anchor.click();
+        const detailPanel=document.querySelector('#detail-polish-panel:popover-open');
+        const bounds=detailPanel.getBoundingClientRect(), button=anchor.getBoundingClientRect();
+        if (Math.abs(before-bodyTop())>1 || bounds.width>340 ||
+          Math.abs(bounds.right-button.right)>1 || Math.abs(bounds.top-button.bottom)>8 ||
+          getComputedStyle(detailPanel,'::backdrop').backgroundColor!=='rgba(0, 0, 0, 0)') errors.push('anchored popover');
+        if (!detailPanel || document.querySelector('dialog[open]') || !detailPanel.textContent.includes(t('将向该服务发送逐字稿、命中的术语和提示词。'))) errors.push('consent');
+        const inspectEditor = (panel) => {
+          const editor = panel.querySelector('.model-editor');
+          if (!editor?.checkVisibility() || editor.hasAttribute('popover') ||
+              document.querySelectorAll(':popover-open').length!==1 ||
+              !panel.matches(':popover-open') || panel.querySelector('.polish-form').checkVisibility() ||
+              panel.scrollWidth>panel.clientWidth+1 || document.querySelector('.app-shell').inert)
+            errors.push('model settings must replace polish in the same popover');
+          return editor;
+        };
+        detailPanel.querySelector('[data-configure]').click();
+        const detailEditor=inspectEditor(detailPanel);
+        if (Math.abs(detailPanel.getBoundingClientRect().width-bounds.width)>1) errors.push('model editor changed popover width');
+        const connection=detailEditor.querySelector('form');
+        showServiceModels(connection,connection.querySelector('[data-list-models]'),['test-one','test-two']);
+        inspectEditor(detailPanel);
+        connection.querySelector('[data-model-browser] button').click();
+        if (connection.elements.model.value!=='test-one') errors.push('inline model selection');
+        detailEditor.querySelector('[data-model-back]').click();
+        if (!detailPanel.querySelector('.polish-form').checkVisibility() || !settingsModal.hidden ||
+          !detailPanel.querySelector('[data-configure]').textContent.includes('fixture')) errors.push('back should discard model edits');
+        detailPanel.querySelector('[data-configure]').click();
+        inspectEditor(detailPanel).querySelector('.model-editor-heading [data-cancel-model-config]').click();
+        if (detailPanel.matches(':popover-open') || !settingsModal.hidden || settingsModal.parentElement!==document.body)
+          errors.push('closing model editor must dismiss the whole popover');
+        meetingActive=true;
+        breviaClient.state.meeting=meeting;
+        await showView('live');
+        const row = document.createElement('div');
+        row.innerHTML='<div class="segment-copy"><p>'+text+'</p></div>';
+        liveSegments.set(id,row);
+        liveSegmentData.set(id,{text});
+        toggle.click();
+        const livePanel=document.querySelector('#live-polish-panel:popover-open');
+        livePanel.querySelector('[data-flow-select-toggle]').click();
+        livePanel.querySelector('[data-value=global]').click();
+        livePanel.querySelector('[data-polish-prompt]').click();
+        const prompt=livePanel.querySelector('textarea');
+        if (getComputedStyle(prompt).resize!=='none' || getComputedStyle(prompt).appearance!=='none')
+          errors.push('native prompt control');
+        prompt.value='保留语气';
+        livePanel.querySelector('[data-configure]').click();
+        const editor=inspectEditor(livePanel);
+        editor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        if (editor.isConnected || !livePanel.matches(':popover-open') || !prompt.checkVisibility() || prompt.value!=='保留语气')
+          errors.push('dismiss model editor lost polish draft');
+        window.brevia.summary.config.save = async () => {};
+        livePanel.querySelector('[data-configure]').click();
+        const modelForm=inspectEditor(livePanel).querySelector('form');
+        modelForm.elements.model.value='polish-test';
+        modelForm.requestSubmit();
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if (document.querySelectorAll(':popover-open').length!==1 || !livePanel.matches(':popover-open') ||
+            !livePanel.querySelector('.polish-model [data-save-state=saved]') ||
+            !livePanel.querySelector('[data-configure]').textContent.includes('polish-test') ||
+            !prompt.checkVisibility() || prompt.value!=='保留语气') errors.push('save model must return to the same polish draft');
+        livePanel.querySelector('.polish-form').requestSubmit();
+        transcriptPolish.enqueue({meeting_id:'other',segment_id:'ignore'});
+        transcriptPolish.enqueue({meeting_id:meeting.id,segment_id:id});
+        await new Promise(resolve=>setTimeout(resolve,750));
+        if (calls.length!==1 || calls[0].model!=='polish-test' || calls[0].glossary!=='global' || calls[0].instructions!=='保留语气' ||
+            calls[0].live_ids.join()!==id || row.textContent!=='今天见。' || liveSegmentData.get(id).text!==text)
+          errors.push('settled caption');
+        toggle.click();
+        document.querySelector('[data-stop-polish]').click();
+        if (row.textContent!==text || toggle.getAttribute('aria-pressed')!=='false') errors.push('restore');
+      } finally {
+        document.querySelector('#detail-polish-panel:popover-open')?.hidePopover();
+        transcriptPolish.stopLive();
+        liveSegments.delete(id);
+        liveSegmentData.delete(id);
+        latestLiveSegmentId=last;
+        window.brevia.polish.generate=original;
+        window.brevia.summary.config.save=saveConfig;
+        summaryConfig=config;
+        meetingActive=wasActive;
+        breviaClient.state.meeting=previous;
+        applyBackendDetail(meeting);
+        await showView('detail');
+      }
+      return errors;
+    })()`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  check(
+    polishChecks.result?.value?.length === 0,
+    `整理稿版本和实时润色：${JSON.stringify(polishChecks.result?.value || polishChecks.exceptionDetails)}`,
   );
 
   // 默认背景检查前移开鼠标，避免布局变化让按钮恰好进入悬停态。

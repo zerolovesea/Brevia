@@ -159,7 +159,7 @@ function applyCorrectionMeeting(meeting) {
       const copy = row.querySelector('.segment-copy > p');
       if (copy)
         copy.innerHTML = renderCorrectedTranscript(
-          segment.text,
+          transcriptPolish.liveText(segment),
           meeting.correction?.highlights?.[segment.id],
         );
       row.classList.toggle('is-user-edited', Boolean(segment.user_edited));
@@ -171,10 +171,10 @@ function applyCorrectionMeeting(meeting) {
           Boolean(meeting.correction?.stale_translations?.includes(segment.id)),
         );
       }
-      if (floatingCaptionMode === 'live')
+      if (floatingCaptionMode === 'live' && segment.id === latestLiveSegmentId)
         window.brevia?.floatingCaption?.update({
           segmentId: segment.id,
-          text: segment.text,
+          text: transcriptPolish.liveText(segment),
           updateFinalized: true,
           isRefined: true,
           locale: floatingCaptionLocale,
@@ -518,8 +518,8 @@ async function openCorrection(query = '', rules = false, scope = 'transcript') {
   if (
     scope === 'transcript' &&
     activeView === 'detail' &&
-    uiData.detail.hasRefined &&
-    uiData.detail.transcriptVersion === 'original'
+    (uiData.detail.transcriptVersion === 'polished' ||
+      (uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original'))
   ) {
     showToast(t('请切回当前稿后替换'));
     return;

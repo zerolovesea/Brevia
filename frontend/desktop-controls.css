@@ -1,3 +1,21 @@
+/* 文本控件沿用各组件的边框和聚焦态，长文本在框内滚动。 */
+textarea,
+input:where(
+  :not([type], [hidden]),
+  [type="text"],
+  [type="email"],
+  [type="password"],
+  [type="search"],
+  [type="url"],
+  [type="tel"],
+  [type="number"]
+) {
+  appearance: none;
+}
+textarea {
+  resize: none;
+}
+
 /* 桌面控件的独立外观；原事件属性仅连接已有业务。 */
 :root {
   --ui-menu-shadow: 0 8px 28px #00000012, 0 1px 3px #00000008;
@@ -325,7 +343,6 @@ body .ui-dialog-form textarea {
 }
 body .ui-dialog-form textarea {
   height: 68px;
-  resize: vertical;
 }
 body .ui-dialog-form input:focus,
 body .ui-dialog-form textarea:focus {
@@ -754,9 +771,7 @@ body .modal-backdrop:not(.settings-page) .ui-surface :is(.modal-action, .seconda
   padding: 6px 10px;
   border-radius: 6px;
 }
-body
-  .modal-backdrop:is(.batch-modal, .summary-model-modal, .ai-assist-modal):not(.settings-page)
-  > .ui-surface {
+body .modal-backdrop.batch-modal:not(.settings-page) > .ui-surface {
   width: min(720px, calc(100vw - 48px));
 }
 

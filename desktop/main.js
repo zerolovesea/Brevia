@@ -157,6 +157,7 @@ const dataTaskCommands = new Set([
   'meeting.import',
   'meeting.refine',
   'summary.generate',
+  'transcript.polish',
   'prompts.optimize',
   'glossary.review',
   'translation.generate',
@@ -186,6 +187,7 @@ const workerRequestTimeouts = new Map([
   ['meeting.resume', 180000],
   ['meeting.reconfigure', 180000],
   ['summary.generate', 900000],
+  ['transcript.polish', 900000],
   ['prompts.optimize', 900000],
   ['glossary.review', 900000],
   // 精修和纪要收到自己的进度事件时续期；长任务仍有有限的无响应期限。
@@ -309,6 +311,7 @@ const workerEvent = z
       'glossary.updated',
       'summary.finished',
       'summary.progress',
+      'polish.progress',
       'summary.ready',
       'summary.started',
       'task.status',
@@ -741,6 +744,7 @@ class WorkerClient {
             /^(agent|refinement|translation)\./.test(message.type)) ||
           (pending.type === 'mobile.translate' && message.type === 'translation.ready') ||
           (pending.type === 'meeting.refine' && message.type.startsWith('refinement.')) ||
+          (pending.type === 'transcript.polish' && message.type === 'polish.progress') ||
           (pending.type === 'summary.generate' && message.type.startsWith('summary.')) ||
           (['meeting.stop', 'meeting.pause'].includes(pending.type) &&
             message.type.startsWith('transcript.'))
@@ -2344,7 +2348,7 @@ function registerIpc() {
   handle('models.cancel', z.object({ model_id: z.string() }), 'models.cancel');
   handle('models.delete', z.object({ model_id: z.string() }), 'models.delete');
   const taskControl = z.object({
-    task: z.enum(['meeting.refine', 'summary.generate']),
+    task: z.enum(['meeting.refine', 'summary.generate', 'transcript.polish']),
     meeting_id: z.string(),
   });
   handleTaskControl('task.pause', taskControl);
@@ -2469,6 +2473,21 @@ function registerIpc() {
         .parse(payload),
     ),
   );
+  handleIpc('transcript.polish', async (_, payload) => {
+    const value = llmRequest
+      .safeExtend({
+        ...id.shape,
+        consent: z.literal(true),
+        workspace_id: z.string().max(128),
+        glossary: z.enum(['both', 'global', 'workspace', 'none']),
+        instructions: z.string().trim().max(1000),
+        live_ids: z.array(z.string().min(1).max(256)).min(1).max(8).optional(),
+      })
+      .parse(payload);
+    const api_key = await getSecret(value.key_reference);
+    if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
+    return worker.request('transcript.polish', { ...value, api_key });
+  });
   handleIpc('translation.generate', async (_, payload) => {
     const value = id
       .extend({

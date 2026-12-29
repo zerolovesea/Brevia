@@ -455,7 +455,8 @@ body[data-above="true"] .capsule-panel {
 #capsule-note-form textarea {
   display: block;
   width: 100%;
-  resize: vertical;
+  appearance: none;
+  resize: none;
   padding: 8px 10px;
   margin-bottom: 8px;
   border: 1px solid var(--color-line);

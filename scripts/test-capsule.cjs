@@ -209,6 +209,7 @@ const path = require('node:path');
     await page.locator('#notes-tab').click();
     await page.locator('#capsule-edit-notes').click();
     const input = page.locator('#capsule-note-form textarea');
+    assert.equal(await input.evaluate((node) => getComputedStyle(node).resize), 'none');
     await input.fill('会议行动项');
     await page.mouse.move(462, 468);
     await page.waitForTimeout(500);

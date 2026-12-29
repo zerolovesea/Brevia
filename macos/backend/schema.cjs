@@ -5,6 +5,12 @@ module.exports = {
   schema:
     schema +
     `
+CREATE TABLE IF NOT EXISTS transcript_polish(
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  segment_id TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL,
+  source TEXT NOT NULL, text TEXT NOT NULL,
+  PRIMARY KEY(meeting_id, segment_id)
+);
 CREATE TABLE IF NOT EXISTS meeting_contexts(
   meeting_id TEXT PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE,
   text TEXT NOT NULL

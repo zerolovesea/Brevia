@@ -116,7 +116,8 @@ function applyBackendDetail(meeting) {
     meeting.segments?.filter((segment) => segment.version === 'live') ||
     [];
   uiData.detail.hasOriginalTranscript = original.length > 0 || revision === null;
-  if (!uiData.detail.hasOriginalTranscript) uiData.detail.transcriptVersion = 'refined';
+  if (!uiData.detail.hasOriginalTranscript && uiData.detail.transcriptVersion === 'original')
+    uiData.detail.transcriptVersion = 'refined';
   // 没有精修版本时只有当前稿；其中可能同时含有实时段落和人工修订段落。
   const lookup = {
     current: new Map(ordered.map((row) => [row.id, row])),
@@ -124,6 +125,20 @@ function applyBackendDetail(meeting) {
   };
   const render = (segment) => renderSegmentData(segment, speakerNames, lookup);
   uiData.detail.transcript = ordered.map(render);
+  const polished = new Map(meeting.polish?.map((row) => [row.id, row.text]));
+  uiData.detail.polishCount = polished.size;
+  uiData.detail.polishedTranscript = polished.size
+    ? uiData.detail.transcript.map((entry) => ({
+        ...entry,
+        text: polished.get(entry.segmentId) ?? entry.text,
+        translation: null,
+        translationAvailable: false,
+        replacementHighlight: '',
+        userEdited: false,
+      }))
+    : [];
+  if (!polished.size && uiData.detail.transcriptVersion === 'polished')
+    uiData.detail.transcriptVersion = 'refined';
   uiData.detail.originalTranscript =
     revision === null ? uiData.detail.transcript : original.map(render);
   uiData.detail.refinedTranscript = revision === null ? [] : uiData.detail.transcript;

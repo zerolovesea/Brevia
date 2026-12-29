@@ -500,7 +500,7 @@ function renderTranscriptSegment({
       ? [['play', 'play', '播放此段']]
       : []),
     ...(!live && segmentId && translationAvailable ? [['translate', 'translate', '翻译']] : []),
-    ...(live || !showSpeaker ? [['edit', 'edit', '编辑']] : []),
+    ...(!historical && (live || !showSpeaker) ? [['edit', 'edit', '编辑']] : []),
     ...(!historical ? [['speaker', 'person', '标记说话人']] : []),
     ['note', 'notes', '加入笔记'],
     ['highlight', 'bookmark', '重点'],
@@ -1958,10 +1958,15 @@ function renderRefineStatus(d) {
     typeof refinementBusyMeetingId !== 'undefined' && refinementBusyMeetingId
       ? `<span class="refine-state" role="status">${t('error.tasks.running')}</span>`
       : `<span class="refine-wrap"><button class="detail-icon-action" data-refine-more type="button" aria-label="${refineLabel}" title="${refineLabel}" aria-expanded="false">${interfaceIcon('refresh')}${refineLabel}</button><div class="refine-menu" hidden><header>${interfaceIcon('waveform')}<strong>${t('会后精修')}</strong></header>${languageSelect}${renderRefineModelRow(d.refinedModelOptions, d.refinedModelId)}<label class="refine-menu-speakers"><span>${t('会议人数')}</span><input type="number" min="1" step="1" inputmode="numeric" data-refine-num-speakers placeholder="${t('留空自动识别')}" /></label><footer><button class="primary-action" type="button" data-refine-action="${d.hasRefined ? 're-refine' : 'start'}">${refineLabel}${interfaceIcon('arrow-right')}</button></footer></div></span>`;
-  return `${translationMenu}${refineMenu}`;
+  const polish =
+    d.transcriptEditable && typeof transcriptPolish !== 'undefined'
+      ? transcriptPolish.action()
+      : '';
+  return `${d.transcriptVersion === 'polished' ? '' : translationMenu}${refineMenu}${polish}`;
 }
 function detailTranscriptEntries(d) {
   if (d.transcriptEditing && d.transcriptEditEntries) return d.transcriptEditEntries;
+  if (d.transcriptVersion === 'polished') return d.polishedTranscript;
   if (d.hasRefined && d.refinedTranscript?.length && d.transcriptVersion !== 'original')
     return d.refinedTranscript;
   return (d.transcriptVersion === 'original' ? d.originalTranscript : null) || d.transcript || [];
@@ -2027,6 +2032,11 @@ function renderDetailTabbar() {
           : '';
     if (editing)
       actions = `<button class="tabbar-action" data-transcript-cancel type="button"${busy ? ' disabled' : ''} aria-label="${t('取消')}">${interfaceIcon('close')}${t('取消')}</button><button class="tabbar-action is-save" data-transcript-save type="button"${busy ? ' disabled' : ''} aria-label="${t(saveState === 'failed' ? '重试' : '保存')}">${interfaceIcon('check')}${t(saveState === 'failed' ? '重试' : '保存')}</button>`;
+    else if (d.transcriptVersion === 'polished') {
+      actions = `<button type="button" class="tabbar-action" data-copy-polish>${interfaceIcon('copy')}${t('复制整理稿')}</button>`;
+      if (d.refineState !== 'refining')
+        status = `<span class="refine-state is-done" role="status">${t('已润色')}${d.polishCount < d.transcript.length ? ' ' + d.polishCount + '/' + d.transcript.length + ' · ' + t('其余显示原文') : ''}</span>`;
+    }
     // 精修重建段落时保持只读，历史原始稿和无时间戳全文沿用既有编辑边界。
     else if (
       detailActiveTab === 'transcript' &&
@@ -2037,10 +2047,12 @@ function renderDetailTabbar() {
     )
       actions = `<button class="tabbar-action" data-edit-transcript type="button" aria-label="${t('编辑')}">${interfaceIcon('edit')}${t('编辑')}</button>`;
     if (!editing)
-      context = `<div class="transcript-versions">${d.hasRefined ? `<button type="button" data-transcript-version="refined" aria-pressed="${d.transcriptVersion !== 'original'}">${t('精修')}</button>` : ''}<button type="button" data-transcript-version="original"${d.hasOriginalTranscript === false ? ' disabled' : ''} aria-pressed="${!d.hasRefined || d.transcriptVersion === 'original'}">${t('原始')}</button></div><label class="search">${interfaceIcon('search')}<input type="search" data-transcript-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(d.transcriptSearch || '')}" /></label><span data-transcript-results role="status"></span>${renderRefineStatus(d)}`;
+      context = `<div class="transcript-versions">${d.polishCount ? `<button type="button" data-transcript-version="polished" aria-pressed="${d.transcriptVersion === 'polished'}">${t('整理稿')}</button>` : ''}${d.hasRefined ? `<button type="button" data-transcript-version="refined" aria-pressed="${d.transcriptVersion === 'refined'}">${t('精修')}</button>` : ''}<button type="button" data-transcript-version="original"${d.hasOriginalTranscript === false ? ' disabled' : ''} aria-pressed="${d.transcriptVersion !== 'polished' && (!d.hasRefined || d.transcriptVersion === 'original')}">${t('原始')}</button></div><label class="search">${interfaceIcon('search')}<input type="search" data-transcript-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(d.transcriptSearch || '')}" /></label><span data-transcript-results role="status"></span>${renderRefineStatus(d)}`;
   }
   const find =
-    !editing && (scope !== 'transcript' || actions) && typeof correctionControls === 'function'
+    !editing &&
+    (scope !== 'transcript' || (actions && d.transcriptVersion !== 'polished')) &&
+    typeof correctionControls === 'function'
       ? correctionControls(currentMeetingDetail, scope)
       : '';
   const tabs = [
@@ -2111,7 +2123,7 @@ function renderMeetingDetail() {
     : entries;
   let transcriptBody;
   if (fulltextMode) {
-    transcriptBody = `<div class="refined-fulltext"><p class="eyebrow">${t('精修全文')}</p><p class="refined-fulltext-hint">${t('经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。')}</p><div class="refined-fulltext-body">${visibleEntries.map((entry) => `<div data-segment-id="${escapeHtml(entry.segmentId)}">${speakerMenuTrigger(entry.speaker, palette, 'fulltext-speaker')}：${escapeHtml(entry.text)}${evidenceLinks.get(entry.segmentId) || ''}</div>`).join('')}</div></div>`;
+    transcriptBody = `<div class="refined-fulltext"><p class="eyebrow">${t(d.transcriptVersion === 'polished' ? '整理稿' : '精修全文')}</p><p class="refined-fulltext-hint">${t('经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。')}</p><div class="refined-fulltext-body">${visibleEntries.map((entry) => `<div data-segment-id="${escapeHtml(entry.segmentId)}">${speakerMenuTrigger(entry.speaker, palette, 'fulltext-speaker')}：${escapeHtml(entry.text)}${evidenceLinks.get(entry.segmentId) || ''}</div>`).join('')}</div></div>`;
   } else {
     // 编辑态下用草稿覆盖后端文本，使并发刷新不会吞掉尚未保存的输入。
     const draft = d.transcriptEditing ? d.transcriptDraft || {} : {};
@@ -2122,7 +2134,8 @@ function renderMeetingDetail() {
         text: draft[entry.segmentId] ?? entry.text,
         backlinks: d.transcriptEditing ? '' : evidenceLinks.get(entry.segmentId) || '',
         textEditable: Boolean(d.transcriptEditing),
-        historical: hasRefined && d.transcriptVersion === 'original',
+        historical:
+          d.transcriptVersion === 'polished' || (hasRefined && d.transcriptVersion === 'original'),
         textModified: Boolean(
           d.transcriptEditing &&
             draft[entry.segmentId] !== undefined &&
@@ -2161,7 +2174,7 @@ function renderMeetingDetail() {
     currentMeetingDetail?.id,
   );
   reading.classList.toggle('has-cause-rail', Boolean(causeRail));
-  reading.innerHTML = `${renderDetailTabbar()}<div class="detail-notes-panel" data-detail-panel="notes" id="detail-panel-notes" role="tabpanel" aria-labelledby="detail-tab-notes"${detailActiveTab !== 'notes' ? ' hidden' : ''}>${notesPanel}${!d.notesEditing && d.acceptedClaims?.length ? renderClaimGroups(d.acceptedClaims, true) : ''}</div><div class="detail-summary-panel" data-detail-panel="summary" id="detail-panel-summary" role="tabpanel" aria-labelledby="detail-tab-summary"${detailActiveTab !== 'summary' ? ' hidden' : ''}></div><div class="transcript-panel" data-detail-panel="transcript" id="detail-panel-transcript" role="tabpanel" aria-labelledby="detail-tab-transcript"${detailActiveTab !== 'transcript' ? ' hidden' : ''}><div class="transcript-body">${renderTranscriptSpeakerFilter(d)}${typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail) : ''}${transcriptBody}</div></div>`;
+  reading.innerHTML = `${renderDetailTabbar()}<div class="detail-notes-panel" data-detail-panel="notes" id="detail-panel-notes" role="tabpanel" aria-labelledby="detail-tab-notes"${detailActiveTab !== 'notes' ? ' hidden' : ''}>${notesPanel}${!d.notesEditing && d.acceptedClaims?.length ? renderClaimGroups(d.acceptedClaims, true) : ''}</div><div class="detail-summary-panel" data-detail-panel="summary" id="detail-panel-summary" role="tabpanel" aria-labelledby="detail-tab-summary"${detailActiveTab !== 'summary' ? ' hidden' : ''}></div><div class="transcript-panel" data-detail-panel="transcript" id="detail-panel-transcript" role="tabpanel" aria-labelledby="detail-tab-transcript"${detailActiveTab !== 'transcript' ? ' hidden' : ''}><div class="transcript-body">${renderTranscriptSpeakerFilter(d)}${d.transcriptVersion !== 'polished' && typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail) : ''}${transcriptBody}</div></div>`;
   reading.insertAdjacentHTML('beforeend', causeRail);
   if (railState) {
     reading.querySelectorAll('.detail-cause-rail details').forEach((card) => {

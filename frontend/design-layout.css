@@ -624,31 +624,6 @@ html[data-theme="dark"] {
 #prepare-view .capture-settings > label:first-child .flow-select-options {
   font-size: 16px;
 }
-/* 共用 AI 服务配置表面；引导的紧凑尺寸在对应上下文中校准。 */
-.modal-backdrop:is(.summary-model-modal, .ai-assist-modal):not(.settings-page) {
-  overflow: clip;
-}
-.modal-backdrop:is(.summary-model-modal, .ai-assist-modal):not(.settings-page) > .modal-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: calc(100dvh - 48px);
-  overflow: hidden;
-}
-.modal-backdrop:is(.summary-model-modal, .ai-assist-modal):not(.settings-page) .modal-head {
-  flex: none;
-}
-.modal-backdrop:is(.summary-model-modal, .ai-assist-modal):not(.settings-page) .modal-body {
-  flex: 1;
-  min-height: 0;
-  max-height: none;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.summary-model-modal:not(.settings-page) .modal-panel {
-  max-width: 660px;
-  border-radius: 12px;
-}
 .summary-model-modal .modal-form-actions {
   justify-content: flex-end;
   padding-top: 24px;
@@ -2858,51 +2833,6 @@ details.advanced-settings-section[open]::details-content {
 }
 
 /* 引导服务配置沿用真实配置浮窗。 */
-body:has(.onboarding-page) .summary-model-modal {
-  padding: 24px;
-}
-body:has(.onboarding-page) .summary-model-modal .modal-panel {
-  width: min(450px, 100%);
-  max-width: 450px;
-  padding: 24px;
-  border-radius: 8px;
-}
-body:has(.onboarding-page) .summary-model-modal .modal-head {
-  border: 0;
-  padding-bottom: 16px;
-}
-body:has(.onboarding-page) .summary-model-modal .modal-body {
-  padding: 0;
-}
-body:has(.onboarding-page) .summary-model-modal .onboarding-privacy-hint {
-  margin-block: 16px;
-  padding: 0;
-  background: transparent;
-}
-body:has(.onboarding-page) .summary-model-modal .modal-form-actions {
-  margin-top: 0;
-  padding-top: 16px;
-  gap: 12px;
-}
-body:has(.onboarding-page) .summary-model-modal .config-fields {
-  gap: 16px;
-}
-body:has(.onboarding-page) .summary-model-modal .config-fields label {
-  display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-  font-size: 16px;
-}
-body:has(.onboarding-page)
-  .summary-model-modal
-  .modal-panel
-  .config-fields
-  :is(input:not([type="hidden"]), .flow-select-toggle) {
-  min-height: 40px;
-  height: 40px;
-  font-size: 16px;
-}
 html {
   font-family: var(--font-sans);
 }
@@ -7418,99 +7348,6 @@ body:has(.meeting-workspace-menu) .meeting-menu:not([hidden]) [data-meeting-acti
 @media (max-width: 700px) {
   .onboarding-motion-rail {
     display: none;
-  }
-}
-
-/* 会中设置浮窗使用独立密度，避免继承设置页的宽松表单。 */
-.ai-assist-modal:not(.settings-page) > .modal-panel {
-  width: min(600px, calc(100vw - 32px));
-  max-width: 600px;
-  padding: 24px;
-}
-.ai-assist-modal:not(.settings-page) .modal-head {
-  margin: 0 0 16px;
-  padding: 0;
-  border: 0;
-}
-.ai-assist-modal:not(.settings-page) .modal-title {
-  flex: 1;
-  position: relative;
-  padding-right: 64px;
-}
-.ai-assist-modal:not(.settings-page) .modal-title h2 {
-  font-size: 24px;
-}
-.ai-assist-modal:not(.settings-page) .modal-title p {
-  font-size: 13px;
-  margin-top: 8px;
-}
-.ai-assist-modal:not(.settings-page) .modal-title .summary-enabled-control {
-  position: absolute;
-  right: 0;
-  top: 0;
-  margin: 0;
-  min-height: 32px;
-}
-.ai-assist-modal:not(.settings-page) .modal-body,
-.ai-assist-modal:not(.settings-page) .ai-assist-config-form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  gap: 0;
-}
-.ai-assist-modal:not(.settings-page) .scenario-picker {
-  flex: none;
-}
-.ai-assist-fields {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.ai-assist-modal:not(.settings-page) .config-fields {
-  gap: 10px;
-}
-.ai-assist-modal:not(.settings-page) .config-fields > .preference-row {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 12px;
-  font-size: 14px;
-}
-.ai-assist-modal:not(.settings-page)
-  :is(input:not([type="checkbox"], [type="radio"]), .flow-select-toggle) {
-  min-height: 36px;
-  font-size: 13px;
-  padding-block: 6px;
-}
-.ai-assist-modal:not(.settings-page) .ai-assist-level {
-  padding: 8px;
-  min-width: 0;
-  font-size: 13px;
-}
-.ai-assist-modal:not(.settings-page) .onboarding-privacy-hint {
-  padding: 10px 0;
-  margin: 0;
-  font-size: 12px;
-}
-.ai-assist-modal:not(.settings-page) .modal-form-actions {
-  flex: none;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 12px;
-  margin-top: 0;
-}
-.ai-assist-modal:not(.settings-page) .modal-form-actions button {
-  min-height: 36px;
-  padding: 8px 12px;
-  font-size: 14px;
-}
-@media (max-width: 620px) {
-  .ai-assist-modal:not(.settings-page) > .modal-panel {
-    padding: 16px;
-  }
-  .ai-assist-modal:not(.settings-page) .config-fields > .preference-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
   }
 }
 

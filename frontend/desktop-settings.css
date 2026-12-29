@@ -3371,3 +3371,180 @@ body button.scenario-picker,
   color: var(--library-link);
   background: var(--color-selected);
 }
+
+/* 会议和引导只挂载原生 popover，保留设置表单的事件委托。 */
+body .modal-backdrop.model-editor-host:not([hidden]),
+body .modal-backdrop.model-editor-host:not(.settings-page) > .modal-panel.ui-surface,
+.model-editor-host .modal-body {
+  display: contents;
+}
+body .modal-backdrop.model-editor-host .modal-head {
+  display: none;
+}
+.model-editor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.model-editor:popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(408px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 13px 15px 14px;
+  color: var(--color-text);
+  background: var(--color-overlay);
+  box-shadow: var(--ui-menu-shadow);
+  font-size: 13px;
+}
+.model-editor::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+.model-editor-heading {
+  margin-bottom: 5px;
+  font-size: 14px;
+}
+.model-editor-heading .icon-button {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  color: var(--color-text-muted);
+}
+.model-editor-heading svg {
+  width: 14px;
+  height: 14px;
+}
+.model-editor:not([data-inline]) [data-model-back] {
+  display: none;
+}
+.model-editor[data-inline] .model-editor-heading {
+  gap: 6px;
+}
+.model-editor[data-inline] .model-editor-heading strong {
+  flex: 1;
+}
+.model-editor[data-inline] {
+  font-size: 13px;
+}
+.model-editor[data-editor] :is(.preference-row, .preferences-choice-row) {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+.model-editor[data-editor] :is(.summary-enabled-control, .preferences-choice-row) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.model-editor[data-editor] .preference-toggle > input[role="switch"] {
+  background: transparent;
+}
+.model-editor[data-editor] .preference-copy,
+.model-editor[data-editor] .preference-copy :is(h3, b) {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  padding: 0;
+}
+.model-editor[data-editor] .preferences-form-fields .preference-control input {
+  height: 32px;
+  min-height: 32px;
+  font: 400 13px/18px var(--font-sans);
+}
+.model-editor .preferences-choice-options label {
+  min-width: 0;
+  padding: 3px 8px;
+}
+.model-editor .preferences-privacy-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin: 6px 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+.model-editor[data-editor] .preferences-form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 9px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--color-line);
+  gap: 6px;
+}
+.model-editor .preferences-form-footer .save-state {
+  font-size: 11px;
+  white-space: normal;
+}
+.model-editor .save-state[data-save-state="saved"] .save-state-mark {
+  width: 6px;
+  height: 6px;
+}
+.model-editor .save-state[data-save-state="saved"] svg {
+  display: none;
+}
+.model-editor[data-editor] :is(.secondary, .modal-action) {
+  padding: 6px 10px;
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+}
+.model-editor .model-entry button {
+  padding-inline: 6px;
+  gap: 3px;
+}
+.model-editor .model-entry input {
+  width: 0;
+}
+.model-editor .secret-field input {
+  padding-right: 34px;
+}
+@media (max-width: 400px) {
+  .model-editor[data-editor] .preference-row:not(.summary-enabled-control) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
+.model-editor[data-inline] .preference-row:not(.summary-enabled-control) {
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
+.model-editor[data-inline] .preferences-form-footer .save-state {
+  flex: 1 1 46px;
+}
+.model-editor[data-inline] .preferences-form-footer button {
+  padding-inline: 8px;
+}
+
+.model-editor[data-inline] [data-model-browser]:not([hidden]) {
+  padding: 7px;
+  margin-block: 5px;
+  border-radius: 8px;
+  background: var(--color-navigation);
+}
+.model-editor[data-inline] [data-model-browser] input {
+  background: var(--color-surface);
+  padding: 6px 9px;
+  border: 1px solid var(--desktop-input-border);
+}
+.model-editor[data-inline] [data-model-browser] > div {
+  max-height: 116px;
+}
+.model-editor[data-inline] [data-model-browser] button:hover {
+  background: var(--color-surface);
+}

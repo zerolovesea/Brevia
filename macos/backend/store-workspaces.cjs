@@ -172,20 +172,20 @@ module.exports = {
       },
     };
   },
-  glossaryContext(meeting, transcript) {
+  glossaryContext(meeting, transcript, selection = 'both') {
+    if (selection === 'none') return [];
     const scope = meeting.workspace_id || 'public';
+    const scopes = [selection === 'global' ? '' : scope, selection === 'workspace' ? scope : ''];
     const definitions = new Map();
     for (const term of this.query(
       'SELECT * FROM glossary_entries WHERE scope=? OR scope=? ORDER BY scope DESC',
-      scope,
-      '',
+      ...scopes,
     ))
       if (!definitions.has(term.name)) definitions.set(term.name, term);
     const terms = new Map();
     for (const alias of this.query(
       'SELECT * FROM glossary_aliases WHERE scope=? OR scope=? ORDER BY scope DESC',
-      scope,
-      '',
+      ...scopes,
     )) {
       if (terms.has(alias.original)) continue;
       terms.set(alias.original, alias);

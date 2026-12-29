@@ -245,11 +245,29 @@ module.exports = {
             if (texts.get(entry.segment_id) === entry.text)
               highlights[entry.segment_id] = undo.replacement || '';
         }
+        const polished = new Map(
+          this.query('SELECT * FROM transcript_polish WHERE meeting_id=?', mid).map((row) => [
+            row.segment_id,
+            row,
+          ]),
+        );
+        const polish = [];
+        for (const segment of current) {
+          const saved = polished.get(segment.id);
+          if (
+            saved &&
+            segment.version === saved.version &&
+            segment.text === saved.source &&
+            (segment.version === 'live' || segment.revision === saved.revision)
+          )
+            polish.push({ id: segment.id, text: saved.text });
+        }
         const snapshot = this.one('SELECT name FROM summary_templates WHERE meeting_id=?', mid);
         const result = {
           ...meetingRow(row),
           ...(snapshot ? { summary_template_name: snapshot.name } : {}),
           segments: (compact ? current : all).map(data),
+          ...(polish.length ? { polish } : {}),
           transcript_revision: revision,
           speakers: this.query(
             'SELECT id,name,profile_id,locked FROM speakers WHERE meeting_id=? ORDER BY id',

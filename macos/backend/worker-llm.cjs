@@ -796,6 +796,10 @@ function createLLMHandlers(worker) {
         if (started) worker.emit('summary.finished', { meeting_id: payload.meeting_id });
       });
     },
+    'transcript.polish': (payload) =>
+      worker.tasks.running('transcript.polish', payload.meeting_id, (control) =>
+        require('./transcript-polish.cjs').polishTranscript(worker, payload, control),
+      ),
     'translation.generate': (payload) =>
       worker.tasks.running(
         'translation.generate',

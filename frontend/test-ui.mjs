@@ -1162,6 +1162,7 @@ const i18nStaticKeys = new Set(
     await readFile('mobile-connection.js', 'utf8'),
     await readFile('meeting-evidence.js', 'utf8'),
     await readFile('transcript-corrections.js', 'utf8'),
+    await readFile('transcript-polish.js', 'utf8'),
   ].flatMap((source) => [...source.matchAll(/\bt\(\s*'([^']+)'\s*\)/g)].map((match) => match[1])),
 );
 for (const key of i18nStaticKeys)
@@ -2998,6 +2999,7 @@ assert.deepEqual(detailHighlights, [
 const recordingMarks = [];
 let recordMark;
 const recordingMarkContext = {
+  transcriptPolish: { liveText: (segment) => segment.text },
   document: {
     querySelector: () => ({ addEventListener: (_, callback) => (recordMark = callback) }),
   },
@@ -3157,7 +3159,7 @@ assert.match(text(js), /function showSummaryProgress/);
 assert.match(text(js), /summary\.started/);
 assert.match(text(js), /pendingModelTasks/);
 assert.doesNotMatch(text(js), /将逐字稿发送到所选模型供应商以生成纪要/);
-assert.match(text(js), /openModal\('summary-model'\)/);
+assert.match(text(js), /openModal\('summary-model',/);
 assert.match(text(js), /exportHubHtml\(\)/);
 assert.match(text(js), /data-export-format=/);
 assert.match(text(js), /data-flow-select-choice="export-format-/);
@@ -3261,6 +3263,7 @@ for (const scenario of [
     timer: 0,
     clearInterval() {},
     stopAiNoteForMeeting() {},
+    transcriptPolish: { stopLive() {} },
     dismissLiveCaptionUnavailable() {},
     resetAiNoteSuggestions() {},
     breviaClient: {
@@ -5026,6 +5029,7 @@ for (const [kind, anchorState] of [
   };
   const context = {
     modalRequestRevision: 7,
+    modelEditorSession: undefined,
     modalDismissTimer: 42,
     confirmationAction: () => assert.fail('cancel must not confirm'),
     activeModal: 'confirmation',
@@ -6966,7 +6970,7 @@ assert.match(
 );
 
 runInNewContext(
-  `${summaryFn('onlineProvider')}${summaryConst('const summaryProviderPresets = ', true)}${summaryConst('const summaryProviders = ')}\n${summaryFn('summaryProviderLabel')}${summaryFn('providerEntry')}${summaryFn('builtinModelDownloadState')}${summaryFn('builtinModelPicker')}${summaryFn('builtinModelEmptyState')}${summaryConst('const RECOMMENDED_BUILTIN_MODEL_ID = ')}${summaryFn('renderModelConfigFields')}${summaryFn('renderModelConfigForm')}${summaryFn('renderSummaryModelForm')}${summaryFn('renderAiSettingsExample')}${summaryFn('advanceAiSettingsExample')}${summaryFn('operateAiSettingsExample')}${summaryFn('renderAiSettingsTabs')}${summaryFn('currentProfile')}${summaryFn('profilePicker')}${summaryFn('renderAiServiceChoice')}${summaryFn('renderSummaryModelModal')}`,
+  `${summaryFn('onlineProvider')}${summaryConst('const summaryProviderPresets = ', true)}${summaryConst('const summaryProviders = ')}\n${summaryFn('summaryProviderLabel')}${summaryFn('providerEntry')}${summaryFn('builtinModelDownloadState')}${summaryFn('builtinModelPicker')}${summaryFn('builtinModelEmptyState')}${summaryConst('const RECOMMENDED_BUILTIN_MODEL_ID = ')}${summaryFn('renderModelConfigFields')}${summaryFn('renderModelConfigForm')}${summaryFn('renderSummaryModelForm')}${summaryFn('renderAiSettingsExample')}${summaryFn('advanceAiSettingsExample')}${summaryFn('operateAiSettingsExample')}${summaryFn('renderAiSettingsTabs')}${summaryFn('currentProfile')}${summaryFn('profilePicker')}${summaryFn('renderAiServiceChoice')}${summaryFn('renderModelEditor')}${summaryFn('renderSummaryModelModal')}`,
   summaryContext,
 );
 // 设置预览使用固定会议数据，循环与手动采纳都只影响当前示例。
@@ -7038,11 +7042,9 @@ summaryContext.onboardingBuiltinProvider = true;
 let onboardingSummaryHtml = renderSummaryModal('built-in');
 assert.doesNotMatch(onboardingSummaryHtml, /data-summary-enabled|data-china-model-source/);
 assert.match(onboardingSummaryHtml, /name="provider" value="built-in"/);
-assert.match(
-  onboardingSummaryHtml,
-  /data-flow-select-choice="provider" data-value="built-in"[^>]*><span>本地模型<\/span>/,
-);
-assert.match(onboardingSummaryHtml, /data-flow-select-choice="provider" data-value="openai"/);
+assert.match(onboardingSummaryHtml, /class="model-editor"[^>]*popover="auto"/);
+assert.match(onboardingSummaryHtml, /name="ai-service-way" value="built-in" checked/);
+assert.match(onboardingSummaryHtml, /name="ai-service-way" value="online"/);
 assert.equal(summaryNodes['.modal-title h2'].textContent, 'AI 会议纪要');
 assert.equal(
   summaryNodes['.modal-title p'].textContent,
@@ -7221,7 +7223,8 @@ assert.match(summaryHtml, /name="model"[^>]*maxlength="128"/);
 assert.match(text(desktopMain), /model: z\.string\(\)\.trim\(\)\.min\(1\)\.max\(128\)/);
 assert.match(text(desktopMain), /keyLength: z\.number\(\)\.int\(\)\.positive\(\)\.max\(512\)/);
 summaryHtml = renderSummaryModal('openai');
-for (const id of providerIds) {
+assert.match(summaryHtml, /name="ai-service-way" value="online" checked/);
+for (const id of providerIds.filter((provider) => provider !== 'built-in')) {
   assert.match(
     summaryHtml,
     new RegExp(`data-flow-select-choice="provider" data-value="${id}"`),
@@ -8051,6 +8054,7 @@ summaryContext.summaryConfigDraft = {
   providers: {},
 };
 summaryContext.renderSummaryModelModal();
+assert.doesNotMatch(summaryNodes['.modal-body'].innerHTML, /class="model-editor"/);
 assert.match(summaryNodes['.modal-body'].innerHTML, /data-ai-settings-tab="summary-model"/);
 assert.match(summaryNodes['.modal-body'].innerHTML, /data-ai-settings-tab="ai-assist"/);
 assert.match(summaryNodes['.modal-body'].innerHTML, /name="model" value="qwen3.5-4b-q4km"/);
@@ -8514,6 +8518,7 @@ assert.doesNotMatch(
 {
   const restoredNodes = Array.from({ length: 500 }, liveElement);
   Object.assign(liveCacheContext, {
+    transcriptPolish: { liveText: (segment) => segment.text },
     breviaClient: { state: { meeting: null } },
     timer: undefined,
     clearInterval() {},
@@ -10921,6 +10926,7 @@ for (const eventFirst of [false, true]) {
       persisted++;
     },
     stopAiNoteForMeeting() {},
+    transcriptPolish: { stopLive() {} },
     dismissLiveCaptionUnavailable() {},
     resetAiNoteSuggestions() {},
     applyBackendDetail() {},

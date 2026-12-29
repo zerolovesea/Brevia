@@ -197,6 +197,7 @@ contextBridge.exposeInMainWorld('brevia', {
     dismiss: invoke('ai-note.dismiss'),
     reconfigure: invoke('ai-note.reconfigure'),
   },
+  polish: { generate: invoke('transcript.polish') },
   translation: { generate: invoke('translation.generate') },
   showItem: invoke('shell.showItem'),
   audioUrl: invoke('audio.url'),

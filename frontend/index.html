@@ -587,7 +587,13 @@
               ><div data-live-notes-root></div></section
             ><section class="live-captions" id="live-transcript-panel"
               ><header class="live-section-head"
-                ><p class="eyebrow"><span data-interface-icon="waveform"></span>实时转写</p></header
+                ><p class="eyebrow"><span data-interface-icon="waveform"></span>实时转写</p>
+                <button
+                  type="button"
+                  data-live-polish
+                  aria-haspopup="dialog"
+                  aria-expanded="false"
+                ></button></header
               ><div class="transcript-scroll" id="transcript-scroll"></div
               ><button
                 class="back-to-latest"
@@ -867,6 +873,7 @@
     <script src="./prompt-library.js"></script>
     <script src="./prompt-settings.js"></script>
     <script src="./hold-action.js"></script>
+    <script src="./transcript-polish.js"></script>
     <script src="./app.js"></script>
     <div id="mobile-dialog" data-mobile-page-state="intro" hidden>
       <div class="mobile-page-content">
