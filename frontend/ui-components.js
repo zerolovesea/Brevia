@@ -481,7 +481,7 @@ function renderTranscriptSegment({
   backlinks = '',
 }) {
   const timing =
-    Number.isFinite(startSeconds) && Number.isFinite(endSeconds)
+    time && Number.isFinite(startSeconds) && Number.isFinite(endSeconds)
       ? ` data-start="${startSeconds}" data-end="${endSeconds}"`
       : '';
   const overlap =
@@ -517,8 +517,8 @@ function renderTranscriptSegment({
     ...(!historical && (live || !showSpeaker) ? [['edit', 'edit', '编辑']] : []),
     ...(!historical ? [['speaker', 'person', '标记说话人']] : []),
     ['note', 'notes', '加入笔记'],
-    ['highlight', 'bookmark', '重点'],
-    ...(!historical ? [['profile', 'waveform', '添加到声纹库']] : []),
+    ...(time ? [['highlight', 'bookmark', '重点']] : []),
+    ...(!historical && timing ? [['profile', 'waveform', '添加到声纹库']] : []),
   ];
   const tools =
     segmentId && !textEditable
@@ -539,7 +539,8 @@ function renderTranscriptSegment({
     : showSpeaker && speaker.name
       ? speakerMenuTrigger(speaker, palette, 'segment-speaker')
       : '';
-  return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta"><time>${escapeHtml(time)}</time>${identity}${live ? overlap : ''}${signalBadge}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
+  const timestamp = time ? `<time>${escapeHtml(time)}</time>` : '';
+  return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta">${timestamp}${identity}${live ? overlap : ''}${signalBadge}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
 }
 function renderMeetingMenu({ title, status, deleted = false }, index) {
   const workspaceMenu =
@@ -2131,32 +2132,29 @@ function renderMeetingDetail() {
   const visibleEntries = d.transcriptSpeaker
     ? entries.filter((entry) => entry.speaker?.id === d.transcriptSpeaker)
     : entries;
-  let transcriptBody;
-  if (fulltextMode) {
-    transcriptBody = `<div class="refined-fulltext"><p class="eyebrow">${t(d.transcriptVersion === 'polished' ? '整理稿' : '精修全文')}</p><p class="refined-fulltext-hint">${t('经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。')}</p><div class="refined-fulltext-body">${visibleEntries.map((entry) => `<div data-segment-id="${escapeHtml(entry.segmentId)}">${speakerMenuTrigger(entry.speaker, palette, 'fulltext-speaker')}：${renderCorrectedTranscript(entry.text, '', entry.polishSource)}${evidenceLinks.get(entry.segmentId) || ''}</div>`).join('')}</div></div>`;
-  } else {
-    // 编辑态下用草稿覆盖后端文本，使并发刷新不会吞掉尚未保存的输入。
-    const draft = d.transcriptEditing ? d.transcriptDraft || {} : {};
-    transcriptBody = visibleEntries
-      .map((entry) => ({
-        ...entry,
-        palette,
-        text: draft[entry.segmentId] ?? entry.text,
-        backlinks: d.transcriptEditing ? '' : evidenceLinks.get(entry.segmentId) || '',
-        textEditable: Boolean(d.transcriptEditing),
-        historical:
-          d.transcriptVersion === 'polished' || (hasRefined && d.transcriptVersion === 'original'),
-        textModified: Boolean(
-          d.transcriptEditing &&
-            draft[entry.segmentId] !== undefined &&
-            String(draft[entry.segmentId]).trim() !== String(entry.text).trim(),
-        ),
-        textSaving: d.transcriptSaveState === 'saving',
-        textError: d.transcriptErrors?.[entry.segmentId] || '',
-      }))
-      .map(renderTranscriptSegment)
-      .join('');
-  }
+  // 编辑态下用草稿覆盖后端文本，使并发刷新不会吞掉尚未保存的输入。
+  const draft = d.transcriptEditing ? d.transcriptDraft || {} : {};
+  const transcriptBody = visibleEntries
+    .map((entry) => ({
+      ...entry,
+      palette,
+      // 无时间戳的模型也复用分段排版，不把后端的占位时间当作可定位的字幕。
+      time: fulltextMode ? '' : entry.time,
+      text: draft[entry.segmentId] ?? entry.text,
+      backlinks: d.transcriptEditing ? '' : evidenceLinks.get(entry.segmentId) || '',
+      textEditable: Boolean(d.transcriptEditing),
+      historical:
+        d.transcriptVersion === 'polished' || (hasRefined && d.transcriptVersion === 'original'),
+      textModified: Boolean(
+        d.transcriptEditing &&
+          draft[entry.segmentId] !== undefined &&
+          String(draft[entry.segmentId]).trim() !== String(entry.text).trim(),
+      ),
+      textSaving: d.transcriptSaveState === 'saving',
+      textError: d.transcriptErrors?.[entry.segmentId] || '',
+    }))
+    .map(renderTranscriptSegment)
+    .join('');
   const focusedField = document.activeElement?.closest?.('[data-segment-text]');
   const focusState =
     d.transcriptEditing && focusedField

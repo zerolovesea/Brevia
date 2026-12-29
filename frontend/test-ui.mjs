@@ -1586,6 +1586,20 @@ const liveSegment = componentContext.renderTranscriptSegment({
 assert.doesNotMatch(liveSegment, /data-segment-tool="(?:play|translate)"/);
 assert.match(liveSegment, /data-segment-id="live-1"/);
 assert.match(playableSegment, /data-segment-id="seg-1"/);
+const untimedSegment = componentContext.renderTranscriptSegment({
+  time: '',
+  startSeconds: 0,
+  endSeconds: 18,
+  speaker: { id: 'person-1', name: 'A' },
+  text: '第一句',
+  segmentId: 'seg-1',
+});
+assert.match(untimedSegment, /class="segment-speaker" data-speaker-menu="person-1"/);
+assert.match(untimedSegment, /class="segment-copy"><p>第一句<\/p>/);
+assert.doesNotMatch(
+  untimedSegment,
+  /<time|data-start=|data-end=|data-segment-tool="(?:play|highlight|profile)"/,
+);
 assert.doesNotMatch(
   componentContext.renderTranscriptSegment({
     time: '00:12',

@@ -11898,11 +11898,9 @@ function openSegmentContextMenu(meetingId, segmentId, x, y, segmentInfo) {
   contextMeetingId = meetingId;
   contextSegmentId = segmentId;
   contextSegment = segmentInfo || null;
-  const source = [
-    ...document.querySelectorAll(
-      '.view.active .segment[data-segment-id], .view.active .refined-fulltext-body [data-segment-id]',
-    ),
-  ].find((row) => row.dataset.segmentId === segmentId);
+  const source = [...document.querySelectorAll('.view.active .segment[data-segment-id]')].find(
+    (row) => row.dataset.segmentId === segmentId,
+  );
   const person = activeView === 'detail' && source?.querySelector('[data-speaker-menu]');
   const personItem = person
     ? `<button type="button" data-context-person="${escapeHtml(person.dataset.speakerMenu)}" aria-haspopup="menu">${interfaceIcon('person')}<span>${escapeHtml(t('说话人') + ' · ' + person.title)}</span>${interfaceIcon('chevron-right')}</button>`
@@ -11912,7 +11910,11 @@ function openSegmentContextMenu(meetingId, segmentId, x, y, segmentInfo) {
     (uiData.detail.transcriptVersion === 'polished' ||
       (uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original'))
   );
-  segmentContextMenu.innerHTML = `<button type="button" data-add-segment-note>${interfaceIcon('notes')}<span>${t('加入笔记')}</span></button>${canMark ? `<button type="button" data-open-segment-profile-menu>${interfaceIcon('waveform')}<span>${t('添加到声纹库')}</span></button><button type="button" data-mark-segment-speaker>${interfaceIcon('person')}<span>${t('标记说话人')}</span></button>` : ''}${personItem}${canMark ? `<button type="button" data-context-correction>${interfaceIcon('search')}<span>${t('替换此词…')}</span></button>` : ''}`;
+  const profileItem =
+    canMark && source?.hasAttribute('data-start')
+      ? `<button type="button" data-open-segment-profile-menu>${interfaceIcon('waveform')}<span>${t('添加到声纹库')}</span></button>`
+      : '';
+  segmentContextMenu.innerHTML = `<button type="button" data-add-segment-note>${interfaceIcon('notes')}<span>${t('加入笔记')}</span></button>${profileItem}${canMark ? `<button type="button" data-mark-segment-speaker>${interfaceIcon('person')}<span>${t('标记说话人')}</span></button>` : ''}${personItem}${canMark ? `<button type="button" data-context-correction>${interfaceIcon('search')}<span>${t('替换此词…')}</span></button>` : ''}`;
   segmentContextMenu.dataset.correctionQuery = source?.contains(window.getSelection()?.anchorNode)
     ? window.getSelection().toString()
     : '';
@@ -13857,8 +13859,6 @@ function filterDetailTranscript() {
     row.classList.toggle('is-search-match', match);
     if (match) matches.push(row);
   }
-  const fulltext = body?.querySelector('.refined-fulltext');
-  if (query && fulltext?.textContent.toLocaleLowerCase().includes(query)) matches.push(fulltext);
   const matched = matches.length;
   const result = transcript.querySelector('[data-transcript-results]');
   if (result) result.textContent = query ? `${matched}` : '';
@@ -13884,12 +13884,18 @@ function filterDetailTranscript() {
       next = document.createElement('button');
       next.setAttribute('type', 'button');
       next.className = 'transcript-search-result';
-      next.append(document.createElement('time'), document.createElement('span'));
+      next.append(document.createElement('span'));
       list.append(next);
     }
     const time = row.querySelector('time')?.textContent || '';
     const copy = row.querySelector('.segment-copy')?.textContent || row.textContent;
-    if (next.firstElementChild.textContent !== time) next.firstElementChild.textContent = time;
+    const stamp = next.querySelector('time');
+    if (!time) stamp?.remove();
+    else if (stamp?.textContent !== time) {
+      const label = stamp || document.createElement('time');
+      label.textContent = time;
+      if (!stamp) next.prepend(label);
+    }
     if (next.lastElementChild.textContent !== copy) next.lastElementChild.textContent = copy;
     transcriptResultRows.set(next, row);
     next = next.nextElementSibling;

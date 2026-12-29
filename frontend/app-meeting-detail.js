@@ -9,7 +9,7 @@ function renderSegmentData(segment, speakerNames, lookup) {
     ...new Set((segment.word_timestamps || []).flatMap((word) => word.overlap_speakers || [])),
   ];
   return {
-    time: formatMeetingTime(segment.start_ms),
+    time: Number.isFinite(segment.start_ms) ? formatMeetingTime(segment.start_ms) : '',
     seconds: Math.floor(segment.start_ms / 1000),
     startSeconds: segment.start_ms / 1000,
     endSeconds: segment.end_ms / 1000,

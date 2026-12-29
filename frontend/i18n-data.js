@@ -888,9 +888,6 @@
         '翻译：关': '翻译：关',
         '分享': '分享',
         '精修字幕': '精修字幕',
-        '精修全文': '精修全文',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。',
         '会议中没有记录笔记。': '会议中没有记录笔记。',
         '位参与者': '位参与者',
         '重新精修': '重新精修',
@@ -2191,9 +2188,6 @@
         '精修字幕': 'Refine captions',
         '查看原始转写': 'View original transcript',
         '查看精修字幕': 'View refined captions',
-        '精修全文': 'Full refined transcript',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          'A continuous transcript reworked by the post-meeting model. Because this model provides no timestamps, per-segment audio seeking is not supported.',
         '会议中没有记录笔记。': 'No notes were taken during the meeting.',
         '位参与者': 'participants',
         '重新精修': 'Re-refine',
@@ -3590,9 +3584,6 @@
         '精修字幕': 'Refinar subtítulos',
         '查看原始转写': 'Ver transcripción original',
         '查看精修字幕': 'Ver subtítulos refinados',
-        '精修全文': 'Transcripción refinada completa',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          'Una transcripción completa revisada por el modelo posterior a la reunión. Como este modelo no proporciona marcas de tiempo, no se admite la búsqueda de audio por segmento.',
         '会议中没有记录笔记。': 'No se tomaron notas durante la reunión.',
         '位参与者': 'participantes',
         '重新精修': 'Refinar de nuevo',
@@ -4996,9 +4987,6 @@
         '精修字幕': '字幕を精修',
         '查看原始转写': '元の文字起こしを見る',
         '查看精修字幕': '精修後の字幕を見る',
-        '精修全文': '精修済み全文',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          '会議後にモデルが整理した連続した文字起こしです。このモデルはタイムスタンプを提供しないため、文ごとの音声位置指定はできません。',
         '会议中没有记录笔记。': '会議中にメモはありませんでした。',
         '位参与者': '人の参加者',
         '重新精修': '再精修',
@@ -6377,9 +6365,6 @@
         '精修字幕': '자막 정제',
         '查看原始转写': '원본 전사 보기',
         '查看精修字幕': '정제된 자막 보기',
-        '精修全文': '정제된 전문',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          '회의 후 모델이 정리한 연속 전사 텍스트입니다. 이 모델은 타임스탬프를 제공하지 않으므로 문장별 오디오 위치 이동을 지원하지 않습니다.',
         '会议中没有记录笔记。': '회의 중 메모가 없습니다.',
         '位参与者': '명 참가자',
         '重新精修': '다시 정제',
@@ -7789,9 +7774,6 @@
         '精修字幕': 'Affiner les sous-titres',
         '查看原始转写': 'Voir la transcription originale',
         '查看精修字幕': 'Voir les sous-titres affinés',
-        '精修全文': 'Transcription affinée complète',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          'Une transcription continue retravaillée par le modèle après la réunion. Ce modèle ne fournissant pas d’horodatage, la recherche audio par segment n’est pas prise en charge.',
         '会议中没有记录笔记。': 'Aucune note n’a été prise pendant la réunion.',
         '位参与者': 'participants',
         '重新精修': 'Ré-affiner',
@@ -9216,9 +9198,6 @@
         '精修字幕': 'Untertitel nachbearbeiten',
         '查看原始转写': 'Originaltranskript anzeigen',
         '查看精修字幕': 'Nachbearbeitete Untertitel anzeigen',
-        '精修全文': 'Vollständiges nachbearbeitetes Transkript',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          'Ein fortlaufendes Transkript, das vom Modell nach der Besprechung überarbeitet wurde. Da dieses Modell keine Zeitstempel liefert, ist die Audio-Suche pro Segment nicht möglich.',
         '会议中没有记录笔记。': 'Während der Besprechung wurden keine Notizen erfasst.',
         '位参与者': 'Teilnehmer',
         '重新精修': 'Erneut nachbearbeiten',
@@ -10627,9 +10606,6 @@
         '精修字幕': 'Уточнить субтитры',
         '查看原始转写': 'Показать исходную расшифровку',
         '查看精修字幕': 'Показать обработанные субтитры',
-        '精修全文': 'Полный обработанный текст',
-        '经过会后模型整理后的完整转写文本。由于当前模型不提供时间戳，该版本不支持逐句音频定位。':
-          'Сплошной текст расшифровки, обработанный моделью после встречи. Поскольку эта модель не даёт временных меток, поиск по аудио по фрагментам не поддерживается.',
         '会议中没有记录笔记。': 'Во время встречи заметки не велись.',
         '位参与者': 'участников',
         '重新精修': 'Обработать заново',

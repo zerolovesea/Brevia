@@ -97,7 +97,7 @@ function refreshCorrectionHighlights() {
       ? '.detail-notes-content, [data-live-notes-root] .notes-editor, .correction-markdown-source'
       : state.scope === 'summary'
         ? '.summary-document'
-        : '.segment-copy > p, .refined-fulltext-body';
+        : '.segment-copy > p';
   const ranges = [
     ...document.querySelectorAll(`.view.active ${selector.split(', ').join(', .view.active ')}`),
   ]

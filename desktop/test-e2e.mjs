@@ -3857,10 +3857,10 @@ try {
       applyBackendDetail(meeting);
       const search=detail.querySelector('[data-transcript-search]');
       search.value='__no_matching_segment__'; search.dispatchEvent(new Event('input',{bubbles:true}));
-      const filtered=[...detail.querySelectorAll('.transcript-body .segment,.transcript-body .refined-fulltext')].every(row=>!row.hidden);
+      const filtered=[...detail.querySelectorAll('.transcript-body .segment')].every(row=>!row.hidden);
       const resultsPanel=detail.querySelector('.detail-search-results');
       const searchEmpty=!resultsPanel.hidden && resultsPanel.querySelectorAll('.transcript-search-result').length===0 && detail.querySelector('.notes').hidden;
-      const firstText=detail.querySelector('.segment-copy p,.refined-fulltext-body')?.textContent?.trim().slice(0,4)||'';
+      const firstText=detail.querySelector('.segment-copy p')?.textContent?.trim().slice(0,4)||'';
       search.value=firstText;search.dispatchEvent(new Event('input',{bubbles:true}));
       const mirrored=resultsPanel.querySelector('[data-transcript-search]').value===firstText && resultsPanel.querySelectorAll('.transcript-search-result').length>0;
       const closeSearch=resultsPanel.querySelector('[data-close-transcript-search]');
@@ -4308,6 +4308,25 @@ try {
           calls.push(payload);
           return {rows:[{id,source:text,text:'今天见。'}]};
         };
+        // 同一段精修稿和整理稿都沿用说话人分段布局。无对齐能力时忽略后端占位时间。
+        const sample={...meeting.segments[0], speaker:'sample', speaker_name:'Sam', start_ms:0, end_ms:1800, text:'今天见'};
+        let style;
+        for(const timed of [true,false]){
+          applyBackendDetail({...meeting, transcript_revision:1, transcript_model_id:timed?'qwen3-asr-0.6b-int8':'no-timestamps',
+            current_segments:[sample], polish:[{id:sample.id,text:'今天见。'}]});
+          for(const version of ['refined','polished']){
+            document.querySelector('[data-transcript-version='+version+']').click();
+            const row=finalTranscript.querySelector('.transcript-body .segment');
+            const avatar=row.querySelector('.speaker-avatar'), name=row.querySelector('.segment-speaker'), copy=row.querySelector('.segment-copy > p');
+            const metrics=[avatar.offsetWidth,avatar.offsetHeight,getComputedStyle(name).fontSize,getComputedStyle(copy).fontSize,getComputedStyle(copy).lineHeight].join();
+            style??=metrics;
+            if(!avatar.offsetWidth || style!==metrics || !name.matches('[data-speaker-menu]'))errors.push('inconsistent transcript layout '+version);
+            if(!!row.querySelector('time')!==timed || row.hasAttribute('data-start')!==timed || row.hasAttribute('data-end')!==timed ||
+              !!row.querySelector('[data-segment-tool=play]')!==timed || !!row.querySelector('[data-segment-tool=highlight]')!==timed)errors.push('incorrect transcript timing '+version);
+            if(!!copy.querySelector('.polish-change')!==(version==='polished')) errors.push('polish mark '+version);
+          }
+        }
+        document.querySelector('[data-transcript-version=refined]').click();
         applyBackendDetail({...meeting,polish:[{id:meeting.segments[0].id,text:'校对后。'}]});
         document.querySelector('[data-transcript-version=polished]').click();
         if (document.querySelector('.detail-content-status').textContent.trim() || document.querySelector('[data-copy-polish]') || document.querySelector('[data-edit-transcript]') ||

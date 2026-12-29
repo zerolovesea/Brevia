@@ -3773,6 +3773,9 @@ body {
   text-align: left;
   color: var(--color-text);
 }
+.transcript-search-result span:only-child {
+  grid-column: 1 / -1;
+}
 .transcript-search-result time {
   color: var(--color-text-muted);
 }

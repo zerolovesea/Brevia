@@ -2005,15 +2005,6 @@
   .transcript-panel {
     @apply flex min-h-0 min-w-0 flex-1 flex-col;
   }
-  .refined-fulltext {
-    @apply pt-5 pr-4;
-  }
-  .refined-fulltext-hint {
-    @apply mb-4 max-w-xl text-[12px] leading-6 text-[#767676];
-  }
-  .refined-fulltext-body {
-    @apply whitespace-pre-wrap text-[18px] leading-[1.65] text-(--color-text);
-  }
   #detail-view .player {
     @apply gap-5;
   }
@@ -2025,6 +2016,8 @@
   }
   #detail-view .final-transcript .segment-meta {
     @apply static flex items-baseline gap-1;
+  }
+  #detail-view .final-transcript .segment[data-start] .segment-meta {
     cursor: pointer;
   }
   #detail-view .final-transcript .segment-meta time {
@@ -3596,12 +3589,8 @@ html[data-theme="dark"] .back-to-latest {
 }
 html[data-theme="dark"] .detail-meta,
 html[data-theme="dark"] .detail-notes-empty,
-html[data-theme="dark"] .refine-state,
-html[data-theme="dark"] .refined-fulltext-hint {
+html[data-theme="dark"] .refine-state {
   color: #888;
-}
-html[data-theme="dark"] .refined-fulltext-body {
-  color: #f2f2f2;
 }
 html[data-theme="dark"] .tabbar-action {
   color: #777;

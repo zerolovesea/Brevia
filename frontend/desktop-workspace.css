@@ -3211,20 +3211,13 @@ html[data-theme="dark"] brevia-cause-tree [data-ink="3"] {
 #detail-view [data-speaker-menu]:is(:hover, :focus-visible, [aria-expanded="true"]) {
   background: var(--color-selected);
 }
-.summary-participant-person,
-.fulltext-speaker {
+.summary-participant-person {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.summary-participant-person {
   padding: 4px;
-}
-.fulltext-speaker .speaker-avatar {
-  width: 20px;
-  height: 20px;
 }
 .speaker-action-menu {
   width: max-content;
