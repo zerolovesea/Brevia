@@ -9888,6 +9888,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
       ),
     context,
   );
+  context.appActions = { isSegmentTranslationPending: context.isSegmentTranslationPending };
   const firstRequest = context.translateTranscriptSegment('a', 'first', 'en');
   await context.translateTranscriptSegment('a', 'first', 'en');
   const secondRequest = context.translateTranscriptSegment('a', 'second', 'en');
@@ -11521,7 +11522,7 @@ assert.equal(liveSpeakerContext.liveSegmentData.get('segment').text, 'Keep the t
   const context = {
     currentMeetingDetail: null,
     formatMeetingTime: () => '00:00',
-    isSegmentTranslationPending: () => false,
+    appActions: { isSegmentTranslationPending: () => false },
   };
   runInNewContext(
     source.slice(source.indexOf('function renderSegmentData('), source.indexOf('\n}\n') + 2),

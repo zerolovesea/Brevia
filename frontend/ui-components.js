@@ -514,6 +514,7 @@ function renderTranscriptSegment({
   replacementHighlight = '',
   polishSource,
   backlinks = '',
+  deferredTools,
 }) {
   const timing =
     time && Number.isFinite(startSeconds) && Number.isFinite(endSeconds)
@@ -559,16 +560,10 @@ function renderTranscriptSegment({
     ...(time ? [['highlight', 'bookmark', '重点']] : []),
     ...(!historical && timing ? [['profile', 'waveform', '添加到声纹库']] : []),
   ];
+  if (deferredTools && segmentId && !textEditable) deferredTools.set(segmentId, segmentToolActions);
   const tools =
     segmentId && !textEditable
-      ? `<div class="segment-tools" role="group" aria-label="${escapeHtml(t('字幕'))}">${segmentToolActions
-          .map(
-            ([action, icon, label]) =>
-              `<button type="button" data-segment-tool="${action}" title="${escapeHtml(t(action === 'translate' && translationPending ? '正在翻译字幕' : label))}" aria-label="${escapeHtml(t(action === 'translate' && translationPending ? '正在翻译字幕' : label))}"${action === 'speaker' ? ' aria-haspopup="dialog"' : ''}${action === 'play' ? ' aria-pressed="false"' : ''}${action === 'translate' && translationPending ? ' disabled aria-busy="true"' : ''}>${interfaceIcon(icon)}</button>`,
-          )
-          .join(
-            '',
-          )}<button class="segment-actions" data-segment-actions type="button" data-tooltip="${escapeHtml(t('更多'))}" aria-label="${escapeHtml(t('更多'))}" aria-haspopup="menu">${interfaceIcon('more')}</button></div>`
+      ? `<div class="segment-tools" role="group" aria-label="${escapeHtml(t('字幕'))}">${deferredTools ? '' : renderSegmentToolButtons(segmentToolActions, translationPending)}</div>`
       : '';
   const liveName = live
     ? escapeHtml(showSpeaker && speaker.name ? formatSpeakerName(speaker) : t('说话人'))
@@ -580,6 +575,17 @@ function renderTranscriptSegment({
       : '';
   const timestamp = time ? `<time>${escapeHtml(time)}</time>` : '';
   return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta">${timestamp}${identity}${live ? overlap : ''}${signalBadge}${polished?.original || ''}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
+}
+function renderSegmentToolButtons(segmentToolActions, translationPending) {
+  return `${segmentToolActions
+    .map(([action, icon, label]) => {
+      const busy = action === 'translate' && translationPending;
+      const title = escapeHtml(t(busy ? '正在翻译字幕' : label));
+      return `<button type="button" data-segment-tool="${action}" title="${title}" aria-label="${title}"${action === 'speaker' ? ' aria-haspopup="dialog"' : ''}${action === 'play' ? ' aria-pressed="false"' : ''}${busy ? ' disabled aria-busy="true"' : ''}>${interfaceIcon(icon)}</button>`;
+    })
+    .join(
+      '',
+    )}<button class="segment-actions" data-segment-actions type="button" data-tooltip="${escapeHtml(t('更多'))}" aria-label="${escapeHtml(t('更多'))}" aria-haspopup="menu">${interfaceIcon('more')}</button>`;
 }
 function renderMeetingMenu({ title, status, deleted = false }, index) {
   const workspaceMenu =
@@ -2132,6 +2138,44 @@ function resizeTranscriptFields() {
   fields.forEach((field, i) => (field.style.height = heights[i] + 'px'));
   return fields;
 }
+// 保留全文、时间戳和说话人，搜索、选区与播放定位都依赖这些节点。
+// 工具栏绝对定位，预留宽度不变，只在视口附近创建按钮和图标。
+let transcriptToolObserver;
+function observeTranscriptTools(body, actions) {
+  transcriptToolObserver?.disconnect();
+  transcriptToolObserver = null;
+  if (!actions?.size) return;
+  transcriptToolObserver = new IntersectionObserver(
+    (entries) => {
+      if (!body.isConnected) return;
+      let added = false;
+      for (const { target: row, isIntersecting } of entries) {
+        const bar = row.querySelector('.segment-tools');
+        if (!isIntersecting) {
+          if (
+            bar.firstChild &&
+            !row.matches(':focus-within, .has-segment-menu, .is-profile-source')
+          )
+            bar.replaceChildren();
+          continue;
+        }
+        if (bar.firstChild) continue;
+        const id = row.dataset.segmentId;
+        bar.innerHTML = renderSegmentToolButtons(
+          actions.get(id),
+          appActions.isSegmentTranslationPending(currentMeetingDetail?.id, id),
+        );
+        added = true;
+      }
+      if (added) appActions.syncSegmentPlaybackButtons();
+    },
+    { root: body, rootMargin: '400px 0px' },
+  );
+  body
+    .querySelectorAll('.segment-tools')
+    .forEach((bar) => transcriptToolObserver.observe(bar.parentElement));
+}
+
 /** 刷新选定会议的逐字稿、笔记和摘要面板。@returns {void} */
 function renderMeetingDetail() {
   document.querySelector('.speaker-action-menu:popover-open')?.hidePopover();
@@ -2173,10 +2217,15 @@ function renderMeetingDetail() {
     : entries;
   // 编辑态下用草稿覆盖后端文本，使并发刷新不会吞掉尚未保存的输入。
   const draft = d.transcriptEditing ? d.transcriptDraft || {} : {};
+  const deferredTools =
+    !d.transcriptEditing && visibleEntries.length > 32 && typeof IntersectionObserver === 'function'
+      ? new Map()
+      : null;
   const transcriptBody = visibleEntries
     .map((entry) => ({
       ...entry,
       palette,
+      deferredTools,
       // 无时间戳的模型也复用分段排版，不把后端的占位时间当作可定位的字幕。
       time: fulltextMode ? '' : entry.time,
       text: draft[entry.segmentId] ?? entry.text,
@@ -2222,6 +2271,7 @@ function renderMeetingDetail() {
   );
   reading.classList.toggle('has-cause-rail', Boolean(causeRail));
   reading.innerHTML = `${renderDetailTabbar()}<div class="detail-notes-panel" data-detail-panel="notes" id="detail-panel-notes" role="tabpanel" aria-labelledby="detail-tab-notes"${detailActiveTab !== 'notes' ? ' hidden' : ''}>${notesPanel}${!d.notesEditing && d.acceptedClaims?.length ? renderClaimGroups(d.acceptedClaims, true) : ''}</div><div class="detail-summary-panel" data-detail-panel="summary" id="detail-panel-summary" role="tabpanel" aria-labelledby="detail-tab-summary"${detailActiveTab !== 'summary' ? ' hidden' : ''}></div><div class="transcript-panel" data-detail-panel="transcript" id="detail-panel-transcript" role="tabpanel" aria-labelledby="detail-tab-transcript"${detailActiveTab !== 'transcript' ? ' hidden' : ''}><div class="transcript-body">${renderTranscriptSpeakerFilter(d)}${d.transcriptVersion !== 'polished' && typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail) : ''}${transcriptBody}</div></div>`;
+  observeTranscriptTools(reading.querySelector('.transcript-body'), deferredTools);
   reading.insertAdjacentHTML('beforeend', causeRail);
   if (railState) {
     reading.querySelectorAll('.detail-cause-rail details').forEach((card) => {

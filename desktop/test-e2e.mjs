@@ -3850,7 +3850,32 @@ try {
       if(roster().length!==9 || roster()[0].textContent!=='参会人'||!roster().at(-1).textContent.includes('9'))throw Error('latest transcript lost unregistered participants or included obsolete speakers');
       detail.querySelector('[data-transcript-version="original"]').click();
       const rawAvailable=!detail.querySelector('[data-transcript-version="original"]').disabled && uiData.detail.transcriptVersion==='original' && detail.querySelector('.transcript-body').textContent.includes('原始稿切换测试');
+      const rawRows=detail.querySelectorAll('.transcript-body .segment');
+      const firstRow=rawRows[0],lastRow=rawRows[rawRows.length-1];
+      const waitForTools=async row=>{
+        for(let i=0;i<30;i++){
+          if(row.querySelector('[data-segment-actions]'))return;
+          await new Promise(requestAnimationFrame);
+        }
+        throw Error('visible transcript row missing actions');
+      };
+      await waitForTools(firstRow);
+      if(rawRows.length!==raw.length || !lastRow.textContent.includes(raw.at(-1).text) || lastRow.querySelector('[data-segment-actions]'))throw Error('long transcript should retain all text and defer offscreen actions');
       if(roster().length!==78 || roster()[0].dataset.speakerMenu!=='raw-0' || detail.querySelector('.segment-tools [data-segment-tool="speaker"],.segment-tools [data-segment-tool="profile"]'))throw Error('historical transcript has wrong participants or writable identity');
+      lastRow.scrollIntoView({block:'center',behavior:'instant'});
+      await waitForTools(lastRow);
+      if(firstRow.querySelector('[data-segment-actions]') || lastRow.querySelector('[data-segment-tool="speaker"],[data-segment-tool="profile"]'))throw Error('offscreen tools retained or historical actions became writable');
+      const rawBody=detail.querySelector('.transcript-body'),rawTop=rawBody.scrollTop;
+      detail.querySelector('[data-detail-tab="notes"]').click();
+      await new Promise(requestAnimationFrame);
+      detail.querySelector('[data-detail-tab="transcript"]').click();
+      await waitForTools(lastRow);
+      if(rawTop<=0 || Math.abs(rawBody.scrollTop-rawTop)>1)throw Error('transcript tab lost its reading position');
+      const focusedAction=lastRow.querySelector('[data-segment-actions]');
+      focusedAction.focus();
+      firstRow.scrollIntoView({block:'center',behavior:'instant'});
+      await waitForTools(firstRow);
+      if(document.activeElement!==focusedAction)throw Error('scrolling discarded keyboard focus in transcript tools');
       if(segmentInfoFor(meeting.id,raw[0].id)?.text!==raw[0].text || detailSegmentFor(meeting.id,raw[0].id,true)?.speaker!==raw[0].speaker)throw Error('overlapping segment IDs resolve to the wrong version');
       detail.querySelector('[data-transcript-version="refined"]').click();
       if(roster().length!==9 || segmentInfoFor(meeting.id,refined[0].id)?.text!==refined[0].text)throw Error('refined transcript did not restore participants and current text');

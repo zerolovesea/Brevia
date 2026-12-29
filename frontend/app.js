@@ -13822,6 +13822,8 @@ finalTranscript.addEventListener('click', async (event) => {
   if (!tab) return;
   switchDetailDocument(tab.dataset.detailTab);
 });
+// WebKit 隐藏面板时会丢失滚动位置。只恢复同一份正文，切换会议或版本后自动失效。
+const transcriptScrollPositions = new WeakMap();
 function switchDetailDocument(target) {
   if (correctionPanelState && correctionPanelState.scope !== target) {
     if (correctionPanelState.saving) return false;
@@ -13829,6 +13831,9 @@ function switchDetailDocument(target) {
   }
   if (target === detailActiveTab) return true;
   finalTranscript.querySelector('.summary-template-workspace')?.dispatchEvent(new Event('cancel'));
+  const transcriptBody = finalTranscript.querySelector('.transcript-body');
+  if (detailActiveTab === 'transcript' && transcriptBody)
+    transcriptScrollPositions.set(transcriptBody, transcriptBody.scrollTop);
   detailActiveTab = target;
   setDetailLayoutMode(target === 'summary' ? 'summary' : 'transcript');
   // tabbar 的编辑动作跟随激活 tab（笔记 → 编辑笔记，字幕 → 逐句编辑字幕），
@@ -13846,6 +13851,8 @@ function switchDetailDocument(target) {
   syncDetailSummaryPanel();
   if (target === 'transcript' && uiData.detail.transcriptEditing) resizeTranscriptFields();
   filterDetailTranscript();
+  const top = transcriptScrollPositions.get(transcriptBody);
+  if (target === 'transcript' && top) transcriptBody.scrollTo({ top, behavior: 'instant' });
   BreviaMotion.enter(finalTranscript.querySelector(`[data-detail-panel="${target}"]`), 'tab');
   finalTranscript.querySelector(`[data-detail-tab="${target}"]`)?.focus({ preventScroll: true });
   return true;
@@ -14849,6 +14856,7 @@ appActions = {
   },
   updatePlayerControl,
   syncSegmentPlaybackButtons,
+  isSegmentTranslationPending,
   renderPlayerTime,
 };
 

@@ -35,7 +35,10 @@ function renderSegmentData(segment, speakerNames, lookup) {
       ? lookup.stale.has(segment.id)
       : Boolean(currentMeetingDetail?.correction?.stale_translations?.includes(segment.id)),
     translation: segment.translation,
-    translationPending: isSegmentTranslationPending(currentMeetingDetail?.id, segment.id),
+    translationPending: appActions.isSegmentTranslationPending(
+      currentMeetingDetail?.id,
+      segment.id,
+    ),
     // 旧分段只供回看；翻译接口始终处理当前稿，避免把已精修的旧段重新写入。
     translationAvailable: Boolean(
       current &&
