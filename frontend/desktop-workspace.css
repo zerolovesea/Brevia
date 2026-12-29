@@ -4352,7 +4352,8 @@ body .polish-form.ui-dialog-form textarea {
 }
 
 /* 标记不增加字间距，消除标记时段落仍按原位置换行。 */
-mark.polish-change {
+mark.polish-change,
+.polish-motion .polish-ink::before {
   color: inherit;
   background: color-mix(in srgb, var(--library-link) 10%, transparent);
   border-radius: 4px;
@@ -4388,14 +4389,32 @@ mark.polish-change:is(:hover, :focus-visible) {
 .segment.is-editing .polish-original {
   display: none;
 }
-mark.polish-change.is-leaving {
+.segment-copy > p:has(> .polish-motion) {
+  position: relative;
+  -webkit-text-fill-color: transparent;
+}
+.segment-copy > p:has(> .polish-motion) > mark {
   background: transparent;
+  text-decoration: none;
 }
-mark.polish-change.is-leaving > span {
-  display: none;
+.polish-motion {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-text-fill-color: currentColor;
 }
-mark.polish-change.is-leaving::before {
-  content: attr(data-before);
+.polish-motion > span {
+  position: absolute;
+  white-space: pre;
+}
+.polish-motion > span::before {
+  content: attr(data-ink);
+}
+.polish-motion .polish-wash {
+  mask-image: linear-gradient(100deg, #000 34%, rgb(0 0 0 / 75%) 46%, rgb(0 0 0 / 8%) 70%);
+  mask-size: 300% 100%;
+  mask-repeat: no-repeat;
 }
 .page-tooltip.polish-original-tooltip {
   max-width: min(360px, calc(100vw - 16px));

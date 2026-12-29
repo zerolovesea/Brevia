@@ -104,50 +104,202 @@ function renderPolishedTranscript(source, text) {
   return { html, original };
 }
 
-function updateLiveTranscriptText(row, text, source, { highlight, animate } = {}) {
+function updateLiveTranscriptText(row, text, source, { highlight } = {}) {
   const copy = row.querySelector('.segment-copy > p:not(.translation)');
   if (!copy) return;
   const polished = source !== text ? renderPolishedTranscript(source, text) : null;
-  const changed = copy.textContent !== text;
   copy.innerHTML = polished?.html ?? renderCorrectedTranscript(text, highlight);
   row.querySelector('.polish-original')?.remove();
   if (polished?.original)
     row.querySelector('.segment-meta')?.insertAdjacentHTML('beforeend', polished.original);
-  if (animate && polished && changed) animatePolishChanges(row);
 }
 
-// 只在收到新结果时播放。切换版本、重新打开会议和普通重绘不重播。
-function animatePolishChanges(root, previous, results) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) return;
-  const marks = [];
-  const bounds = root.getBoundingClientRect();
-  for (const mark of root.querySelectorAll('.polish-change')) {
-    const rect = mark.getBoundingClientRect();
-    if (
-      rect.bottom < Math.max(0, bounds.top) ||
-      rect.top > Math.min(innerHeight, bounds.bottom) ||
-      !rect.height
-    )
-      continue;
-    const id = mark.closest('[data-segment-id]')?.dataset.segmentId;
-    const hadPolish = previous?.has(id);
-    if (hadPolish && previous.get(id) === results.get(id)) continue;
-    marks.push({ mark, hadPolish });
+// 只测量视口内发生改动的段落。按正文的 UTF-16 偏移记录字形位置，不拆分真实文本节点。
+function polishLayout(copy) {
+  const box = copy.getBoundingClientRect();
+  const line = parseFloat(getComputedStyle(copy).lineHeight);
+  if (!box.width || !line || copy.textContent.length > 1200) return null;
+  const points = [];
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (let i = 0; i < node.length; i++) {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      const y = Math.floor((rect.top + rect.height / 2 - box.top) / line) * line;
+      points.push({ x: rect.left - box.left, y });
+    }
   }
-  for (const { mark, hadPolish } of marks) {
-    const enter = () => {
-      mark.classList.remove('is-leaving');
-      if (mark.isConnected)
-        mark.animate([{ opacity: 0.12 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
-    };
-    if (mark.dataset.before && !hadPolish) {
-      mark.classList.add('is-leaving');
-      const fade = mark.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 100,
-        easing: 'ease-in',
+  return { width: box.width, line, points };
+}
+
+function capturePolishRows(root, results) {
+  if (!root || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const bounds = root.getBoundingClientRect();
+  if (!bounds.height) return;
+  const visible = new Map();
+  for (const row of root.querySelectorAll('.segment[data-segment-id]')) {
+    const rect = row.getBoundingClientRect();
+    if (rect.top >= Math.min(innerHeight, bounds.bottom)) break;
+    if (!rect.height || rect.bottom <= Math.max(0, bounds.top)) continue;
+    const id = row.dataset.segmentId;
+    const copy = row.querySelector('.segment-copy > p:not(.translation)');
+    if (!copy) continue;
+    const text = copy.textContent;
+    const changed = results.has(id) && results.get(id) !== text;
+    visible.set(id, {
+      row,
+      copy,
+      top: rect.top,
+      text,
+      layout: changed ? polishLayout(copy) : null,
+    });
+  }
+  return visible;
+}
+
+const polishSlide = {
+  delay: 205,
+  duration: 620,
+  easing: 'cubic-bezier(.35,0,.18,1)',
+  fill: 'backwards',
+};
+
+// 一段相同的文字可能在不同位置折行。任一侧换行时切开，避免行尾的字横穿整段。
+function polishFragments(before, after) {
+  const parts = [];
+  let i = 0;
+  let j = 0;
+  function split(text, from, to, changed) {
+    let start = 0;
+    for (let k = 1; k <= text.length; k++) {
+      if (
+        k < text.length &&
+        (!from || from[i + k].y === from[i + start].y) &&
+        (!to || to[j + k].y === to[j + start].y)
+      )
+        continue;
+      const value = text.slice(start, k);
+      if (value.trim())
+        parts.push({ value, from: from?.[i + start], to: to?.[j + start], changed });
+      start = k;
+    }
+  }
+  for (const run of polishChanges(before.text, after.text)) {
+    if (run.before === run.after)
+      split(run.after, before.layout.points, after.layout.points, false);
+    else {
+      split(run.before, before.layout.points, null, true);
+      split(run.after, null, after.layout.points, true);
+    }
+    i += run.before.length;
+    j += run.after.length;
+  }
+  return parts;
+}
+
+// 正文始终是可搜索、可复制的最终稿。临时图层只用伪元素绘制过渡，不参与排版。
+function animatePolishText(before, after) {
+  const { copy, layout } = after;
+  const parts = polishFragments(before, after);
+  if (parts.length > 90) return false;
+  const layer = document.createElement('span');
+  layer.className = 'polish-motion';
+  layer.setAttribute('aria-hidden', 'true');
+  const animations = [];
+  function draw(value, at, changed) {
+    const piece = document.createElement('span');
+    piece.dataset.ink = value;
+    piece.style.left = at.x + 'px';
+    piece.style.top = at.y + 'px';
+    if (changed) piece.className = 'polish-ink';
+    layer.append(piece);
+    return piece;
+  }
+  function ink(value, at, entering, changed) {
+    const piece = draw(value, at, entering && changed);
+    const clear = { opacity: 1, filter: 'blur(0px)', maskPosition: '0% 0%' };
+    const washed = { opacity: 0, filter: 'blur(2.1px)', maskPosition: '100% 0%' };
+    if (changed) piece.classList.add('polish-wash');
+    const frames = changed ? [washed, clear] : [{ opacity: 0 }, { opacity: 1 }];
+    // 换行的字等行首腾出位置再显现，避免与仍在移动的文字重叠。
+    const timing = changed
+      ? { duration: entering ? 610 : 400, delay: entering ? 310 : 45 }
+      : { duration: entering ? 320 : 245, delay: entering ? 540 : 45 };
+    animations.push(
+      piece.animate(entering ? frames : frames.reverse(), {
+        ...timing,
+        easing: entering ? 'cubic-bezier(.24,0,.28,1)' : 'cubic-bezier(.44,0,.68,1)',
+        fill: 'both',
+      }),
+    );
+  }
+  for (const { value, from, to, changed } of parts) {
+    if (
+      from &&
+      to &&
+      Math.abs(from.x - to.x) < layout.width * 0.5 &&
+      Math.abs(from.y - to.y) <= layout.line
+    ) {
+      const piece = draw(value, to, false);
+      if (Math.abs(from.x - to.x) > 0.5 || from.y !== to.y) {
+        animations.push(
+          piece.animate(
+            [
+              { transform: `translate(${from.x - to.x}px, ${from.y - to.y}px)` },
+              { transform: 'translate(0,0)' },
+            ],
+            polishSlide,
+          ),
+        );
+      }
+    } else {
+      if (from) ink(value, from, false, changed);
+      if (to) ink(value, to, true, changed);
+    }
+  }
+  copy.append(layer);
+  const resize = new ResizeObserver(([entry]) => {
+    if (Math.abs(entry.contentRect.width - layout.width) > 1) layer.remove();
+  });
+  resize.observe(copy);
+  Promise.allSettled(animations.map((a) => a.finished)).then(() => {
+    resize.disconnect();
+    layer.remove();
+  });
+  return true;
+}
+
+function animatePolishChanges(root, previous) {
+  if (!previous?.size) return;
+  const current = capturePolishRows(
+    root,
+    new Map(Array.from(previous, ([id, row]) => [id, row.text])),
+  );
+  if (!current) return;
+  for (const [id, after] of current) {
+    const before = previous.get(id);
+    if (!before) continue;
+    const dy = before.top - after.top;
+    if (dy && Math.abs(dy) < 96)
+      after.row.animate(
+        [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(0)' }],
+        polishSlide,
+      );
+    if (before.text === after.text) continue;
+    const moved =
+      before.layout &&
+      after.layout &&
+      Math.abs(before.layout.width - after.layout.width) < 1 &&
+      animatePolishText(before, after);
+    for (const mark of after.row.querySelectorAll(moved ? '.polish-original' : '.polish-change'))
+      mark.animate([{ opacity: 0 }, { opacity: 1 }], {
+        delay: 250,
+        duration: 520,
+        easing: 'ease-out',
+        fill: 'backwards',
       });
-      fade.onfinish = fade.oncancel = enter;
-    } else enter();
   }
 }
 
@@ -201,18 +353,15 @@ const transcriptPolish = (() => {
           const detail = uiData.detail;
           const show = !detail.transcriptEditing && detailActiveTab === 'transcript';
           const previous =
-            show && detail.transcriptVersion === 'polished'
-              ? new Map(currentMeetingDetail.polish?.map((row) => [row.id, row.text]))
-              : null;
-          if (show) detail.transcriptVersion = 'polished';
-          applyBackendDetail(meeting);
-          const body = finalTranscript.querySelector('.transcript-body');
-          if (show && body && activeView === 'detail')
-            animatePolishChanges(
-              body,
-              previous,
+            show &&
+            activeView === 'detail' &&
+            capturePolishRows(
+              finalTranscript.querySelector('.transcript-body'),
               new Map(meeting.polish?.map((row) => [row.id, row.text])),
             );
+          if (show) detail.transcriptVersion = 'polished';
+          applyBackendDetail(meeting);
+          animatePolishChanges(finalTranscript.querySelector('.transcript-body'), previous);
         }
       }
       if (
@@ -244,7 +393,7 @@ const transcriptPolish = (() => {
   function paint(id, text, source = text) {
     const row = liveSegments.get(id);
     if (!row || correctionDraft?.segment.id === id) return;
-    updateLiveTranscriptText(row, text, source, { animate: true });
+    updateLiveTranscriptText(row, text, source);
     if (id === latestLiveSegmentId && floatingCaptionMode === 'live' && text.length <= 4000)
       window.brevia.floatingCaption?.update({
         segmentId: id,
@@ -277,6 +426,11 @@ const transcriptPolish = (() => {
       const result = await window.brevia.polish.generate({ ...session.payload, live_ids: ids });
       if (session !== live) return;
       if (result.configuration_required) throw new Error('configuration_required');
+      const scroll = document.querySelector('#transcript-scroll');
+      const previous = capturePolishRows(
+        scroll,
+        new Map(result.rows.map((row) => [row.id, row.text])),
+      );
       for (const row of result.rows) {
         const segment = liveSegmentData.get(row.id);
         if (segment?.text !== row.source) continue;
@@ -289,9 +443,9 @@ const transcriptPolish = (() => {
         !segmentSpeakerDraft &&
         correctionPanel.hidden
       ) {
-        const scroll = document.querySelector('#transcript-scroll');
         scroll.scrollTop = scroll.scrollHeight;
       }
+      animatePolishChanges(scroll, previous);
     } catch {
       if (session === live) {
         session.busy = false;

@@ -1497,6 +1497,25 @@ componentContext.t = (value) => value;
     renderPolishedTranscript('<b title="original">', '<img src=x onerror=alert(1)>').html,
     /<b |<img|title="original"/,
   );
+  // 新增两个字后，共同文本分别在旧行尾和新行尾切开，不能整段横跨两行。
+  const wrapped = (text) => ({
+    text,
+    layout: {
+      points: Array.from({ length: text.length }, (_, i) => ({ x: i % 4, y: Math.floor(i / 4) })),
+    },
+  });
+  const pieces = componentContext.polishFragments(
+    wrapped('今天确认范围'),
+    wrapped('今天一起确认范围'),
+  );
+  assert.deepEqual(
+    Array.from(pieces, (piece) => piece.value),
+    ['今天', '一起', '确认', '范围'],
+  );
+  assert.equal(pieces[1].from, undefined);
+  assert.equal(pieces[2].from.y, 0);
+  assert.equal(pieces[2].to.y, 1);
+  assert.equal(pieces[3].to.x, 2);
 }
 assert.doesNotMatch(
   componentContext.renderTranscriptSegment({

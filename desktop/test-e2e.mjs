@@ -4316,6 +4316,7 @@ try {
           const polished='今天我们见'+tail;
           applyBackendDetail({...meeting, transcript_revision:1, transcript_model_id:timed?'qwen3-asr-0.6b-int8':'no-timestamps',
             current_segments:[{...sample,text:text+tail}], polish:[{id:sample.id,text:polished}]});
+          let positions;
           for(const version of ['refined','polished']){
             document.querySelector('[data-transcript-version='+version+']').click();
             const row=finalTranscript.querySelector('.transcript-body .segment');
@@ -4327,7 +4328,21 @@ try {
               !!row.querySelector('[data-segment-tool=play]')!==timed || !!row.querySelector('[data-segment-tool=highlight]')!==timed)errors.push('incorrect transcript timing '+version);
             const originals = row.querySelectorAll('.segment-meta .polish-original');
             if (copy.querySelector('.polish-change') || originals.length !== Number(version==='polished')) errors.push('group deletions '+version);
+            if (copy.querySelector('.polish-motion')) errors.push('switching versions replayed motion');
+            const body=row.closest('.transcript-body');
+            if (timed && version==='refined') positions=capturePolishRows(body,new Map([[sample.id,polished]]));
             if (version==='polished') {
+              if (timed) {
+                animatePolishChanges(body,positions);
+                const layer=copy.querySelector('.polish-motion[aria-hidden=true]');
+                const moves=layer?.getAnimations({subtree:true}) || [];
+                const frames=moves.flatMap(a=>a.effect.getKeyframes());
+                if(!frames.some(f=>f.transform?.includes('translate')) || !frames.some(f=>f.filter?.includes('blur')) ||
+                  !moves.some(a=>a.effect.getTiming().duration>=500)) errors.push('missing text movement and ink fade');
+                moves.forEach(a=>a.finish());
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                if(copy.querySelector('.polish-motion')) errors.push('stale motion layer');
+              }
               if(copy.textContent!==polished || row.textContent.includes('呃')) errors.push('deletions leaked into transcript');
               originals[0].dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
               const tip=document.querySelector('.polish-original-tooltip:not([hidden])');
@@ -4393,8 +4408,13 @@ try {
         meetingActive=true;
         breviaClient.state.meeting=meeting;
         await showView('live');
-        const row = document.createElement('div');
+        const row = document.createElement('article');
+        row.className='segment';
+        row.dataset.segmentId=id;
         row.innerHTML='<div class="segment-meta"></div><div class="segment-copy"><p>'+text+'</p></div>';
+        const scroll=document.querySelector('#transcript-scroll');
+        scroll.append(row);
+        scroll.scrollTop=scroll.scrollHeight;
         liveSegments.set(id,row);
         liveSegmentData.set(id,{text});
         toggle.click();
@@ -4428,14 +4448,16 @@ try {
         await new Promise(resolve=>setTimeout(resolve,750));
         if (calls.length!==1 || calls[0].model!=='polish-test' || calls[0].glossary!=='global' || calls[0].instructions!=='保留语气' ||
             calls[0].live_ids.join()!==id || !row.querySelector('.polish-change[data-change=added]') || row.textContent!=='今天我们见。' ||
-            row.querySelectorAll('.segment-meta .polish-original').length!==1 || liveSegmentData.get(id).text!==text)
+            row.querySelectorAll('.segment-meta .polish-original').length!==1 || !row.querySelector('.polish-motion .polish-ink') ||
+            liveSegmentData.get(id).text!==text)
           errors.push('settled caption');
         toggle.click();
         document.querySelector('[data-stop-polish]').click();
-        if (row.textContent!==text || row.querySelector('.polish-change') || toggle.getAttribute('aria-pressed')!=='false') errors.push('restore');
+        if (row.textContent!==text || row.querySelector('.polish-change,.polish-motion') || toggle.getAttribute('aria-pressed')!=='false') errors.push('restore');
       } finally {
         document.querySelector('#detail-polish-panel:popover-open')?.hidePopover();
         transcriptPolish.stopLive();
+        liveSegments.get(id)?.remove();
         liveSegments.delete(id);
         liveSegmentData.delete(id);
         latestLiveSegmentId=last;
