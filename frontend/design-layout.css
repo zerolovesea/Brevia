@@ -3776,15 +3776,6 @@ body {
 .transcript-search-result time {
   color: var(--color-text-muted);
 }
-#detail-view .refine-state.is-done::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: var(--color-success);
-}
 #detail-view :is(.refine-menu, .detail-translation-menu) {
   position: fixed;
   max-width: calc(100vw - 24px);

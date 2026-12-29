@@ -4264,7 +4264,7 @@ try {
         if(!button||!icon||Math.abs(parseFloat(getComputedStyle(icon).width)-iconSize)>.1||button.getBoundingClientRect().height<31.5||button.getBoundingClientRect().height>36||!button.textContent.trim())errors.push(selector+': detail action geometry');
       }
       document.querySelector('[data-detail-tab=transcript]').click();
-      if(!document.querySelector('.refine-state.is-done[role=status]')||document.querySelector('.refine-state.is-done svg'))errors.push('legacy refined state');
+      if(document.querySelector('.detail-content-status').textContent.trim() || document.querySelector('.refine-state.is-done'))errors.push('unexpected refinement badge');
       const checkMenu=selector=>{
         const menu=document.querySelector(selector),r=menu.getBoundingClientRect();
         if(r.top<0||r.bottom>innerHeight+1||r.left<0||r.right>innerWidth+1||!menu.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))errors.push(selector+': menu clipped or occluded');
@@ -4310,7 +4310,7 @@ try {
         };
         applyBackendDetail({...meeting,polish:[{id:meeting.segments[0].id,text:'校对后。'}]});
         document.querySelector('[data-transcript-version=polished]').click();
-        if (document.querySelector('[data-copy-polish]') || document.querySelector('[data-edit-transcript]') ||
+        if (document.querySelector('.detail-content-status').textContent.trim() || document.querySelector('[data-copy-polish]') || document.querySelector('[data-edit-transcript]') ||
           !document.querySelector('.transcript-body').textContent.includes('校对后。')) errors.push('reading copy');
         const change=document.querySelector('.transcript-body .polish-change');
         if(!change?.dataset.before || !change.dataset.tooltip.includes(change.dataset.before)) errors.push('original phrase not preserved');

@@ -1949,10 +1949,6 @@ function renderRefineModelRow(options, selectedId) {
   if (!Array.isArray(options) || !options.length) return '';
   return `<label class="refine-menu-speakers" data-refine-model-row><span>${escapeHtml(t('识别模型'))}</span>${desktopSelect('refine-model', selectedId, options)}</label>`;
 }
-/** 「已精修」标签里的模型名后缀，让人一眼看出当前稿子由哪个模型产出。@param {object} d 详情数据。@returns {string} 后缀标记。 */
-function refineAppliedModelSuffix(d) {
-  return d.refinedModelAppliedName ? ` · ${escapeHtml(d.refinedModelAppliedName)}` : '';
-}
 /** 逐字稿专属操作；精修状态显示在当前文档的工具栏。 */
 function renderRefineStatus(d) {
   if (d.refineState === 'refining') return '';
@@ -2041,26 +2037,29 @@ function renderDetailTabbar() {
       ? `<span data-transcript-save-status>${saveState === 'unchanged' ? escapeHtml(t('未修改')) : renderSaveState(saveState)}</span>`
       : d.refineState === 'refining'
         ? `<span class="refine-state" role="status"><i class="loading-spinner" aria-hidden="true"></i>${t('正在精修')}</span>`
-        : d.hasRefined
-          ? `<span class="refine-state is-done" role="status" title="${escapeHtml(t('已精修'))}${refineAppliedModelSuffix(d)}">${t('已精修')}${refineAppliedModelSuffix(d)}</span>`
-          : '';
+        : '';
     if (editing)
       actions = `<button class="tabbar-action" data-transcript-cancel type="button"${busy ? ' disabled' : ''} aria-label="${t('取消')}">${interfaceIcon('close')}${t('取消')}</button><button class="tabbar-action is-save" data-transcript-save type="button"${busy ? ' disabled' : ''} aria-label="${t(saveState === 'failed' ? '重试' : '保存')}">${interfaceIcon('check')}${t(saveState === 'failed' ? '重试' : '保存')}</button>`;
-    else if (d.transcriptVersion === 'polished') {
-      if (d.refineState !== 'refining')
-        status = `<span class="refine-state is-done" role="status">${t('已润色')}${d.polishCount < d.transcript.length ? ' ' + d.polishCount + '/' + d.transcript.length + ' · ' + t('其余显示原文') : ''}</span>`;
-    }
-    // 精修重建段落时保持只读，历史原始稿和无时间戳全文沿用既有编辑边界。
+    // 整理稿、历史原始稿和无时间戳全文保持只读。
     else if (
       detailActiveTab === 'transcript' &&
       d.transcriptEditable &&
       d.refinedMode !== 'fulltext' &&
       d.refineState !== 'refining' &&
+      d.transcriptVersion !== 'polished' &&
       !(d.hasRefined && d.transcriptVersion === 'original')
     )
       actions = `<button class="tabbar-action" data-edit-transcript type="button" aria-label="${t('编辑')}">${interfaceIcon('edit')}${t('编辑')}</button>`;
-    if (!editing)
-      context = `<div class="transcript-versions">${d.polishCount ? `<button type="button" data-transcript-version="polished" aria-pressed="${d.transcriptVersion === 'polished'}">${t('整理稿')}</button>` : ''}${d.hasRefined ? `<button type="button" data-transcript-version="refined" aria-pressed="${d.transcriptVersion === 'refined'}">${t('精修')}</button>` : ''}<button type="button" data-transcript-version="original"${d.hasOriginalTranscript === false ? ' disabled' : ''} aria-pressed="${d.transcriptVersion !== 'polished' && (!d.hasRefined || d.transcriptVersion === 'original')}">${t('原始')}</button></div><label class="search">${interfaceIcon('search')}<input type="search" data-transcript-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(d.transcriptSearch || '')}" /></label><span data-transcript-results role="status"></span>${renderRefineStatus(d)}`;
+    if (!editing) {
+      const coverage =
+        d.polishCount && d.polishCount < d.transcript.length
+          ? ` title="${d.polishCount}/${d.transcript.length} · ${escapeHtml(t('其余显示原文'))}"`
+          : '';
+      const model = d.refinedModelAppliedName
+        ? ` title="${escapeHtml(d.refinedModelAppliedName)}"`
+        : '';
+      context = `<div class="transcript-versions">${d.polishCount ? `<button type="button" data-transcript-version="polished"${coverage} aria-pressed="${d.transcriptVersion === 'polished'}">${t('整理稿')}</button>` : ''}${d.hasRefined ? `<button type="button" data-transcript-version="refined"${model} aria-pressed="${d.transcriptVersion === 'refined'}">${t('精修')}</button>` : ''}<button type="button" data-transcript-version="original"${d.hasOriginalTranscript === false ? ' disabled' : ''} aria-pressed="${d.transcriptVersion !== 'polished' && (!d.hasRefined || d.transcriptVersion === 'original')}">${t('原始')}</button></div><label class="search">${interfaceIcon('search')}<input type="search" data-transcript-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(d.transcriptSearch || '')}" /></label><span data-transcript-results role="status"></span>${renderRefineStatus(d)}`;
+    }
   }
   const find =
     !editing && (scope !== 'transcript' || actions) && typeof correctionControls === 'function'

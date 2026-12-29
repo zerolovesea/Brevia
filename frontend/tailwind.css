@@ -1819,9 +1819,6 @@
     @apply text-[12px] text-[#767676];
     white-space: nowrap;
   }
-  .refine-state.is-done {
-    @apply text-(--color-success);
-  }
   .detail-icon-action {
     display: grid;
     width: 26px;

@@ -8289,11 +8289,23 @@ for (const hasRefined of [false, true]) {
       transcriptEditing: false,
       refinedModelAppliedName: 'FunASR Nano int8',
     });
-    assert.match(
-      detailTabbarContext.renderDetailTabbar(),
-      /已精修 · FunASR Nano int8/,
-      'the refined label names the model that produced it',
-    );
+    const toolbar = detailTabbarContext.renderDetailTabbar();
+    assert.doesNotMatch(toolbar, /refine-state is-done|已精修|已润色/);
+    assert.match(toolbar, /data-transcript-version="refined" title="FunASR Nano int8"/);
+    const previous = detailTabbarContext.uiData.detail;
+    detailTabbarContext.uiData.detail = {
+      ...previous,
+      transcriptVersion: 'polished',
+      transcript: [{}, {}],
+      polishCount: 1,
+      transcriptEditable: true,
+    };
+    const polished = detailTabbarContext.renderDetailTabbar();
+    assert.doesNotMatch(polished, /refine-state is-done|已精修|已润色|data-edit-transcript/);
+    assert.match(polished, /data-transcript-version="polished" title="1\/2 · 其余显示原文"/);
+    detailTabbarContext.uiData.detail.refineState = 'refining';
+    assert.match(detailTabbarContext.renderDetailTabbar(), /正在精修/);
+    detailTabbarContext.uiData.detail = previous;
   } else {
     assert.doesNotMatch(markup, /已精修 ·/, 'no applied-model suffix before the first refinement');
     assert.match(markup, /data-refine-action="start"/);
