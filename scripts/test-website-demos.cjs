@@ -822,6 +822,8 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       const identifying = doc.querySelector('.segment-speaker').textContent;
       seek(4800);
       const recognized = doc.querySelector('.segment-speaker').textContent;
+      const speakerAvatar = !!doc.querySelector('#transcript-scroll .speaker-avatar');
+      const polishLabel = doc.querySelector('[data-live-polish]').textContent.trim();
       const translated = !!doc.querySelector('#transcript-scroll .translation')?.textContent;
       seek(11000);
       const aiVisible = !doc.querySelector('[data-live-notes-root] [data-ai-suggestion]').hidden;
@@ -891,6 +893,8 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
         corrected,
         identifying,
         recognized,
+        speakerAvatar,
+        polishLabel,
         translationFollowsSource,
         translated,
         aiVisible,
@@ -915,6 +919,8 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       corrected: 'LLM',
       identifying: '识别中…',
       recognized: '林晓',
+      speakerAvatar: true,
+      polishLabel: 'AI 润色',
       translationFollowsSource: true,
       translated: true,
       aiVisible: true,

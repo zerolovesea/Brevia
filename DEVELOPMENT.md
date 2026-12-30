@@ -193,6 +193,8 @@ Swift 使用对应平台 CI 固定的 Xcode 自带的 `swift-format`（`xcrun sw
 
 README 使用同一命令生成的 `docs/assets/brevia-hero.gif`：白底动态点阵、50 fps、4 秒无缝循环；应用与手机资源保持静态。
 
+README 功能演示复用官网和桌面组件。运行 `npm run build` 并按上文构建手机演示，安装 Playwright Chromium、FFmpeg 和 ffprobe。运行 `node scripts/render-readme-demos.mjs polish` 生成中英文润色动图，末尾可加 `zh` 或 `en` 只生成一种语言。将 `polish` 换成 `live`、`summary`、`ai-notes`、`glossary` 或 `phone` 可单独更新其他动图，换成 `--screenshots` 可更新静态截图。润色示例使用固定的原话和校对结果，无需连接模型服务。
+
 官网导航使用独立的手绘版本 `website/assets/brevia-logo-handdrawn.svg`，其他入口沿用统一品牌图形。
 
 ### 代码书写

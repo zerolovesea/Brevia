@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <strong>Deutsch</strong> · <a href="README.ru.md">Русский</a></p>
 
-![Brevia](assets/showcase/desktop/en/live.gif)
+![Zweisprachige Live-Untertitel neben den Meetingnotizen](assets/showcase/desktop/en/live.gif)
 
 ## Download
 
@@ -43,9 +43,17 @@ Die Größe der Installationsdateien für jede Plattform finden Sie auf der Webs
 - Meetings in Arbeitsbereichen organisieren, Inhalte durchsuchen und als Markdown, TXT, JSON, SRT, DOCX, PDF oder WAV exportieren.
 - Vorhandene Audio- und Videodateien transkribieren, übersetzen und nach Sprechern auswerten – auch über einen lokalen Agenten.
 
+### KI-Korrektur
+
+Aktiviere die **KI-Korrektur** neben dem Live-Transkript. Die Untertitel erscheinen sofort. Die KI nutzt den Gesprächskontext und dein Glossar, um zum Beispiel „Fig ma“ in „Figma“ zu ändern. Modell und Glossar kannst du für die Korrektur separat wählen.
+
+Wähle nach dem Meeting **Transkript korrigieren**, um Füllwörter und Wiederholungen zu entfernen. Das Original bleibt erhalten. Fahre mit der Maus über ein markiertes Wort, um den ursprünglichen Wortlaut zu sehen. Das Sternsymbol neben dem Namen zeigt dir, was entfernt wurde.
+
+![KI-Korrektur aktivieren, „Fig ma“ zu „Figma“ korrigieren und entfernte Wörter prüfen](assets/showcase/desktop/en/polish.gif)
+
 ### Protokoll und Fischgrätendiagramm
 
-Aktiviere die KI-Überarbeitung während der Aufnahme oder erstelle danach eine überarbeitete Fassung. Fahre mit der Maus über eine Änderung, um den ursprünglichen Wortlaut zu sehen. Modell und Glossar lassen sich für die Überarbeitung separat wählen. Im Versionsverlauf kannst du frühere Transkripte ansehen und ältere Protokolle wiederherstellen. Mit einer integrierten Vorlage siehst du das erste Protokoll bereits während der Erstellung Abschnitt für Abschnitt.
+Im Versionsverlauf kannst du frühere Transkripte ansehen und ältere Protokolle wiederherstellen. Mit einer integrierten Vorlage siehst du das erste Protokoll bereits während der Erstellung Abschnitt für Abschnitt.
 
 ![Sitzungsprotokoll und Fischgrätendiagramm mit Verweis auf die Originalaufnahme](assets/showcase/desktop/en/summary.gif)
 

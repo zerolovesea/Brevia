@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <strong>Français</strong> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
-![Brevia](assets/showcase/desktop/en/live.gif)
+![Sous-titres bilingues en direct et notes de réunion](assets/showcase/desktop/en/live.gif)
 
 ## Télécharger
 
@@ -43,9 +43,17 @@ Le site indique la taille du fichier d’installation pour chaque plateforme. Le
 - Classez les réunions par espace de travail, recherchez leur contenu et exportez en Markdown, TXT, JSON, SRT, DOCX, PDF ou WAV.
 - Importez des fichiers audio ou vidéo pour les transcrire, les traduire et analyser les intervenants, y compris via un agent local.
 
+### Révision IA
+
+Activez **Révision IA** à côté de la transcription en direct. Les sous-titres s’affichent immédiatement. L’IA s’appuie ensuite sur le contexte et votre glossaire pour corriger « Fig ma » en « Figma », par exemple. Vous pouvez choisir un modèle et un glossaire propres à la révision.
+
+Après la réunion, sélectionnez **Créer la révision** pour supprimer les hésitations et les répétitions tout en conservant l’original. Survolez un mot surligné pour voir le mot d’origine ou l’étoile à côté du nom de la personne qui parle pour voir les passages supprimés.
+
+![Activation de la révision IA, correction de « Fig ma » en « Figma » et consultation des mots supprimés](assets/showcase/desktop/en/polish.gif)
+
 ### Compte rendu et diagramme en arêtes de poisson
 
-Activez la révision par IA pendant l’enregistrement ou générez une transcription révisée après la réunion. Survolez une modification pour lire le texte d’origine. Vous pouvez choisir le modèle et le glossaire de révision. L’historique permet de consulter les transcriptions précédentes et de restaurer un ancien compte rendu. Avec un modèle de document intégré, le premier compte rendu s’affiche section par section.
+L’historique permet de consulter les transcriptions précédentes et de restaurer un ancien compte rendu. Avec un modèle de document intégré, le premier compte rendu s’affiche section par section.
 
 ![Compte rendu et diagramme en arêtes de poisson avec renvoi à l’enregistrement](assets/showcase/desktop/en/summary.gif)
 

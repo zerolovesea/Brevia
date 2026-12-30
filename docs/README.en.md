@@ -11,7 +11,7 @@
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
-![Brevia](assets/showcase/desktop/en/live.gif)
+![Live bilingual captions alongside meeting notes](assets/showcase/desktop/en/live.gif)
 
 ## Download
 
@@ -41,13 +41,21 @@ The website lists the installer size for each platform. Download the language mo
 - **Speaker recognition.** See who said what, correct a name, and save a voice profile to recognize the same speaker next time.
 - **Fast transcription:** On an M4 Pro, Brevia transcribed a **66 min 40 s** recording in **3 min 33 s**.
 
+### AI polish
+
+Turn on **AI polish** next to the live transcript. Captions appear right away. AI then uses the conversation and your glossary to catch misheard terms, turning “Fig ma” into “Figma,” for example. You can choose a separate model and glossary for polishing.
+
+After the meeting, select **Polish transcript** to remove filler words and repetitions while keeping the original transcript. Hover over a highlighted word to see the original, or over the sparkle beside a speaker’s name to see what was removed.
+
+![Turning on AI polish, correcting “Fig ma” to “Figma” and reviewing removed words](assets/showcase/desktop/en/polish.gif)
+
 ### Minutes and fishbone diagrams
 
 Built-in templates group decisions, disagreements and next steps by topic and check them against the transcript. Choose whole-meeting or segmented processing separately for the built-in model and each online service. Use the cause diagram to check transcript quotes and replay the recording. Export the minutes and cause analysis separately. Filter the transcript by speaker or rename a speaker throughout one meeting.
 
 Choose the language for minutes separately in AI settings, including Arabic. Gemma 4 E4B is available as an optional download for local minutes. Save separate prompt templates for minutes, AI notes and translation. Preview AI suggestions before applying them.
 
-Turn on AI polishing during recording or generate a polished transcript afterward. Hover over a change to see the original wording. Choose a separate model and glossary for polishing. Use version history to compare transcript revisions or restore earlier minutes. When you first generate minutes with a built-in template, you can preview them section by section.
+Use version history to compare transcript revisions or restore earlier minutes. When you first generate minutes with a built-in template, you can preview them section by section.
 
 ![Meeting minutes beside a fishbone diagram with a source passage expanded](assets/showcase/desktop/en/summary.gif)
 

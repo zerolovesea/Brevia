@@ -42,6 +42,7 @@ const editingMeetingIndex = null;
       'summary-rules.js',
       'meeting-evidence.js',
       'transcript-corrections.js',
+      'transcript-polish.js',
       'glossary-markdown.js',
       'glossary.js',
       'desktop-mobile-preview.js',
@@ -387,6 +388,7 @@ const editingMeetingIndex = null;
         text,
         translation,
         segmentId: `demo-${i}`,
+        live: true,
       }),
     )
     .join('');

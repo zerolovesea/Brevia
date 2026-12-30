@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ja.md">日本語</a> · <strong>한국어</strong> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
-![Brevia](assets/showcase/desktop/en/live.gif)
+![실시간 이중 언어 자막과 회의 노트](assets/showcase/desktop/en/live.gif)
 
 ## 다운로드
 
@@ -43,9 +43,17 @@
 - 작업 공간과 검색으로 회의를 관리하고 Markdown, TXT, JSON, SRT, DOCX, PDF, WAV로 내보내세요.
 - 기존 음성·영상 파일을 가져와 전사, 번역, 화자 분석을 실행하거나 로컬 Agent에 맡기세요.
 
+### AI 교정
+
+녹음 중 실시간 전사 옆에서 **AI 교정**을 켜세요. 자막이 먼저 표시되고, AI가 대화의 맥락과 용어집을 참고해 “Fig ma”를 “Figma”로 고치는 등 잘못 인식된 단어를 바로잡습니다. 교정에 쓸 모델과 용어집은 따로 선택할 수 있습니다.
+
+회의 후 **교정본 생성**을 선택하면 원문을 보존하면서 불필요한 추임새와 반복을 덜어 냅니다. 강조된 단어에 마우스를 올리면 원래 단어가, 화자 이름 옆의 별 모양 아이콘에 올리면 삭제된 내용이 표시됩니다.
+
+![AI 교정을 켜고 “Fig ma”가 “Figma”로 바뀐 뒤 삭제된 단어를 확인하는 모습](assets/showcase/desktop/en/polish.gif)
+
 ### 회의록과 생선뼈 다이어그램
 
-녹음 중에 AI로 자막을 다듬거나 회의 후에 정리본을 만들 수 있습니다. 변경된 부분에 마우스를 올리면 원문이 표시됩니다. 다듬기에 사용할 모델과 용어집을 따로 선택할 수 있습니다. 버전 기록에서 이전 전사본을 확인하거나 과거 회의록을 복원할 수 있습니다. 기본 템플릿으로 회의록을 처음 생성하면 완성된 섹션부터 읽을 수 있습니다.
+버전 기록에서 이전 전사본을 확인하거나 과거 회의록을 복원할 수 있습니다. 기본 템플릿으로 회의록을 처음 생성하면 완성된 섹션부터 읽을 수 있습니다.
 
 ![회의록과 생선뼈 다이어그램에서 원래 발언 확인](assets/showcase/desktop/en/summary.gif)
 

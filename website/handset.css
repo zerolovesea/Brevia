@@ -60,7 +60,7 @@
 .pair-scene:not([data-step="scan"]) #mobile-pair-dialog {
   visibility: hidden;
 }
-.pair-scene:not([data-step="scan"]) {
+.pair-scene[data-step="start"] {
   background: rgb(250 250 250 / 65%);
 }
 

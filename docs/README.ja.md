@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <strong>日本語</strong> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
-![Brevia](assets/showcase/desktop/en/live.gif)
+![リアルタイムの対訳字幕と会議メモ](assets/showcase/desktop/en/live.gif)
 
 ## ダウンロード
 
@@ -43,9 +43,17 @@
 - ワークスペースで会議を整理し、全文検索。Markdown、TXT、JSON、SRT、DOCX、PDF、WAV に書き出し。
 - 既存の音声・動画を取り込み、文字起こし・翻訳・話者分析。ローカル Agent からの利用も可能。
 
+### AI 校正
+
+録音中にリアルタイム文字起こしの横にある **AI 校正** をオンにします。字幕はすぐに表示され、その後 AI が会話の流れと用語集をもとに「Fig ma」を「Figma」に直すなど、誤認識を修正します。校正用のモデルと用語集は個別に選べます。
+
+会議後に「**校正稿を作成**」を選ぶと、原文を残したまま、つなぎ言葉や不要な繰り返しを取り除けます。強調された単語にカーソルを合わせると元の表記を、話者名の横の星印に合わせると削除された部分を確認できます。
+
+![AI 校正をオンにして「Fig ma」を「Figma」に修正し、削除された言葉を確認する様子](assets/showcase/desktop/en/polish.gif)
+
 ### 議事録と特性要因図
 
-録音中に AI で字幕を整えたり、会議後に読みやすい原稿を作成したりできます。変更箇所にカーソルを合わせると元の発言が表示されます。文章の推敲に使うモデルと用語集は個別に選べます。履歴から文字起こしの各版を確認したり、以前の議事録を復元したりできます。内蔵テンプレートで初めて議事録を生成するときは、完成したセクションから順に読めます。
+履歴から文字起こしの各版を確認したり、以前の議事録を復元したりできます。内蔵テンプレートで初めて議事録を生成するときは、完成したセクションから順に読めます。
 
 ![議事録と特性要因図。タイムスタンプから元の発言を確認できます](assets/showcase/desktop/en/summary.gif)
 

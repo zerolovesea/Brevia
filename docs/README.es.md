@@ -11,7 +11,7 @@
 
 <p align="center"><a href="README.en.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <strong>Español</strong> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.ru.md">Русский</a></p>
 
-![Brevia](assets/showcase/desktop/en/live.gif)
+![Subtítulos bilingües en directo junto a las notas de la reunión](assets/showcase/desktop/en/live.gif)
 
 ## Descargar
 
@@ -43,9 +43,17 @@ El sitio web indica el tamaño del instalador para cada plataforma. Los modelos 
 - Organiza reuniones en espacios de trabajo, busca su contenido y exporta Markdown, TXT, JSON, SRT, DOCX, PDF o WAV.
 - Importa audio y vídeo para transcribir, traducir y analizar hablantes, también mediante tu agente local.
 
+### Pulir con IA
+
+Activa **Pulir con IA** junto a la transcripción en directo. Los subtítulos aparecen al instante. La IA usa el contexto de la conversación y tu glosario para corregir términos como «Fig ma» por «Figma». Puedes elegir un modelo y un glosario específicos para esta tarea.
+
+Después de la reunión, selecciona **Generar revisión** para eliminar muletillas y repeticiones sin perder el original. Pasa el cursor sobre una palabra resaltada para ver la original o sobre el icono de destello junto al nombre de quien habla para ver qué se ha eliminado.
+
+![Activar la revisión, corregir «Fig ma» por «Figma» y consultar las palabras eliminadas](assets/showcase/desktop/en/polish.gif)
+
 ### Acta y diagrama de espina de pescado
 
-Activa la revisión con IA durante la grabación o genera una transcripción revisada después. Pasa el cursor sobre un cambio para ver el original. Puedes elegir un modelo y un glosario para la revisión. El historial te permite consultar las distintas transcripciones y restaurar actas anteriores. Al generar el acta por primera vez con una plantilla integrada, puedes leerla por secciones.
+El historial te permite consultar las distintas transcripciones y restaurar actas anteriores. Al generar el acta por primera vez con una plantilla integrada, puedes leerla por secciones.
 
 ![Acta y diagrama de espina de pescado con referencias a la grabación](assets/showcase/desktop/en/summary.gif)
 
