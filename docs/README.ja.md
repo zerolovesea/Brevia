@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-インストーラーは Mac 版が約 43 MiB（45.5 MB）、Windows 版が約 38 MB です。言語モデルは別途ダウンロードします。
+各プラットフォームのインストーラーのサイズは公式サイトで確認できます。言語モデルは別途ダウンロードします。
 
 > Windows と Linux では CPU 版と NVIDIA CUDA 版を選択できます。文字起こしには macOS と Linux で MLX、Windows で sherpa-onnx を使用します。
 

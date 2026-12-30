@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-El instalador ocupa unos 43 MiB (45,5 MB) en Mac y 38 MB en Windows. Los modelos de idioma se descargan por separado.
+El sitio web indica el tamaño del instalador para cada plataforma. Los modelos de idioma se descargan por separado.
 
 > Windows y Linux ofrecen instaladores para CPU y NVIDIA CUDA. La transcripción utiliza MLX en macOS y Linux, y sherpa-onnx en Windows.
 

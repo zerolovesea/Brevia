@@ -33,7 +33,7 @@ Ubuntu 24.04 x86-64 桌面版提供 CPU 和 NVIDIA CUDA 两种 deb 构建，见 
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [官网](https://brevia.work)
 
-Mac 版安装包约 **43 MiB**（45.5 MB），Windows 版约 **38 MB**。首次使用时，按需要下载语言模型。
+官网列出了各平台的安装包大小。首次使用时，按需下载语言模型。
 
 > Windows 和 Linux 各提供 CPU 和 NVIDIA CUDA 两种安装包。macOS 与 Linux 使用 MLX 转写，Windows 使用 sherpa-onnx。
 

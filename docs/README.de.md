@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-Mac ca. 43 MiB (45,5 MB), Windows 38 MB. Sprachmodelle werden separat heruntergeladen.
+Die Größe der Installationsdateien für jede Plattform finden Sie auf der Website. Sprachmodelle werden separat heruntergeladen.
 
 > Für Windows und Linux stehen Installationspakete für CPU und NVIDIA CUDA bereit. Zur Transkription dient MLX unter macOS und Linux, unter Windows sherpa-onnx.
 

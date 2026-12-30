@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-Le programme d’installation pèse environ 43 Mio (45,5 Mo) sur Mac et 38 Mo sur Windows. Les modèles de langue se téléchargent séparément.
+Le site indique la taille du fichier d’installation pour chaque plateforme. Les modèles de langue se téléchargent séparément.
 
 > Windows et Linux proposent des paquets CPU et NVIDIA CUDA. La transcription utilise MLX sous macOS et Linux, et sherpa-onnx sous Windows.
 

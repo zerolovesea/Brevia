@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-Установщик для Mac занимает около 43 МиБ (45,5 МБ), для Windows — 38 МБ. Языковые модели загружаются отдельно.
+Размер установщика для каждой платформы указан на сайте. Языковые модели загружаются отдельно.
 
 > Для Windows и Linux доступны пакеты для CPU и NVIDIA CUDA. Для распознавания речи в macOS и Linux используется MLX, а в Windows — sherpa-onnx.
 

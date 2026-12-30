@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-설치 파일은 Mac용 약 43 MiB(45.5 MB), Windows용 약 38 MB입니다. 언어 모델은 별도로 다운로드합니다.
+공식 웹사이트에서 플랫폼별 설치 파일 크기를 확인할 수 있습니다. 언어 모델은 별도로 다운로드합니다.
 
 > Windows와 Linux는 CPU 및 NVIDIA CUDA 설치 패키지를 제공합니다. 녹취에는 macOS와 Linux에서 MLX를, Windows에서 sherpa-onnx를 사용합니다.
 

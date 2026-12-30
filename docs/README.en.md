@@ -31,7 +31,7 @@
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
-The Mac installer is about **43 MiB** (45.5 MB), and the Windows installer is **38 MB**. Download the language models you need on first use.
+The website lists the installer size for each platform. Download the language models you need on first use.
 
 > Windows and Linux offer CPU and NVIDIA CUDA installers. Transcription uses MLX on macOS and Linux, and sherpa-onnx on Windows.
 
