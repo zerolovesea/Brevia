@@ -45,6 +45,8 @@ Le programme d’installation pèse environ 43 Mio (45,5 Mo) sur Mac et 38 Mo su
 
 ### Compte rendu et diagramme en arêtes de poisson
 
+Activez la révision par IA pendant l’enregistrement ou générez une transcription révisée après la réunion. Survolez une modification pour lire le texte d’origine. Vous pouvez choisir le modèle et le glossaire de révision. L’historique permet de consulter les transcriptions précédentes et de restaurer un ancien compte rendu. Avec un modèle de document intégré, le premier compte rendu s’affiche section par section.
+
 ![Compte rendu et diagramme en arêtes de poisson avec renvoi à l’enregistrement](assets/showcase/desktop/en/summary.gif)
 
 Les modèles de compte rendu intégrés regroupent par sujet les décisions, les désaccords et les prochaines étapes, puis les vérifient dans la transcription. Choisissez un traitement en une fois ou par segments pour le modèle local et pour chaque service en ligne. Le diagramme des causes permet de vérifier les citations et de réécouter les interventions. Le compte rendu et l’analyse sont exportables séparément. Filtrez la transcription par intervenant ou modifiez son nom pour toute la réunion.

@@ -45,6 +45,8 @@ El instalador ocupa unos 43 MiB (45,5 MB) en Mac y 38 MB en Windows. Los modelos
 
 ### Acta y diagrama de espina de pescado
 
+Activa la revisión con IA durante la grabación o genera una transcripción revisada después. Pasa el cursor sobre un cambio para ver el original. Puedes elegir un modelo y un glosario para la revisión. El historial te permite consultar las distintas transcripciones y restaurar actas anteriores. Al generar el acta por primera vez con una plantilla integrada, puedes leerla por secciones.
+
 ![Acta y diagrama de espina de pescado con referencias a la grabación](assets/showcase/desktop/en/summary.gif)
 
 Las plantillas integradas agrupan las decisiones, los desacuerdos y los próximos pasos por tema y los contrastan con la transcripción. Puedes elegir si se procesa la reunión completa o por partes para el modelo local y para cada servicio en línea por separado. El diagrama de causas permite comprobar las citas y escuchar la grabación. El acta y el análisis se exportan por separado. Puedes filtrar la transcripción por hablante o cambiar su nombre en toda la reunión.

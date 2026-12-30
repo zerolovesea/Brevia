@@ -1,11 +1,11 @@
 # Brevia 项目文档
 
-macOS 和 Windows 原生桌面版的开发、模型接入、测试与发布见[开发者手册](../DEVELOPMENT.md)。
+macOS、Windows 和 Linux 原生桌面版的开发、模型接入、测试与发布见[开发者手册](../DEVELOPMENT.md)。
 
 | 用途                     | 文档                                                                                                                                                                                                          |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 产品介绍与下载           | [English](README.en.md) · [简体中文](../README.md) · [Español](README.es.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Русский](README.ru.md) |
-| 桌面录音与悬浮胶囊       | [桌面使用指南](README.desktop.md)                                                                                                                                                                             |
+| 桌面录音与悬浮胶囊       | [桌面使用指南](README.desktop.md) · [逐字稿润色](transcript-polish.md)                                                                                                                                        |
 | 本机 Agent / CLI / MCP   | [接口、设置权限、MCP 配置复制与调用示例](../DEVELOPMENT.md#本机-agent-接口)                                                                                                                                   |
 | 修改与检查规范           | [开发者手册](../DEVELOPMENT.md#协作与检查)                                                                                                                                                                    |
 | 手机开发、录音恢复与分发 | [手机开发指南](../mobile/README.md)                                                                                                                                                                           |

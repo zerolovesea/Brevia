@@ -45,6 +45,8 @@ Mac ca. 43 MiB (45,5 MB), Windows 38 MB. Sprachmodelle werden separat herunterge
 
 ### Protokoll und Fischgrätendiagramm
 
+Aktiviere die KI-Überarbeitung während der Aufnahme oder erstelle danach eine überarbeitete Fassung. Fahre mit der Maus über eine Änderung, um den ursprünglichen Wortlaut zu sehen. Modell und Glossar lassen sich für die Überarbeitung separat wählen. Im Versionsverlauf kannst du frühere Transkripte ansehen und ältere Protokolle wiederherstellen. Mit einer integrierten Vorlage siehst du das erste Protokoll bereits während der Erstellung Abschnitt für Abschnitt.
+
 ![Sitzungsprotokoll und Fischgrätendiagramm mit Verweis auf die Originalaufnahme](assets/showcase/desktop/en/summary.gif)
 
 Die integrierten Vorlagen ordnen Entscheidungen, offene Streitpunkte und nächste Schritte nach Themen und gleichen sie mit dem Transkript ab. Für das lokale Modell und jeden Onlinedienst lässt sich getrennt festlegen, ob das Meeting möglichst am Stück oder in Abschnitten verarbeitet wird. Über das Ursachendiagramm können Sie Aussagen im Transkript prüfen und anhören. Protokoll und Ursachenanalyse lassen sich getrennt exportieren. Sie können nach Sprechern filtern und Namen für eine ganze Besprechung ändern.

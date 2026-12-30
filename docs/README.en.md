@@ -1,6 +1,6 @@
 <h1 align="center"><img src="assets/brevia-hero.gif" width="100%" alt="Brevia" /></h1>
 
-<p align="center"><strong>Brevia 2.1 · Local AI meeting assistant</strong><br />Follow bilingual captions, capture decisions, and jump from meeting minutes back to the original conversation.</p>
+<p align="center"><strong>Brevia 2.2 · Local AI meeting assistant</strong><br />Follow bilingual captions, capture decisions, and jump from meeting minutes back to the original conversation.</p>
 
 <p align="center">
   <a href="https://github.com/zerolovesea/Brevia/releases/latest"><img src="https://img.shields.io/github/v/release/zerolovesea/Brevia?style=flat-square" alt="Latest release" /></a>
@@ -46,6 +46,8 @@ The Mac installer is about **43 MiB** (45.5 MB), and the Windows installer is **
 Built-in templates group decisions, disagreements and next steps by topic and check them against the transcript. Choose whole-meeting or segmented processing separately for the built-in model and each online service. Use the cause diagram to check transcript quotes and replay the recording. Export the minutes and cause analysis separately. Filter the transcript by speaker or rename a speaker throughout one meeting.
 
 Choose the language for minutes separately in AI settings, including Arabic. Gemma 4 E4B is available as an optional download for local minutes. Save separate prompt templates for minutes, AI notes and translation. Preview AI suggestions before applying them.
+
+Turn on AI polishing during recording or generate a polished transcript afterward. Hover over a change to see the original wording. Choose a separate model and glossary for polishing. Use version history to compare transcript revisions or restore earlier minutes. When you first generate minutes with a built-in template, you can preview them section by section.
 
 ![Meeting minutes beside a fishbone diagram with a source passage expanded](assets/showcase/desktop/en/summary.gif)
 

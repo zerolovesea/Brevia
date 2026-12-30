@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/assets/brevia-hero.gif" width="100%" alt="Brevia · 言录" /></h1>
 
-<p align="center"><strong>Brevia 2.1 · 本地 AI 会议助手</strong><br />会中看双语字幕、记下决定，会后从纪要回到每一句原话。</p>
+<p align="center"><strong>Brevia 2.2 · 本地 AI 会议助手</strong><br />会中看双语字幕、记下决定，会后从纪要回到每一句原话。</p>
 
 <p align="center">
   <a href="https://github.com/zerolovesea/Brevia/releases/latest"><img src="https://img.shields.io/github/v/release/zerolovesea/Brevia?style=flat-square" alt="Latest release" /></a>
@@ -48,6 +48,8 @@ Mac 版安装包约 **43 MiB**（45.5 MB），Windows 版约 **38 MB**。首次�
 内置模板按议题整理决定、分歧和后续条件，并逐项核对发言。内置模型与各在线服务可分别选择整场优先或分段整理。在右侧原因图核对字幕原话并回听录音。纪要和原因分析可以分别导出。逐字稿支持按说话人筛选，也可以一次修改该说话人在本场会议中的名字。
 
 可在 AI 设置中独立选择纪要语言，包括阿拉伯语。本地纪要支持按需下载 Gemma 4 E4B。会议纪要、AI 笔记和翻译可分别保存提示词模板，也可用 AI 优化并预览后再应用。
+
+录音时可以开启 AI 润色，会后也可以生成整理稿，悬停对照原话。润色可单独选择模型和术语库。用版本历史查看历次精修稿，或还原以前的会议纪要。首次使用内置模板生成纪要时，可以逐段预览。
 
 ![会议回看：左侧是纪要，右侧鱼骨图展开了结论对应的发言](docs/assets/showcase/desktop/zh/summary.gif)
 
