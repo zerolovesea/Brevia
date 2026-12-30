@@ -23,11 +23,11 @@
 | iPhone  | [App Store](https://apps.apple.com/app/id6819869442)                                                 | iOS 15+                      |
 | Android | [APK](https://modelscope.cn/models/zyaztec/brevia-release/resolve/master/android/Brevia-android.apk) | Android 7+                   |
 
-[download-mac]: https://github.com/zerolovesea/Brevia/releases/download/v2.1.5/Brevia-WebKit-2.1.5-arm64.dmg
-[download-windows]: https://github.com/zerolovesea/Brevia/releases/download/v2.1.5/Brevia-2.1.5-x64-setup.exe
-[download-windows-cuda]: https://github.com/zerolovesea/Brevia/releases/download/v2.1.5/Brevia-2.1.5-x64-cuda-setup.exe
-[download-linux-cpu]: https://github.com/zerolovesea/Brevia/releases/download/v2.1.5/Brevia-2.1.5-amd64-cpu.deb
-[download-linux-cuda]: https://github.com/zerolovesea/Brevia/releases/download/v2.1.5/Brevia-2.1.5-amd64-cuda.deb
+[download-mac]: https://github.com/zerolovesea/Brevia/releases/download/v2.2.1/Brevia-WebKit-2.2.1-arm64.dmg
+[download-windows]: https://github.com/zerolovesea/Brevia/releases/download/v2.2.1/Brevia-2.2.1-x64-setup.exe
+[download-windows-cuda]: https://github.com/zerolovesea/Brevia/releases/download/v2.2.1/Brevia-2.2.1-x64-cuda-setup.exe
+[download-linux-cpu]: https://github.com/zerolovesea/Brevia/releases/download/v2.2.1/Brevia-2.2.1-amd64-cpu.deb
+[download-linux-cuda]: https://github.com/zerolovesea/Brevia/releases/download/v2.2.1/Brevia-2.2.1-amd64-cuda.deb
 
 [GitHub Releases](https://github.com/zerolovesea/Brevia/releases) · [brevia.work](https://brevia.work)
 
