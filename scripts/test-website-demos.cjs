@@ -394,12 +394,13 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
           assert.equal(layout.opaque, true, 'Demo loops must never fade the entire app');
         }
         if (scene === 'summary') {
-          assert.equal(states[0].summary, undefined, 'Summary text is absent while the task runs');
+          assert.ok(states[0].summary.includes(locale === 'zh' ? '会议摘要' : 'Overview'));
           const generation = await win.evaluate(`(() => {
               return [500,1200,3000,5000,5300,8000,12500].map(time => {
                 productMotion.seek(time);
                 const task=document.querySelector('#summary-progress');
                 return {body:document.querySelector('.summary-body')?.innerText,
+                  preview:!!document.querySelector('.summary-body[data-summary-in-progress]'),
                   taskVisible:!task.hidden, inSidebar:!!task.closest('.sidebar #task-cards'),
                   progress:Number(task.querySelector('[role=progressbar]').getAttribute('aria-valuenow')),
                   step:task.dataset.stage, canGenerate:!!document.querySelector('[data-generate-summary]:not([disabled])'),
@@ -412,7 +413,7 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
           generation.slice(1, 4).forEach((state) => {
             assert.equal(state.taskVisible, true);
             assert.equal(state.inSidebar, true);
-            assert.equal(state.body, undefined, 'No partial summary before task completion');
+            assert.equal(state.preview, true, 'Draft stays in the preview until completion');
             assert.equal(state.canCopy, false);
             assert.equal(state.pending, true);
           });
@@ -424,6 +425,10 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
             generation.slice(1, 5).map((state) => state.step),
             ['summary.prepare', 'summary.generating', 'summary.saving', 'summary.complete'],
           );
+          assert.equal(generation[1].body, '');
+          assert.ok(generation[2].body.includes(locale === 'zh' ? '会议摘要' : 'Overview'));
+          assert.ok(generation[3].body.length > generation[2].body.length);
+          assert.equal(generation[4].preview, false);
           assert.equal(generation[4].progress, 100);
           assert.equal(generation[4].canCopy, true);
           assert.equal(generation[4].pending, false);
@@ -947,15 +952,21 @@ const temp = mkdtempSync(join(tmpdir(), 'brevia-demos-'));
       await agent.locator('.settings-navigation [aria-current=page]').innerText(),
       'Agent 与 MCP',
     );
-    assert.equal(
-      await win
-        .locator('.app-frame')
-        .evaluate(
-          (frame) =>
-            frame.contentDocument.querySelector('.window-bar').getBoundingClientRect().left,
-        ),
-      0,
-      'Settings toolbar spans the full app window',
+    assert.ok(
+      await previewFrame.evaluate((frame) => {
+        const rect = (selector) =>
+          frame.contentDocument.querySelector(selector).getBoundingClientRect();
+        const toolbar = rect('.window-bar');
+        const settings = rect('.agent-source');
+        const navigation = rect('.agent-source .preferences-navigation');
+        return (
+          navigation.width > 0 &&
+          navigation.right <= toolbar.left &&
+          Math.abs(toolbar.left - settings.left) < 1 &&
+          Math.abs(toolbar.right - settings.right) < 1
+        );
+      }),
+      'Settings toolbar and content share the workspace beside the navigation',
     );
     const prompt = await agent.locator('.agent-guide').innerText();
     await win.clock.runFor(1200);

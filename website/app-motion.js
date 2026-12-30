@@ -39,6 +39,7 @@ const editingMeetingIndex = null;
       'app-utils.js',
       'motion.js',
       'ui-components.js',
+      'summary-rules.js',
       'meeting-evidence.js',
       'transcript-corrections.js',
       'glossary-markdown.js',

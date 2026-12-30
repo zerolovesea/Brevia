@@ -560,10 +560,16 @@ window.detailActiveTab = 'summary';
     const complete = seconds >= 5.3;
     const progress = clamp((seconds - 0.9) / 4.4);
     const markdown = complete ? `# ${meeting}\n\n${summaryBlocks.join('\n\n')}` : '';
-    const html = renderMeetingSummary({ markdown, generating: started && !complete, participants });
+    const draft = summaryBlocks.slice(0, Math.floor(progress * summaryBlocks.length)).join('\n\n');
+    const summaryState = {
+      markdown,
+      generating: started && !complete,
+      progress: { draft_summary: { markdown: draft } },
+    };
+    const html = renderMeetingSummary({ ...summaryState, participants });
     if (rendered.get('summary') !== html) {
       rendered.set('summary', html);
-      uiData.detail.summary = { markdown, generating: started && !complete };
+      uiData.detail.summary = summaryState;
       stage.querySelector('#detail-view .detail-content-header').outerHTML = renderDetailTabbar();
       stage.querySelector('.detail-head .summary-participants')?.remove();
       stage.querySelector('[data-detail-panel="summary"]').replaceChildren();
