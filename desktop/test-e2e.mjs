@@ -5315,13 +5315,19 @@ try {
         libraryToggle.click();
         for(const [code,theme] of Object.keys(catalog).map(code=>[code,code==='zh'?'light':'dark'])){
           applyLanguage(code);applyTheme(theme);renderLiveModelControl();
-          await new Promise(resolve=>setTimeout(resolve,300));
-          const bar=document.querySelector('.live-control-bar'),r=bar.getBoundingClientRect();
+          const bar=document.querySelector('.live-control-bar');
+          await document.fonts.ready;
+          await new Promise(requestAnimationFrame);
+          // 侧栏布局和工具按钮的入场动画都会改变可视边界。等待实际动画，保留尺寸断言。
+          const animations=[...document.querySelector('.app-shell').getAnimations(),
+            ...document.querySelector('.library-panel').getAnimations(), ...bar.getAnimations({subtree:true})];
+          await Promise.allSettled(animations.filter(a=>a.effect.getComputedTiming().iterations!==Infinity).map(a=>a.finished));
+          const r=bar.getBoundingClientRect();
           const tools=[...bar.querySelectorAll('.live-caption-controls .icon-button')].filter(button=>button.getBoundingClientRect().width);
           const primary=bar.querySelector('.control-primary').getBoundingClientRect();
           const secondary=bar.querySelector('.control-secondary').getBoundingClientRect(),style=getComputedStyle(bar);
           if(style.gridTemplateColumns.split(' ').length!==2||Math.abs(secondary.left-r.left-bar.clientLeft-parseFloat(style.paddingLeft))>1||Math.abs(primary.right-r.right+bar.clientLeft+parseFloat(style.paddingRight))>1||Math.abs(primary.top+primary.height/2-secondary.top-secondary.height/2)>1)errors.push(code+': recording groups must align with both bar edges on one row');
-          for(const button of tools){const b=button.getBoundingClientRect();if(b.left<r.left||b.right>primary.left||b.bottom>r.bottom||b.width<32||!button.getAttribute('aria-label')||!button.querySelector('svg'))errors.push(code+': tool bounds/label');}
+          for(const button of tools){const b=button.getBoundingClientRect();if(b.left<r.left||b.right>primary.left||b.bottom>r.bottom||b.width<32||!button.getAttribute('aria-label')||!button.querySelector('svg'))errors.push(code+': tool bounds/label '+JSON.stringify({label:button.getAttribute('aria-label'),b,r,primary}));}
           if(bar.scrollWidth>bar.clientWidth+1||primary.right>r.right)errors.push(code+': toolbar overflow');
           let footerPosition;
           for(const withTask of [false,true]){

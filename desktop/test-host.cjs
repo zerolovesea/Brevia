@@ -10,6 +10,7 @@ const { build } = require('esbuild');
 const root = path.resolve(__dirname, '..');
 const resources = path.join(process.env.BREVIA_DATA_DIR, 'test-resources');
 const views = new Map(),
+  windowChanges = new Map(),
   pending = new Map(),
   media = new Map();
 let sequence = 0,
@@ -104,7 +105,21 @@ const server = http.createServer((request, response) => {
         .end(data);
   });
 });
+// 同一窗口必须装好 Playwright 绑定后才能关闭，避免异步注册落到已销毁的页面。
 async function native(method, args) {
+  if (method !== 'window.create' && method !== 'window.close') return performNative(method, args);
+  const previous = windowChanges.get(args.label);
+  const change = Promise.resolve(previous)
+    .catch(() => {})
+    .then(() => performNative(method, args));
+  windowChanges.set(args.label, change);
+  try {
+    return await change;
+  } finally {
+    if (windowChanges.get(args.label) === change) windowChanges.delete(args.label);
+  }
+}
+async function performNative(method, args) {
   const view = views.get(args?.label);
   if (method === 'window.create') {
     const page = await context.newPage();
@@ -144,7 +159,9 @@ async function native(method, args) {
       { platform: process.platform, bridge },
     );
     page.on('load', () => write({ host: 'window.loaded', label: args.label }));
-    page.on('close', () => views.delete(args.label));
+    page.on('close', () => {
+      if (views.get(args.label) === page) views.delete(args.label);
+    });
     const url = new URL(`/frontend/${args.page}`, `http://127.0.0.1:${server.address().port}`);
     for (const [key, value] of Object.entries(args.query || {})) url.searchParams.set(key, value);
     await page.goto(url.href);
@@ -222,6 +239,7 @@ async function stop() {
   }
   pending.clear();
   control?.stdin.end();
+  await Promise.allSettled(windowChanges.values());
   await context?.close();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
