@@ -1143,6 +1143,12 @@ const configDir = await mkdtemp(path.join(tmpdir(), 'brevia-summary-config-'));
 const configFile = path.join(configDir, 'summary-models.json');
 const polishFile = path.join(configDir, 'polish-models.json');
 const aiConfigFile = path.join(configDir, 'ai-assist.json');
+const providerSecurity = [
+  sourceFn('providerEntries'),
+  sourceFn('matchesProviderKey'),
+  sourceFn('savedConnections'),
+  asyncFn('providerSecret'),
+].join('\n');
 const configContext = {
   ...require('../frontend/summary-providers.js'),
   endpointUrl: require('../macos/backend/llm-client.cjs').endpointUrl,
@@ -1229,6 +1235,7 @@ assert.deepEqual(
       sourceStatement('const scenarioText = '),
       sourceStatement('const summarySnapshot = '),
       sourceStatement('const summaryGeneration = '),
+      providerSecurity,
       asyncFn('requestSummaryGeneration'),
       asyncFn('generateMobileSummary'),
       mainSource.slice(
@@ -1317,7 +1324,16 @@ assert.deepEqual(
   await assert.rejects(generateMobile({ ...payload, consent: false }), { status: 409 });
   await assert.rejects(generate(null, { ...request, consent: false }));
   await assert.rejects(generate(null, { ...request, endpoint: undefined }));
-  assert.deepEqual(keys, [], '未授权或缺少在线地址时不能读取凭据');
+  for (const change of [
+    { endpoint: 'https://changed.test/v1' },
+    { provider: 'custom-openai' },
+    { format: 'openai' },
+  ])
+    assert.equal((await generate(null, { ...request, ...change })).configuration_required, true);
+  assert.deepEqual(keys, [], '未授权或连接不匹配时不能读取凭据');
+  await configContext.writeSummaryConfig({ ...config, providers: {} });
+  assert.equal((await generate(null, { ...request, model: 'another' })).api_key, 'test-key');
+
   assert.equal(
     (await generate(null, { ...request, key_reference: 'unknown' })).configuration_required,
     true,
@@ -1459,6 +1475,30 @@ this.saveCredentials = (payload, save) => saveProviderConfig(payload, summaryCon
   configContext,
 );
 const secretFile = path.join(configDir, 'secrets', 'summary-1.key');
+const changedService = structuredClone(storedConfig);
+changedService.providers[changedService.provider].endpoint = 'https://changed.test/v1';
+await writeConfig(storedConfig);
+await assert.rejects(
+  configContext.saveCredentials(changedService, configContext.writeSummaryConfig),
+  /authentication/,
+);
+await assert.rejects(
+  configContext.saveCredentials(
+    {
+      ...storedConfig,
+      apiKey: 'draft',
+      profiles: [
+        {
+          name: 'Other',
+          provider: changedService.provider,
+          entry: changedService.providers[changedService.provider],
+        },
+      ],
+    },
+    configContext.writeSummaryConfig,
+  ),
+  /authentication/,
+);
 const unsafeService = structuredClone(storedConfig);
 unsafeService.providers[unsafeService.provider].endpoint = 'http://remote.test/v1';
 const disabledService = { ...unsafeService, enabled: false };
@@ -1475,7 +1515,16 @@ const disabledService = { ...unsafeService, enabled: false };
   const rejected = assert.rejects(invalid, { code: 'error.llm_https' });
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(attempts, [], '读取旧配置期间不可越过前一次保存');
-  gate.resolve(unsafeService);
+  gate.resolve({
+    ...unsafeService,
+    profiles: [
+      {
+        name: 'Trusted',
+        provider: storedConfig.provider,
+        entry: storedConfig.providers[storedConfig.provider],
+      },
+    ],
+  });
   await Promise.all([disable, rejected, enable]);
   assert.deepEqual(attempts, [false, true], '保存失败后按原提交顺序继续写入');
 }
@@ -2064,10 +2113,12 @@ assert.equal(unavailableLocations.recordingsManaged, true);
   const sender = {};
   const z = require('zod').z;
   runInNewContext(
-    mainSource.slice(
-      mainSource.indexOf('  async function onlineServiceConnection('),
-      mainSource.indexOf("  handleIpc('summary.generate'"),
-    ),
+    providerSecurity +
+      '\n' +
+      mainSource.slice(
+        mainSource.indexOf('  async function onlineServiceConnection('),
+        mainSource.indexOf("  handleIpc('summary.generate'"),
+      ),
     {
       z,
       Date,

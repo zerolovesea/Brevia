@@ -474,25 +474,12 @@ const summaryConfig = z.object({
   providers: z.partialRecord(z.enum(summaryProviderIds), summaryProviderEntry),
 });
 // 实时 AI 辅助笔记：api_key 由 key_reference 在主进程解析。
-const aiNoteStart = z
-  .object({
-    meeting_id: z.string().uuid(),
-    provider: z.string().trim().min(1),
-    endpoint: z.string().url().optional(),
-    model: z.string().trim().min(1),
-    format: z.enum(['openai', 'claude']).optional(),
-    key_reference: z
-      .string()
-      .regex(/^[a-zA-Z0-9_-]{1,64}$/)
-      .optional(),
-    proactivity: z.enum(['quiet', 'assist', 'auto']).default('assist'),
-    language: z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']).default('zh'),
-    scenario: scenarioText,
-  })
-  .refine(({ provider, endpoint }) => !requiresEndpoint(provider) || Boolean(endpoint), {
-    message: 'Endpoint is required for remote providers',
-    path: ['endpoint'],
-  });
+const aiNoteStart = llmRequest.safeExtend({
+  ...id.shape,
+  proactivity: z.enum(['quiet', 'assist', 'auto']).default('assist'),
+  language: z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru']).default('zh'),
+  scenario: scenarioText,
+});
 const aiNoteTyping = z.object({
   meeting_id: z.string().uuid(),
   typing: z.boolean(),
@@ -1228,26 +1215,72 @@ function providerConfigWriter(schema, read, save) {
   };
 }
 
+// 常用配置与当前连接共用校验。同一服务可以切换模型，密钥不能随表单换到其他服务。
+function providerEntries(config) {
+  return [
+    ...Object.entries(config?.providers ?? {}).map(([provider, entry]) => ({ provider, entry })),
+    ...(config?.profiles ?? []),
+  ];
+}
+function matchesProviderKey(saved, request) {
+  return Boolean(
+    request.keyReference &&
+      saved?.keyReference === request.keyReference &&
+      saved.provider === request.provider &&
+      saved.endpoint === request.endpoint &&
+      saved.format === request.format,
+  );
+}
+function savedConnections(config) {
+  return providerEntries(config)
+    .map(({ provider, entry }) =>
+      configuredProviderConnection({ provider, providers: { [provider]: entry } }),
+    )
+    .filter((value) => value?.keyReference);
+}
+async function providerSecret(request, ...readers) {
+  if (isBuiltInProvider(request.provider)) return '';
+  endpointUrl(request.endpoint);
+  if (!request.key_reference) return '';
+  const binding = { ...request, keyReference: request.key_reference };
+  for (const read of readers) {
+    if (savedConnections(await read()).some((saved) => matchesProviderKey(saved, binding)))
+      return getSecret(request.key_reference);
+  }
+  return '';
+}
+
 async function saveProviderConfig(payload, schema, read, save) {
   const config = schema.parse(payload);
-  const endpoints = (value) =>
-    new Set(
-      [
-        ...Object.values(value?.providers ?? {}).map((entry) => entry.endpoint),
-        ...(value?.profiles ?? []).map(({ entry }) => entry.endpoint),
-      ].filter(Boolean),
-    );
+  const entries = providerEntries(config);
+  const previous = await read();
   const active = config.providers[config.provider]?.endpoint;
-  let previous;
-  for (const endpoint of endpoints(config)) {
+  for (const {
+    entry: { endpoint },
+  } of entries) {
+    if (!endpoint) continue;
     try {
       endpointUrl(endpoint);
     } catch (error) {
       // 允许停用或切离已有的旧服务，禁止新增、启用或为其写入密钥。
       if (endpoint === active && (config.enabled || payload.apiKey !== undefined)) throw error;
-      previous ??= endpoints(await read());
-      if (!previous.has(endpoint)) throw error;
+      if (!providerEntries(previous).some(({ entry }) => entry.endpoint === endpoint)) throw error;
     }
+  }
+  const trusted = savedConnections(previous);
+  // 润色首次配置、旧版笔记和引导允许复用已确认的纪要连接。
+  if (read !== readSummaryConfig) trusted.push(...savedConnections(await readSummaryConfig()));
+  const fresh = payload.apiKey === undefined ? null : configuredProviderConnection(config);
+  const requested = savedConnections(config);
+  if (requested.length !== entries.filter(({ entry }) => entry.keyReference).length)
+    throw new Error('error.summary.authentication');
+  for (const service of requested) {
+    if (
+      fresh?.keyReference === service.keyReference
+        ? !matchesProviderKey(fresh, service)
+        : !trusted.some((saved) => matchesProviderKey(saved, service))
+    )
+      throw new Error('error.summary.authentication');
   }
   if (payload.apiKey === undefined) {
     await save(config);
@@ -1312,10 +1345,10 @@ async function writeSummaryConfig(config, file = summaryConfigPath()) {
 const readPolishConfig = () => readSummaryConfig(polishConfigPath());
 
 async function requestSummaryGeneration(payload, source) {
-  const { key_reference, ...options } = summaryGeneration.parse(payload);
-  const local = isBuiltInProvider(options.provider);
-  const api_key = local ? '' : await getSecret(key_reference);
-  if (!local && !api_key) return { configuration_required: true };
+  const request = summaryGeneration.parse(payload);
+  const api_key = await providerSecret(request, readSummaryConfig);
+  const { key_reference, ...options } = request;
+  if (!isBuiltInProvider(options.provider) && !api_key) return { configuration_required: true };
   return worker.request('summary.generate', {
     ...options,
     api_key,
@@ -2033,14 +2066,10 @@ function registerIpc() {
   });
   const mention = z.object({ meeting_id: z.string().uuid(), original: termText });
   handleIpc('glossary.review', async (_, payload) => {
-    const value = mention
-      .extend({ ...llmRequest.shape, consent: z.literal(true) })
-      .refine(({ provider, endpoint }) => !requiresEndpoint(provider) || Boolean(endpoint), {
-        message: 'Endpoint is required for remote providers',
-        path: ['endpoint'],
-      })
+    const value = llmRequest
+      .safeExtend({ ...mention.shape, consent: z.literal(true) })
       .parse(payload);
-    const api_key = await getSecret(value.key_reference);
+    const api_key = await providerSecret(value, readSummaryConfig);
     if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
     return worker.request('glossary.review', { ...value, api_key });
   });
@@ -2419,25 +2448,9 @@ function registerIpc() {
     if (!summaryProviderIds.includes(value.provider) || isBuiltInProvider(value.provider))
       throw new Error('Online provider required');
     endpointUrl(value.endpoint);
-    if (!value.apiKey) {
-      const configs = await Promise.all([
-        readSummaryConfig(),
-        readAiAssistConfig(),
-        readPolishConfig(),
-      ]);
-      const trusted = configs.some((config) => {
-        if (!config) return false;
-        const saved = configuredProviderConnection({ ...config, provider: value.provider });
-        return (
-          value.key_reference &&
-          saved?.keyReference === value.key_reference &&
-          saved.endpoint === value.endpoint &&
-          saved.format === value.format
-        );
-      });
-      if (!trusted) throw new Error('API Key is required');
-    }
-    const api_key = value.apiKey || (await getSecret(value.key_reference));
+    const api_key =
+      value.apiKey ||
+      (await providerSecret(value, readSummaryConfig, readAiAssistConfig, readPolishConfig));
     if (!api_key) throw new Error('API Key is required');
     return { ...value, api_key };
   }
@@ -2537,7 +2550,7 @@ function registerIpc() {
         use_meeting_context: z.boolean().optional(),
       })
       .parse(payload);
-    const api_key = await getSecret(value.key_reference);
+    const api_key = await providerSecret(value, readPolishConfig, readSummaryConfig);
     if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
     return worker.request('transcript.polish', { ...value, api_key });
   });
@@ -2564,8 +2577,7 @@ function registerIpc() {
   });
   handleIpc('ai-note.start', async (_, payload) => {
     const value = aiNoteStart.parse(payload);
-    if (value.endpoint) endpointUrl(value.endpoint);
-    const api_key = await getSecret(value.key_reference);
+    const api_key = await providerSecret(value, readAiAssistConfig);
     if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
     return worker.request('ai-note.start', { ...value, api_key });
   });
