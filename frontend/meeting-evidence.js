@@ -153,12 +153,15 @@ function evidenceSpeakerName(source) {
   if (
     source.speaker === 'Unknown speaker' &&
     (source.speaker_id === '' ||
+      source.speaker_id === source.speaker ||
       (source.speaker_id == null &&
         source.version === 'live' &&
         ['mix', 'system'].includes(source.track)))
   )
     return t('说话人');
-  return formatSpeakerName(source.speaker);
+  return formatSpeakerName(
+    source.speaker_id ? { id: source.speaker_id, name: source.speaker } : source.speaker,
+  );
 }
 
 const claimKindLabels = { decision: '决定', action: '待办', cause: '原因分析', conclusion: '结论' };

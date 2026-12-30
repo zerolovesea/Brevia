@@ -12,16 +12,17 @@ function shareSnapshot(meeting, language) {
     const current = item.segment_id ? byId.get(item.segment_id) : null;
     const speaker =
       current && current.text === item.text && current.start_ms === item.start_ms ? current : item;
+    // 原段已变更时，旧引文仅有显示名，不能把占位称呼当成身份 ID。
+    const placeholder =
+      speaker.speaker === 'spk-1'
+        ? speaker.speaker_name === 'Unknown speaker' && !speakerNames.has(speaker.speaker)
+        : speaker.speaker === 'Unknown speaker' &&
+          speaker.version === 'live' &&
+          ['mix', 'system'].includes(speaker.track) &&
+          !speakerNames.has(speaker.speaker);
     return {
       text: String(item.text || ''),
-      speaker_id:
-        speaker.speaker === 'spk-1' &&
-        speaker.speaker_name === 'Unknown speaker' &&
-        !speakerNames.has(speaker.speaker)
-          ? ''
-          : speaker.speaker
-            ? String(speaker.speaker)
-            : undefined,
+      speaker_id: placeholder ? '' : speaker.speaker ? String(speaker.speaker) : undefined,
       speaker: String(
         speakerNames.get(speaker.speaker) || speaker.speaker_name || speaker.speaker || '',
       ),

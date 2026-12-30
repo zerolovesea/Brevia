@@ -449,6 +449,8 @@ function formatSpeakerName(speaker) {
   if (name === 'local-user' || name === 'Local user') return t('本机用户');
   const match = name.match(/^(?:(mic|system)-)?spk-(\d+)$/);
   if (match) {
+    // 实时声纹的临时 ID 与自动编号不同。已登记的自定义名称保留原文。
+    if (speaker?.id && speaker.id !== name && !String(speaker.id).startsWith('live-')) return name;
     const [, track, index] = match;
     const origin = track === 'mic' ? t('本机') : track === 'system' ? t('远端') : '';
     return `${origin ? `${origin} ` : ''}${t('说话人')} ${index}`;

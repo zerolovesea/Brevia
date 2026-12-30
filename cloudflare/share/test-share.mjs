@@ -215,6 +215,30 @@ test('counts authorized reads only, metadata and same-name identities survive sn
   );
 });
 
+test('edited or missing live segments keep the speaker placeholder in historical quotes', () => {
+  const archived = {
+    speaker: 'Unknown speaker',
+    version: 'live',
+    track: 'mix',
+    segment_id: 'old',
+    text: 'before',
+    start_ms: 10,
+  };
+  for (const current_segments of [
+    [],
+    [{ ...archived, id: 'old', text: 'after', speaker: 'person' }],
+  ]) {
+    const share = desktop.shareSnapshot(
+      { current_segments, summary: { data: { claims: [{ kind: 'cause', sources: [archived] }] } } },
+      'zh',
+    );
+    const [quote] = share.claims[0].sources;
+    assert.equal(quote.speaker_id, '');
+    assert.equal(quote.speaker, 'Unknown speaker');
+    assert.equal(quote.text, 'before');
+  }
+});
+
 test('share uploads only current translations whose source text is still valid', async () => {
   const env = environment();
   const current = [

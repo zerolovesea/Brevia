@@ -56,7 +56,7 @@ const response = await fetch(origin + '/api/shares', {
                 {
                   text: '身份未知的原话。',
                   speaker: 'Unknown speaker',
-                  speaker_id: '',
+                  speaker_id: 'Unknown speaker', // 旧分享把占位称呼写进了 ID。
                   start_ms: 5000,
                 },
               ]
@@ -282,7 +282,7 @@ try {
           { text: 'First same-second segment', speaker: 'Guest', speaker_id: '', start_ms: 4100 },
           {
             text: 'Second same-second segment',
-            speaker: 'Third',
+            speaker: 'spk-9',
             speaker_id: 'Guest',
             start_ms: 4800,
           },
@@ -318,6 +318,7 @@ try {
   await page.getByText('Legacy transcript', { exact: true }).waitFor();
   assert.equal(await page.locator('#participants .speaker-avatar').count(), 4);
   assert.match(await page.locator('#participants').textContent(), /Unknown speaker/);
+  assert.match(await page.locator('#participants').textContent(), /spk-9/);
   assert.doesNotMatch(await page.locator('#participants').textContent(), /未识别/);
   await page.locator('[data-speaker-filter="1"]').click();
   assert.deepEqual(await page.locator('.shared-segment p').allTextContents(), [

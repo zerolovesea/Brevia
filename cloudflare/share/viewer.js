@@ -163,17 +163,15 @@ function renderShare() {
   const people = new Map();
   for (const item of snapshot.transcript) {
     const id = identity(item);
-    if (!people.has(id))
-      people.set(id, {
-        id,
-        name: item.speaker,
-        unidentified: id === 'unknown',
-      });
-    if (id && !people.get(id).unidentified) speakerColor(id, palette);
+    if (people.has(id)) continue;
+    const unidentified = id === 'unknown';
+    const label =
+      formatSpeakerName({ id: item.speaker_id, name: item.speaker, unidentified }) || t('说话人');
+    people.set(id, { id, label, unidentified });
+    if (!unidentified) speakerColor(id, palette);
   }
   const nameCounts = new Map();
   for (const person of people.values()) {
-    person.label = formatSpeakerName(person) || t('说话人');
     person.ordinal = (nameCounts.get(person.label) || 0) + 1;
     nameCounts.set(person.label, person.ordinal);
   }

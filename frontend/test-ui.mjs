@@ -3240,7 +3240,20 @@ assert.doesNotMatch(text(html), /data-toggle-live-mode/);
 assert.doesNotMatch(text(js), /setLiveLayoutMode/);
 assert.doesNotMatch(text(tailwind), /is-caption-mode|live-mode-toggle/);
 assert.doesNotMatch(text(js), /live-translation-target|live-toggle|liveInputs/);
-assert.match(text(js), /formatSpeakerName\(payload\.speaker_name \|\| payload\.speaker\)/);
+assert.match(text(js), /id: payload\.speaker,\s+name: payload\.speaker_name \|\| payload\.speaker/);
+for (const [id, name, label] of [
+  ['spk-2', 'spk-2', '说话人 2'],
+  ['spk-2', 'spk-9', 'spk-9'],
+]) {
+  const row = componentContext.renderTranscriptSegment({
+    live: true,
+    showSpeaker: true,
+    speaker: { id, name },
+    text: '原话',
+    segmentId: 'live-label',
+  });
+  assert.ok(row.includes('>' + label + '</button>'));
+}
 assert.doesNotMatch(text(js), /data-track="vocals"/);
 assert.doesNotMatch(text(js), /data-track="accompaniment"/);
 assert.doesNotMatch(text(js), /data-export-detail[\s\S]{0,300}prompt\(/);
@@ -6818,6 +6831,8 @@ assert.equal(
   '说话人',
 );
 assert.equal(summaryContext.formatSpeakerName('spk-1'), '说话人 1');
+assert.equal(summaryContext.formatSpeakerName({ id: 'spk-2', name: 'spk-9' }), 'spk-9');
+assert.equal(summaryContext.formatSpeakerName({ id: 'live-abc', name: 'spk-2' }), '说话人 2');
 assert.equal(summaryContext.formatSpeakerName('Unknown speaker'), 'Unknown speaker');
 assert.match(
   summaryContext.renderSpeakerAvatar({ id: 'spk-1', name: 'Unknown speaker', unidentified: true }),
@@ -7664,7 +7679,7 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
       escapeHtml: (s) => String(s).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
       interfaceIcon: () => '<svg></svg>',
       formatMeetingTime: (ms) => String(ms),
-      formatSpeakerName: (speaker) => speaker,
+      formatSpeakerName: summaryContext.formatSpeakerName,
       summaryDocumentSections: summaryContext.summaryDocumentSections,
       renderSummaryDocument: summaryContext.renderSummaryDocument,
     },
@@ -11611,7 +11626,7 @@ const liveSpeakerContext = {
       return liveSpeakerLabel;
     },
   },
-  formatSpeakerName: (name) => name,
+  formatSpeakerName: summaryContext.formatSpeakerName,
   t: (value) => value,
   liveSpeakerPalette: new Map(),
   renderSpeakerAvatar: () => '<span></span>',

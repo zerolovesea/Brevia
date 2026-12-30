@@ -12803,7 +12803,10 @@ function updateLiveSpeaker(meetingId, segment) {
   const data = liveSegmentData.get(segment.id);
   const element = liveSegments.get(segment.id);
   if (!data || !element) return;
-  const name = formatSpeakerName(segment.speaker_name || segment.speaker);
+  const name = formatSpeakerName({
+    id: segment.speaker,
+    name: segment.speaker_name || segment.speaker,
+  });
   let label = element.querySelector('.segment-speaker');
   if (!label) {
     label = document.createElement('button');
@@ -12866,7 +12869,7 @@ async function openSegmentSpeakerPicker(meetingId, segmentId, anchor, speakerId 
     const people = [...draft.people].map(([id, name]) => ({
       id,
       name,
-      label: formatSpeakerName(name),
+      label: formatSpeakerName({ id, name }),
     }));
     const localNames = new Set(people.map((person) => person.name));
     for (const profile of speakerProfiles) {
@@ -12922,7 +12925,8 @@ segmentSpeakerPicker.addEventListener('input', (event) => {
   if (draft?.speakerId) {
     const matches = [...draft.people].filter(
       ([id, value]) =>
-        id !== draft.speakerId && (value === name || formatSpeakerName(value) === name),
+        id !== draft.speakerId &&
+        (value === name || formatSpeakerName({ id, name: value }) === name),
     );
     draft.mergeTarget = matches.length === 1 ? matches[0] : null;
     segmentSpeakerPicker.querySelector('[data-speaker-merge-hint]').hidden = !draft.mergeTarget;
@@ -14822,7 +14826,7 @@ if (window.brevia) {
       segmentId: payload.segment_id,
       speaker: {
         id: payload.speaker,
-        name: formatSpeakerName(payload.speaker_name || payload.speaker) || t('说话人'),
+        name: payload.speaker_name || payload.speaker || t('说话人'),
       },
       text: payload.text,
       translation,
