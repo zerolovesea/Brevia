@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const { reasonQuestion, negative, uncertain } = require('../../frontend/summary-rules.js');
 function splitLines(text) {
   const lines = text.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/);
   if (lines.at(-1) === '') lines.pop();
@@ -22,7 +23,7 @@ function confirmedDate(value) {
     throw new Error('Invalid meeting date');
   return value;
 }
-function annotateDates(text, meetingDate) {
+function annotateDates(text, meetingDate, expansions) {
   if (!meetingDate) return text;
   const base = new Date(confirmedDate(meetingDate));
   const offsets = {
@@ -59,10 +60,13 @@ function annotateDates(text, meetingDate) {
     }
     const date = new Date(base.getTime() + offset * 86400000);
     if (date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999) return term;
-    if (english) return `${term} (${date.toISOString().slice(0, 10)})`;
     const year =
       date.getUTCFullYear() === base.getUTCFullYear() ? '' : `${date.getUTCFullYear()} 年 `;
-    return `${term}（${year}${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日）`;
+    const expanded = english
+      ? `${term} (${date.toISOString().slice(0, 10)})`
+      : `${term}（${year}${date.getUTCMonth() + 1} 月 ${date.getUTCDate()} 日）`;
+    expansions?.set(expanded, term);
+    return expanded;
   });
 }
 function snapshot(row, seekable = true) {
@@ -103,9 +107,41 @@ function restrictSources(markdown, allowed) {
 }
 // Match reason and outcome on their respective sides of a spoken causal connection.
 const causalLink =
-  /导致|造成|致使|因此|从而|所以(?:嗯)?(?:导致)?|因为|是由于|原因是|缘于|のため|によって|때문에|из-за|поэтому|привело к|\b(?:because(?: of)?|due to|led to|resulted in|therefore|caused|debido a|por eso|provocó|à cause de|entraîné|car|deshalb|wegen|verursachte)\b|(?<!\p{L})(?:بسبب|لأن|أدى إلى|نتج عنه|لذلك)(?!\p{L})/iu;
+  /导致|造成|致使|因此|从而|所以(?:嗯)?(?:导致)?|因为|(?:是)?由于|原因是|缘于|のため|によって|때문에|из-за|поэтому|привело к|\b(?:because(?: of)?|due to|led to|resulted in|therefore|caused|debido a|por eso|provocó|à cause de|entraîné|car|deshalb|wegen|verursachte)\b|(?<!\p{L})(?:بسبب|لأن|أدى إلى|نتج عنه|لذلك)(?!\p{L})/iu;
 const reverseLink =
-  /因为|是由于|原因是|缘于|because|due to|debido a|à cause de|car|wegen|из-за|بسبب|لأن/iu;
+  /因为|(?:是)?由于|原因是|缘于|because|due to|debido a|à cause de|car|wegen|из-за|بسبب|لأن/iu;
+// 同一发言的因果连接词可能落在下一条字幕开头。只合并相邻、同轨且间隔很短的已引原话。
+function continuousSpeech(previous, current) {
+  const gap = current.start_ms - previous.end_ms;
+  return (
+    gap >= 0 &&
+    gap <= 1500 &&
+    Boolean(previous.speaker) &&
+    previous.speaker === current.speaker &&
+    current.track === previous.track &&
+    current.speaker_name !== 'Unknown speaker' &&
+    previous.speaker_name !== 'Unknown speaker'
+  );
+}
+
+function linkedSpeech(sources, references, segments) {
+  const linked = [];
+  for (let i = 1; i < references.length; i++) {
+    const index = Number(references[i].slice(1)) - 1;
+    if (references[i - 1] !== 'S' + index) continue;
+    const previous = segments[index - 1],
+      current = segments[index];
+    if (
+      !continuousSpeech(previous, current) ||
+      !/^(?:因为|由于|所以|因此|从而|导致|这就导致|because\b|therefore\b|due to\b)/iu.test(
+        current.text.trim(),
+      )
+    )
+      continue;
+    linked.push({ text: previous.text.trim() + ' ' + current.text.trim() });
+  }
+  return linked.length ? sources.concat(linked) : sources;
+}
 function supportedRelation(statement, heading, sources, marked) {
   const split = (text) => {
     const pairs = [];
@@ -132,6 +168,7 @@ function supportedRelation(statement, heading, sources, marked) {
     }
     return pairs;
   };
+  const outcomeHeading = heading.replace(reasonQuestion, '');
   const pairs = split(statement);
   const useHeading = marked && !pairs.length;
   if (useHeading) {
@@ -167,10 +204,6 @@ function supportedRelation(statement, heading, sources, marked) {
         Math.min(3, Math.max(1, Math.floor(anchors.length * 0.6)))
     );
   };
-  const negative =
-    /并非|并不是|不是.{0,16}(?:导致|造成)|不会导致|未导致|没有导致|not (?:because|due to)|did not cause|ليس بسبب|لم يؤد/iu;
-  const uncertain =
-    /可能|怀疑|猜测|是不是|是否|并非|并不是|不一定|未必|might|perhaps|possibly|not because|did not cause|ربما|من المحتمل|قد يكون/iu;
   if (useHeading) {
     const attributed = statement.match(/^(?:因为|由于)([^，,。]{2,})[，,]/u)?.[1];
     if (attributed) {
@@ -230,8 +263,8 @@ function supportedRelation(statement, heading, sources, marked) {
             continue;
           if (
             anchored(statement.replace(causalLink, ''), reason) &&
-            anchored(heading.replace(causalLink, ''), outcome) &&
-            !(anchored(statement, outcome) && anchored(heading, reason))
+            anchored(outcomeHeading.replace(causalLink, ''), outcome) &&
+            !(anchored(statement, outcome) && anchored(outcomeHeading, reason))
           )
             return heading.replace(/^(?:导致|造成|致使|因为)\s*/u, '') || heading;
         }
@@ -357,8 +390,13 @@ function parseClaims(markdown, segments, seekable = true, { verifyRelations = fa
           .replace(/^[ ：:，,。.]+|[ ：:，,。.]+$/g, '') || section;
     }
     if (verifyRelations && ['cause', 'conclusion'].includes(kind)) {
-      const marked = kind === 'cause' && Boolean(section);
-      const result = supportedRelation(text, section, sources, marked);
+      const marked = Boolean(section) && (kind === 'cause' || reasonQuestion.test(section));
+      const result = supportedRelation(
+        text,
+        section,
+        linkedSpeech(sources, references, segments),
+        marked,
+      );
       if (result) {
         kind = 'cause';
         problem = result.split(/[,，；;]\s*(?:并且|并按|同时|另有|also\b)/iu)[0];
@@ -381,16 +419,13 @@ function parseClaims(markdown, segments, seekable = true, { verifyRelations = fa
 function claimLineIndex(lines, claim, claims) {
   const first = lines.indexOf(claim.line);
   if (first < 0) return -1;
-  const sharedCause =
-    claim.kind === 'cause' &&
-    claims.some(
-      (other) =>
-        other.kind === 'cause' && other.section !== claim.section && other.line === claim.line,
-    );
-  if (!sharedCause && first === lines.lastIndexOf(claim.line)) return first;
-  if (claim.kind !== 'cause' || !claim.section) return -1;
+  const sharedSection =
+    claim.section &&
+    claims.some((other) => other.section !== claim.section && other.line === claim.line);
+  if (!sharedSection && first === lines.lastIndexOf(claim.line)) return first;
+  if (!claim.section) return -1;
 
-  // 同一句原因可以产生不同结果。只在结果小节内有唯一命中时定位。
+  // 同一行可能同时出现在结论与议题中。只在原小节内有唯一命中时定位。
   let section = '';
   let fence = '';
   let match = -1;
@@ -413,6 +448,19 @@ function claimLineIndex(lines, claim, claims) {
   }
   return match;
 }
+function syncDocumentEdits(data) {
+  if (data?.document?.version !== 1) return;
+  data.document.revision = randomUUID();
+  const claims = new Map(data.claims.map((claim) => [claim.id, claim]));
+  for (const row of data.document.facts) {
+    const claim = claims.get(row.id);
+    if (claim) row.text = claim.text;
+  }
+  for (const link of data.document.causal_relations) {
+    const claim = claims.get(link.id);
+    if (claim) link.reason = claim.text;
+  }
+}
 function alignReplacement(claims, before, after) {
   const old = splitLines(before),
     next = splitLines(after);
@@ -429,7 +477,8 @@ function alignReplacement(claims, before, after) {
   }
 }
 function resolveClaims(claims, segments, markdown, accepted = false) {
-  const key = (row) => JSON.stringify([row.track, row.start_ms, row.end_ms, row.text]);
+  const key = (row) =>
+    JSON.stringify([row.track || 'mic', row.start_ms, row.end_ms ?? row.start_ms, row.text]);
   const indexed = new Map();
   for (const row of segments) {
     const k = key(row);
@@ -450,7 +499,7 @@ function resolveClaims(claims, segments, markdown, accepted = false) {
           line === parts[0] && parts.every((part, offset) => notes[index + offset] === part),
       );
       claim.detached = matches.length !== 1;
-    } else claim.detached = claimLineIndex(lines, claim, claims) < 0;
+    } else claim.detached = !claim.relation_id && claimLineIndex(lines, claim, claims) < 0;
     for (const src of claim.sources) src.current_segment_id = indexed.get(key(src)) || null;
     const chars = claim.sources.reduce((n, s) => n + [...s.text.trim()].length, 0);
     claim.source_chars = chars;
@@ -461,6 +510,17 @@ function resolveClaims(claims, segments, markdown, accepted = false) {
         : chars < 20
           ? 'thin'
           : 'supported';
+  }
+  // 原因文本可以独立修订。正文锚点发生变化时，阅读、分享、导出都需要知道原关联待核对。
+  if (!accepted && claims?.some((claim) => claim.anchor_id)) {
+    const anchors = new Map(
+      claims.filter((claim) => !claim.relation_id).map((claim) => [claim.id, claim]),
+    );
+    for (const claim of claims) {
+      if (!claim.anchor_id) continue;
+      const anchor = anchors.get(claim.anchor_id);
+      claim.detached = !anchor || Boolean(anchor.detached || anchor.edited);
+    }
   }
   return claims;
 }
@@ -493,7 +553,27 @@ function normalizeSummaryMarkdown(markdown) {
     )
     .join('');
 }
+// 自动识别的会议没有确定的源语言。只对具有明显中英文特征的原话开启同语种提取。
+function transcriptLanguage(meeting) {
+  if (meeting.language && meeting.language !== 'auto') return meeting.language.split('-')[0];
+  const sample = meeting.segments
+    .slice(0, 32)
+    .map((s) => s.text.slice(0, 256))
+    .join(' ');
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(sample)) return;
+  const han = sample.match(/\p{Script=Han}/gu)?.length || 0;
+  if (han >= 4 && han * 4 >= sample.replace(/\s/g, '').length) return 'zh';
+  if (
+    !han &&
+    /\b(the|we|our|they|because|caused|due to|led to|will|this|was|with|have|has)\b/i.test(sample)
+  )
+    return 'en';
+}
+
 module.exports = {
+  transcriptLanguage,
+  continuousSpeech,
+  linkedSpeech,
   supportedRelation,
   clock,
   confirmedDate,
@@ -504,6 +584,7 @@ module.exports = {
   parseClaims,
   claimLineIndex,
   alignReplacement,
+  syncDocumentEdits,
   resolveClaims,
   normalizeSummaryMarkdown,
 };

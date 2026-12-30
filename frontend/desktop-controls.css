@@ -18,6 +18,10 @@ textarea {
 
 /* 桌面控件的独立外观；原事件属性仅连接已有业务。 */
 :root {
+  --ui-popover-width: min(388px, calc(100vw - 16px));
+  --ui-popover-padding: 13px 15px 14px;
+  --ui-popover-radius: 12px;
+  --ui-popover-gap: 10px;
   --ui-menu-shadow: 0 8px 28px #00000012, 0 1px 3px #00000008;
 }
 html[data-theme="dark"] {
@@ -103,7 +107,7 @@ body .ui-select > .ui-select-trigger[aria-expanded="true"] {
   border-color: var(--desktop-input-border);
   background: var(--color-navigation);
 }
-body .ui-select-trigger .select-chevron {
+body :is(.ui-select-trigger, [data-run-model]) .select-chevron {
   position: absolute;
   right: 10px;
   top: 50%;
@@ -116,7 +120,7 @@ body .ui-select-trigger .select-chevron {
   height: 12px;
   color: var(--color-text-subtle);
 }
-body .ui-select-trigger .select-chevron svg {
+body :is(.ui-select-trigger, [data-run-model]) .select-chevron svg {
   width: 12px;
   height: 12px;
 }
@@ -130,7 +134,7 @@ body .ui-select-list {
   margin: 0;
   overflow: auto;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--ui-popover-radius);
   background: var(--color-overlay);
   box-shadow: var(--ui-menu-shadow);
 }
@@ -155,7 +159,7 @@ body .ui-select-list > .ui-select-option {
   text-align: left;
   font: 400 12px/18px system-ui;
   color: var(--color-text);
-  &:enabled:is(:hover, :focus-visible) {
+  &:enabled:is(:hover, :focus-visible, [data-highlighted]) {
     background: var(--color-selected);
   }
 }
@@ -201,7 +205,7 @@ body .ui-menu {
   max-width: calc(100vw - 24px);
   padding: 5px;
   border: 1px solid var(--color-line);
-  border-radius: 9px;
+  border-radius: var(--ui-popover-radius);
   background: var(--color-overlay);
   box-shadow: var(--ui-menu-shadow);
   font-size: 12px;
@@ -360,6 +364,293 @@ body .ui-dialog-actions .ui-button-danger {
   margin-right: auto;
   order: -1;
 }
+/* 不经过菜单组件的悬浮面板仍沿用同一表面。 */
+body :is(#search-results[popover], .ai-assist-popover) {
+  border: 1px solid var(--color-line);
+  border-radius: var(--ui-popover-radius);
+  background: var(--color-overlay);
+  color: var(--color-text);
+  box-shadow: var(--ui-menu-shadow);
+}
+body .ai-assist-popover {
+  padding: var(--ui-popover-padding);
+  gap: var(--ui-popover-gap);
+}
+body .ai-assist-popover strong,
+body .live-info-panel > strong {
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+body
+  :is(
+    .meeting-popover,
+    .workspace-create-popover,
+    .model-editor,
+    .export-modal[popover],
+    .correction-panel
+  )
+  :is(
+    .modal-close,
+    .icon-button[aria-label][data-close-meeting-popover],
+    .model-editor-heading .icon-button
+  ) {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  background: transparent;
+  &:is(:hover, :focus-visible) {
+    color: var(--color-text);
+    background: var(--color-selected);
+  }
+}
+body
+  :is(
+    .ui-select-list,
+    .ui-menu,
+    .meeting-menu,
+    .segment-context-menu,
+    .speaker-action-menu,
+    .transcript-history,
+    .detail-translation-menu,
+    .workspace-picker,
+    [data-model-browser]
+  )
+  :where(button:enabled):is(:hover, :focus-visible) {
+  background: var(--color-selected);
+}
+
+/* 锚定表单共用一列标签与一列控件。短菜单、日历及多栏选择器只共用浮窗表面。 */
+body .ui-form-popover,
+#detail-view .refine-menu.ui-form-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: var(--ui-popover-width);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--ui-popover-padding);
+  border: 1px solid var(--color-line);
+  border-radius: var(--ui-popover-radius);
+  background: var(--color-overlay);
+  color: var(--color-text);
+  box-shadow: var(--ui-menu-shadow);
+  font: 400 13px/1.5 var(--font-sans);
+  text-align: start;
+  white-space: normal;
+}
+body .ui-form-popover[popover]:not(:popover-open) {
+  display: none;
+}
+.ui-form-popover::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+html[data-theme] .ui-form-popover[popover] {
+  & [data-generation-form],
+  & .template-inspect,
+  & .generation-model-picker,
+  &.refine-menu:popover-open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-popover-gap);
+  }
+  & .ui-popover-heading,
+  & .polish-auto,
+  & .ui-popover-actions,
+  & .ui-popover-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  & .ui-popover-heading,
+  & .polish-auto {
+    justify-content: space-between;
+  }
+  & .polish-auto {
+    font: 400 13px/18px var(--font-sans);
+  }
+  & .ui-popover-heading {
+    margin: 0 0 2px;
+    padding: 0;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 22px;
+    & strong {
+      font-weight: inherit;
+    }
+  }
+  & :is(.ui-popover-heading, .ui-popover-row) .icon-button {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    min-height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-muted);
+    & svg {
+      width: 15px;
+      height: 15px;
+    }
+    &:is(:hover, :focus-visible) {
+      color: var(--color-text);
+      background: var(--color-selected);
+    }
+  }
+  & .ui-popover-heading .icon-button {
+    width: 24px;
+    height: 24px;
+  }
+  & .ui-popover-field {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    min-width: 0;
+    & > span:first-child {
+      font: 400 13px/18px var(--font-sans);
+      color: var(--color-text);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  & .ui-popover-field .ui-select-trigger,
+  & .ui-popover-field > input,
+  & .template-inspect > input,
+  & textarea {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    min-height: 32px;
+    &:not(textarea) {
+      height: 32px;
+    }
+    &:not(textarea, .ui-select-trigger) {
+      padding: 0 9px;
+    }
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    background: var(--color-surface);
+    box-shadow: none;
+    color: var(--color-text);
+    font: 400 13px/18px var(--font-sans);
+    transition:
+      border-color var(--motion-feedback),
+      background-color var(--motion-feedback);
+    &:focus-visible,
+    &:has(:focus-visible) {
+      outline: none;
+      border-color: var(--library-link);
+    }
+  }
+  & .ui-popover-field .ui-select-trigger {
+    padding: 0 28px 0 9px;
+    &:is(:hover, [aria-expanded="true"]) {
+      background: var(--color-navigation);
+      border-color: var(--desktop-input-border);
+    }
+  }
+  & [data-run-model] {
+    & .select-chevron {
+      pointer-events: none;
+    }
+    & input[role="combobox"] {
+      cursor: text;
+      &:read-only {
+        cursor: pointer;
+      }
+      &:focus {
+        background: var(--color-surface);
+        border-color: var(--library-link);
+      }
+    }
+  }
+  & :is([data-run-model], [data-run-strategy]) {
+    flex: 1;
+    min-width: 0;
+  }
+  & .ui-popover-prompt {
+    & summary {
+      width: fit-content;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 24px;
+      cursor: pointer;
+      list-style: none;
+      &:hover {
+        color: var(--library-link);
+      }
+      &::-webkit-details-marker {
+        display: none;
+      }
+      & svg {
+        width: 13px;
+        height: 13px;
+      }
+    }
+    &[open] summary svg {
+      transform: rotate(180deg);
+    }
+    & textarea {
+      margin-top: 6px;
+    }
+  }
+  & textarea {
+    height: 90px;
+    padding: 7px 9px;
+    line-height: 1.6;
+    overscroll-behavior: contain;
+    resize: none;
+  }
+  &.summary-template-workspace textarea {
+    height: clamp(92px, 20vh, 156px);
+  }
+  & .ui-popover-actions {
+    padding-top: 6px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    & small {
+      flex: 1 1 120px;
+      font-size: 12px;
+      color: var(--color-text-muted);
+    }
+    & button {
+      min-height: 32px;
+      border-radius: 7px;
+      padding: 6px 12px;
+      font: 500 13px/18px var(--font-sans);
+      color: var(--color-text);
+      background: var(--color-surface);
+      border: 1px solid var(--color-line);
+      &:hover:enabled {
+        background: var(--color-selected);
+      }
+      &.modal-action {
+        background: var(--library-action);
+        border-color: transparent;
+        color: var(--color-text-inverse);
+        &:hover:enabled {
+          background: color-mix(in srgb, var(--library-action) 90%, var(--color-surface));
+        }
+      }
+    }
+  }
+  & .template-inspect [role="alert"] {
+    color: var(--color-danger);
+    font-size: 12px;
+  }
+}
+
 body .workspace-create-popover {
   display: none;
   position: fixed;
@@ -370,7 +661,7 @@ body .workspace-create-popover {
   margin: 0;
   padding: 0;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--ui-popover-radius);
   background: var(--color-overlay);
   color: var(--color-text);
   box-shadow: var(--ui-menu-shadow);
@@ -626,6 +917,11 @@ body .workspace-create-popover .ui-dialog-actions {
   font-size: 24px;
   margin-bottom: 26px;
 }
+.home-entry:not(:has(.meeting-menu:not([hidden]))),
+#home-view .is-trash .home-meeting {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 53px;
+}
 .home-entry,
 .home-meeting,
 .home-hit {
@@ -786,7 +1082,7 @@ body .modal-backdrop:is(.export-modal, .library-confirmation)[popover] {
   top: calc(anchor(bottom, 60px) + 6px);
   right: max(8px, anchor(right, 20px));
   display: none;
-  width: min(396px, calc(100vw - 16px));
+  width: var(--ui-popover-width);
   height: auto;
   max-height: calc(100dvh - 128px);
   overflow: visible;
@@ -818,16 +1114,16 @@ body
   margin: 0;
   padding: 0;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border-radius: var(--ui-popover-radius);
   background: var(--color-overlay);
-  box-shadow: 0 10px 38px #0002;
+  box-shadow: var(--ui-menu-shadow);
 }
 body .export-modal[popover] .ui-surface-heading {
-  padding: 14px 16px 8px;
+  padding: 13px 15px 8px;
   border: 0;
 }
 body .export-modal[popover] .ui-surface-heading h2 {
-  font-size: 15px;
+  font-size: 14px;
   line-height: 22px;
 }
 body .export-modal[popover] .ui-surface-heading p {
@@ -835,7 +1131,7 @@ body .export-modal[popover] .ui-surface-heading p {
 }
 body .export-modal[popover] .ui-surface .modal-body {
   overflow: auto;
-  padding: 0 12px 12px;
+  padding: 0 15px 14px;
 }
 body .export-modal[popover] .export-builder {
   display: grid;
@@ -1123,13 +1419,13 @@ body .library-confirmation .confirmation-actions [data-confirm-action] {
 }
 body .modal-backdrop.cloud-share-modal[popover] {
   position-anchor: --meeting-share;
-  width: min(356px, calc(100vw - 16px));
+  width: var(--ui-popover-width);
 }
 body .modal-backdrop.cloud-share-modal[popover] .ui-surface-heading {
-  padding: 18px 20px 12px;
+  padding: 13px 15px 8px;
 }
 body .modal-backdrop.cloud-share-modal[popover] .ui-surface .modal-body {
-  padding: 0 20px 20px;
+  padding: 0 15px 14px;
 }
 .cloud-share {
   display: flex;
@@ -1672,4 +1968,273 @@ html[data-theme="dark"] .model-symbol {
   width: 56%;
   height: 56%;
   stroke-width: 1.9;
+}
+
+/* 日期和版本历史使用相同的顶层菜单表面，避免编辑区裁切浮层。 */
+:is(.ui-calendar, .transcript-history):popover-open {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--ui-popover-radius);
+  background: var(--color-overlay);
+  box-shadow: var(--ui-menu-shadow);
+  color: var(--color-text);
+  max-height: min(460px, calc(100dvh - 16px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 400 13px/1.4 system-ui;
+}
+.review-date {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+#desktop-app .review-date .ui-date-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  min-height: 0;
+  max-width: 100%;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  border-radius: var(--control-radius);
+  padding: 0;
+  &:is(:hover, [aria-expanded="true"]) {
+    color: var(--color-text);
+    background: var(--color-navigation);
+  }
+  & svg {
+    width: 15px;
+    height: 15px;
+    flex: none;
+  }
+}
+#desktop-app .import-date .ui-date-trigger {
+  height: 32px;
+  padding-inline: 7px;
+}
+#desktop-app .ui-calendar {
+  width: 284px;
+  text-align: center;
+  & header,
+  & footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  & header {
+    padding: 2px 2px 4px;
+  }
+  & footer {
+    padding: 6px 2px 0;
+  }
+  & .ui-week,
+  & .ui-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    justify-items: center;
+  }
+  & .ui-week span {
+    font-size: 11px;
+    line-height: 28px;
+    color: var(--color-text-muted);
+  }
+  & button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    width: 32px;
+    min-width: 0;
+    height: 32px;
+    min-height: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    &:is(:hover, :focus-visible):enabled {
+      background: var(--color-navigation);
+    }
+    &[data-adjacent] {
+      color: var(--color-text-muted);
+      opacity: 0.7;
+    }
+    &[aria-current="date"] {
+      font-weight: 650;
+      box-shadow: inset 0 0 0 1px var(--library-edge);
+    }
+    &[aria-pressed="true"] {
+      color: var(--color-text-inverse);
+      background: var(--color-text);
+    }
+  }
+  & footer button {
+    width: auto;
+    padding-inline: 9px;
+  }
+  & header button svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+#detail-view .transcript-history {
+  width: 258px;
+  padding: 6px;
+  & header {
+    font-size: 12px;
+    color: var(--color-text-muted);
+    padding: 6px 10px;
+  }
+  & .history-entry {
+    display: flex;
+    align-items: center;
+    border-radius: 7px;
+    &:is(:hover, :focus-within, :has([aria-checked="true"])) {
+      background: var(--color-navigation);
+    }
+    &:first-child :is([data-transcript-version], [data-summary-version])::before {
+      top: 50%;
+    }
+    &:last-child :is([data-transcript-version], [data-summary-version])::before {
+      bottom: 50%;
+    }
+  }
+  & button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: transparent;
+    color: var(--color-text);
+    border: 0;
+    border-radius: 7px;
+    & svg {
+      width: 16px;
+      height: 16px;
+      flex: none;
+    }
+  }
+  & :is([data-transcript-version], [data-summary-version]) {
+    position: relative;
+    text-align: left;
+    font-size: 13px;
+    flex: 1;
+    min-width: 0;
+    gap: 10px;
+    padding: 8px 10px 8px 30px;
+    min-height: 38px;
+    &::before,
+    &::after {
+      position: absolute;
+      content: "";
+      background: var(--library-edge);
+    }
+    &::before {
+      left: 14px;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+    }
+    &::after {
+      left: 11px;
+      top: calc(50% - 3.5px);
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+    &[aria-checked="true"]::after {
+      background: var(--color-text);
+    }
+    & time,
+    & small {
+      display: block;
+      color: var(--color-text-muted);
+      font-size: 11px;
+      margin-top: 3px;
+      overflow-wrap: anywhere;
+    }
+  }
+  & time {
+    font-variant-numeric: tabular-nums;
+  }
+  & .history-entry:has([data-delete-transcript-version]) [data-transcript-version] {
+    min-height: 54px;
+  }
+  & .history-entry [data-transcript-version] .history-hold-hint {
+    display: none;
+    color: var(--color-danger);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  & .history-entry [data-transcript-version] > span {
+    min-width: 0;
+  }
+  &
+    .history-entry:has([data-delete-transcript-version]:is(:hover, :focus-visible, [data-holding]))
+    [data-transcript-version] {
+    & time {
+      display: none;
+    }
+    & .history-hold-hint {
+      display: block;
+    }
+  }
+  & [data-delete-transcript-version] {
+    padding: 0;
+    width: 30px;
+    height: 30px;
+    justify-content: center;
+    margin-right: 4px;
+    color: var(--color-text-muted);
+    &:is(:hover, :focus-visible) {
+      color: var(--color-danger);
+      background: color-mix(in srgb, var(--color-danger) 10%, transparent);
+    }
+  }
+}
+
+.page-tooltip.icon-tooltip {
+  margin: 0;
+  inset: auto;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--color-text);
+  color: var(--color-text-inverse);
+  box-shadow: 0 2px 8px #0002;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+#detail-view #summary-history {
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+  & [data-summary-version] > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.claim-edit-dialog.summary-version-preview {
+  width: min(680px, 88vw);
+  max-height: 80vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  margin: auto;
+  gap: 16px;
+  & .markdown-content {
+    overflow-y: auto;
+    font-size: 14px;
+    line-height: 1.8;
+  }
 }

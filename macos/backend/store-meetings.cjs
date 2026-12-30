@@ -1,3 +1,4 @@
+const { resolveAttribution } = require('./meeting-attribution.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
@@ -265,6 +266,9 @@ module.exports = {
         const snapshot = this.one('SELECT name FROM summary_templates WHERE meeting_id=?', mid);
         const result = {
           ...meetingRow(row),
+          ...(this.one('SELECT 1 FROM meeting_contexts WHERE meeting_id=?', mid)
+            ? { has_meeting_context: true }
+            : {}),
           ...(snapshot ? { summary_template_name: snapshot.name } : {}),
           segments: (compact ? current : all).map(data),
           ...(polish.length ? { polish } : {}),
@@ -308,11 +312,16 @@ module.exports = {
           if (revision !== null) result.original_segments = all.map(data);
         } else result.current_segments = current.map(data);
         const summaryData = result.summary?.data;
+        if (
+          summaryData &&
+          this.one('SELECT 1 FROM summary_versions WHERE meeting_id=? LIMIT 1', mid)
+        )
+          result.has_summary_history = true;
         if (typeof summaryData?.markdown === 'string') {
           summaryData.markdown = normalizeSummaryMarkdown(summaryData.markdown);
           if ('basis_date' in summaryData && summaryData.basis_date !== result.meeting_date)
             result.correction.summary_stale = true;
-          resolveClaims(summaryData.claims || [], current, summaryData.markdown);
+          resolveAttribution(summaryData, current, row.language);
         }
         return result;
       },

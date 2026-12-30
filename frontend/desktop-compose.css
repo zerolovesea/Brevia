@@ -698,10 +698,10 @@
     align-items: center;
     z-index: 145;
     padding: 6px;
-    border-radius: 13px;
-    background: color-mix(in srgb, var(--color-navigation) 96%, var(--color-text));
-    box-shadow: var(--desktop-shadow);
-    border: 1px solid var(--library-edge);
+    border-radius: var(--ui-popover-radius);
+    background: var(--color-overlay);
+    box-shadow: var(--ui-menu-shadow);
+    border: 1px solid var(--color-line);
     overflow: auto;
   }
   & #meeting-form .compose-source-switch .flow-select-options[hidden] {
@@ -777,9 +777,9 @@
   gap: 8px;
   width: min(390px, calc(100vw - 16px));
   background: var(--color-overlay);
-  border: 1px solid var(--library-edge);
-  box-shadow: var(--desktop-shadow);
-  border-radius: 16px;
+  border: 1px solid var(--color-line);
+  box-shadow: var(--ui-menu-shadow);
+  border-radius: var(--ui-popover-radius);
   & .prompt-choices button {
     grid-template-columns: minmax(0, auto) 1fr 16px;
     font-size: 13px;
@@ -890,7 +890,6 @@
 #prepare-view #meeting-form .prepare-model-select .flow-select-options {
   padding: 6px;
   border-radius: 14px;
-  scrollbar-width: thin;
   & .prepare-model-row {
     display: flex;
     align-items: center;
@@ -1056,7 +1055,6 @@
     flex: 1;
     overflow: auto;
     min-height: 0;
-    scrollbar-width: thin;
     padding: 10px 12px;
     user-select: text;
     & p {
@@ -1174,11 +1172,11 @@
     grid-area: 4/1;
     margin-left: 12px;
   }
-  & #meeting-form label.import-date {
+  & #meeting-form .import-date {
     grid-area: 4/2;
     font-size: 13px;
     border-radius: 7px;
-    padding: 6px 8px 6px 28px;
+    padding: 0;
     white-space: nowrap;
     max-width: 165px;
     color: var(--color-text-muted);

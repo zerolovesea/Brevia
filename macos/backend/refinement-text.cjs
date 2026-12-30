@@ -1,145 +1,70 @@
-const { splitSentences, timeAt } = require('./subtitles.cjs');
+const { splitSentences, timeAt, trimWordEdge, wordContent } = require('./subtitles.cjs');
+const { sameFacts } = require('./polish-check.cjs');
+const { sharedSpeech } = require('./speech-audio.cjs');
 const normalizedText = (text) =>
   String(text || '')
     .replace(/[^\p{L}\p{N}]/gu, '')
     .toLowerCase();
-const numberDigits = Object.fromEntries(
-  Array.from('零〇一二两三四五六七八九').map((x, i) => [
-    x,
-    [0, 0, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9][i],
-  ]),
-);
-numberDigits['幺'] = 1;
-const spokenDigits = (text) => Array.from(text, (c) => numberDigits[c]).join('');
-function cnInteger(text) {
-  if (!text || !/[零〇一二两三四五六七八九十百千]/.test(text)) return null;
-  if (Array.from(text).every((c) => c in numberDigits))
-    return Number(Array.from(text, (c) => numberDigits[c]).join(''));
-  let total = 0,
-    section = 0,
-    number = 0;
-  for (const c of text) {
-    if (c in numberDigits) number = numberDigits[c];
-    else if ('十百千'.includes(c)) {
-      section += (number || 1) * { '十': 10, '百': 100, '千': 1000 }[c];
-      number = 0;
-    } else if ('万亿'.includes(c)) {
-      section = (section + number) * { '万': 10000, '亿': 100000000 }[c];
-      total += section;
-      section = number = 0;
-    } else return null;
+const { cnDisplay, normalizeNumbers } = require('./speech-quantities.cjs');
+function prefixEnd(text, length) {
+  if (length <= 0) return 0;
+  for (const { 0: letter, index } of text.matchAll(/[\p{L}\p{N}]/gu)) {
+    length -= letter.length;
+    if (length <= 0) return index + letter.length;
   }
-  return total + section + number;
+  return text.length;
 }
-function cnDisplay(text) {
-  const unit = /[万亿]$/.test(text) ? text.at(-1) : '',
-    body = unit ? text.slice(0, -1) : text;
-  if (unit && /[万亿]/.test(body)) return null;
-  let number;
-  if (body.includes('点')) {
-    const [whole, fraction] = body.split('点');
-    number = whole ? cnInteger(whole) : 0;
-    if (number === null || !Array.from(fraction).every((c) => c in numberDigits)) return null;
-    number += Number('0.' + Array.from(fraction, (c) => numberDigits[c]).join(''));
-  } else number = cnInteger(body);
-  return number === null ? null : String(number) + unit;
-}
-function normalizeNumbers(text) {
-  return (
-    text
-      // 型号按逐字读数转换，保留前导零；只去掉紧邻的中阿混写同值复述。
-      .replace(
-        /(?<![A-Za-z0-9零〇一二两三四五六七八九幺])((?:[零〇][零〇一二两三四五六七八九幺]{2,}|0\d{2,})[A-Za-z]?)[，,、 \t]+((?:[零〇][零〇一二两三四五六七八九幺]{2,}|0\d{2,})[A-Za-z]?)(?![A-Za-z0-9%％]|\.\d)/g,
-        (all, left, right) => {
-          if (/[零〇]/.test(left) === /[零〇]/.test(right)) return all;
-          const [a, b] = [left, right].map((value) =>
-            value.replace(/[零〇一二两三四五六七八九幺]+/g, spokenDigits),
-          );
-          return a.toLowerCase() === b.toLowerCase() ? b : all;
-        },
-      )
-      .replace(
-        /(?<![零〇一二两三四五六七八九幺])[零〇][零〇一二两三四五六七八九幺]{2,}/g,
-        spokenDigits,
-      )
-      .replace(/[零〇一二两三四五六七八九幺]{2,}(?=[A-Za-z]|型)/g, spokenDigits)
-      .replace(/([零〇一二两三四五六七八九十百千万亿点]+)([岁年月日号元块角毛节])/g, (all, n, u) =>
-        cnDisplay(n) === null ? all : cnDisplay(n) + u,
-      )
-      .replace(
-        /([零〇一二两三四五六七八九十百千]+)([多余来])([万亿])([岁年月日号元块角毛])?/g,
-        (_, n, a, b, c) => (cnDisplay(n) || n) + a + b + (c || ''),
-      )
-      .replace(
-        /百分之([零〇一二两三四五六七八九十百千万亿点]+)/g,
-        (_, n) => (cnDisplay(n) || n) + '%',
-      )
-      .replace(
-        /([零〇一二两三四五六七八九十百千万亿]+点[零〇一二三四五六七八九]+)/g,
-        (_, n) => cnDisplay(n) || n,
-      )
-  );
-}
-// 与 difflib 的递归最长公共子串匹配一致；只处理已被音频窗口限制的文本。
-function matchingRatio(a, b) {
-  if (!a.length && !b.length) return 1;
-  const stack = [[0, a.length, 0, b.length]];
-  let matched = 0;
-  while (stack.length) {
-    const [a0, a1, b0, b1] = stack.pop();
-    let best = 0,
-      ai = a0,
-      bi = b0,
-      previous = new Uint32Array(b1 - b0 + 1);
-    for (let i = a0; i < a1; i++) {
-      const next = new Uint32Array(b1 - b0 + 1);
-      for (let j = b0; j < b1; j++)
-        if (a[i] === b[j]) {
-          next[j - b0 + 1] = previous[j - b0] + 1;
-          if (next[j - b0 + 1] > best) {
-            best = next[j - b0 + 1];
-            ai = i - best + 1;
-            bi = j - best + 1;
-          }
-        }
-      previous = next;
-    }
-    if (best) {
-      matched += best;
-      if (a0 < ai && b0 < bi) stack.push([a0, ai, b0, bi]);
-      if (ai + best < a1 && bi + best < b1) stack.push([ai + best, a1, bi + best, b1]);
-    }
-  }
-  return (2 * matched) / (a.length + b.length);
-}
-function trimOverlap(previous, text) {
+function trimOverlap(previous, text, limit = Infinity) {
   if (!previous || !text) return [text, false];
   const a = normalizedText(previous),
     b = normalizedText(text);
   if (!a || !b) return [text, false];
-  if (matchingRatio(a, b) >= 0.92) return ['', false];
-  const max = Math.min(a.length, b.length, 200);
-  let best = 0,
-    offset = 0;
-  for (let prefix = 0; prefix < Math.min(4, b.length) && !best; prefix++)
-    for (let n = Math.min(max, b.length - prefix); n >= 4; n--)
-      if (a.slice(-n) === b.slice(prefix, prefix + n)) {
-        best = n;
-        offset = prefix;
-        break;
-      }
-  if (!best)
-    for (let n = max; n >= 4; n--)
-      if (matchingRatio(a.slice(-n), b.slice(0, n)) >= 0.9) {
-        best = n;
-        break;
-      }
-  if (!best) return [text, false];
-  let count = 0;
-  for (let i = 0; i < text.length; i++)
-    if (/[\p{L}\p{N}]/u.test(text[i]) && ++count >= offset + best)
-      return [text.slice(i + 1).replace(/^[ \t,.;:!?，。；：！？]+/, ''), true];
-  return [text, false];
+  // 高相似度不能证明是同一次发声，尤其是人名、方向和结论只相差一个字时。
+  if (a === b && a.length <= limit && sameFacts(previous, text)) return ['', false];
+  let best = Math.min(a.length, b.length, limit, 200);
+  while (best >= 4 && !a.endsWith(b.slice(0, best))) best--;
+  if (best < 4) return [text, false];
+  const prior = previous.slice(prefixEnd(previous, a.length - best));
+  let cut = prefixEnd(text, best);
+  if (/[%％‰]/u.test(text[cut])) cut++;
+  if (!sameFacts(prior, text.slice(0, cut))) return [text, false];
+  return [text.slice(cut).replace(/^[ \t,.;:!?，。；：！？]+/, ''), true];
+}
+// 只比较同轨相邻、同人且真正共享原声的两次解码。两个上下文若只在停顿中相交，
+// 即使说了完全相同的话，也属于两次独立发言。
+function alignWindow(previous, current) {
+  const { audioWindow: window, text, words } = current;
+  const prior = previous?.audioWindow;
+  const overlap =
+    prior &&
+    prior.turn.speaker === window.turn.speaker &&
+    sharedSpeech({ ...prior, words: previous.words }, { ...window, words });
+  if (!overlap) return { text, words, shared: false, continued: false };
+  // 有原声词时标时，文字相似度只能在共同覆盖的词里起作用。没有时标时仍支持文本接缝。
+  const wordText = (list) => normalizedText(list.map((word) => word.text).join(''));
+  const limitFor = (part) => {
+    const body = normalizedText(part.text);
+    if (part.words.length && wordText(part.words) === body) {
+      const shared = part.words.filter(
+        (word) => word.end_ms > overlap.startMs && word.start_ms < overlap.endMs,
+      );
+      return wordText(shared).length;
+    }
+    // 无词时标时按实际重叠占比估计，允许局部语速达到全窗的两倍，不凭估计删除整窗。
+    const duration = part.audioWindow.endMs - part.audioWindow.startMs;
+    const fraction = (prior.endMs - window.startMs) / duration;
+    return Math.max(0, Math.min(body.length - 1, Math.ceil(body.length * fraction * 2)));
+  };
+  const [trimmed, continued] = trimOverlap(
+    previous.text,
+    text,
+    Math.min(limitFor(previous), limitFor(current)),
+  );
+  // 没有确认接缝时，后续段落合并也不能再按相似度替换前一句。
+  if (trimmed === text) return { text, words, shared: false, continued };
+  const removed = wordContent(text).length - wordContent(trimmed).length;
+  const retained = trimWordEdge(words, text, removed, true) || [];
+  return { text: trimmed, words: retained, shared: true, continued };
 }
 function isFragment(a, b) {
   a = normalizedText(a);
@@ -258,6 +183,10 @@ function trimRepeats(text) {
 function assembleUtterances(segments, maximumMs) {
   const result = [];
   for (const event of segments) {
+    const join = (left) =>
+      event.shared_audio === false
+        ? joinUtterance(left, event.text)
+        : joinPair(left, event.text, event.continues_previous);
     const previous = result.at(-1);
     if (
       !previous ||
@@ -269,7 +198,7 @@ function assembleUtterances(segments, maximumMs) {
       continue;
     }
     if (event.end_ms - previous.start_ms <= maximumMs) {
-      previous.text = joinPair(previous.text, event.text, event.continues_previous);
+      previous.text = join(previous.text);
       previous.end_ms = Math.max(previous.end_ms, event.end_ms);
       previous.word_timestamps.push(...(event.word_timestamps || []));
       continue;
@@ -296,7 +225,7 @@ function assembleUtterances(segments, maximumMs) {
     };
     result.push({
       ...event,
-      text: joinPair(tail, event.text, event.continues_previous),
+      text: join(tail),
       start_ms: cut,
       word_timestamps: [
         ...words.filter((w) => w.start_ms >= cut),
@@ -307,11 +236,12 @@ function assembleUtterances(segments, maximumMs) {
   return result;
 }
 module.exports = {
+  alignWindow,
+  cnDisplay,
   normalizeNumbers,
   normalizedText,
   trimOverlap,
   trimRepeats,
   assembleUtterances,
-  matchingRatio,
   joinPair,
 };

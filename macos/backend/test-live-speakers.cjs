@@ -353,3 +353,20 @@ for (const action of ['pause', 'expire'])
     assert.equal(events.filter((event) => event.type === 'transcript.refined').length, 0);
     worker.session.preprocessingQueued = 0;
   });
+
+test('A clipped long utterance can match but never create or train a speaker; remote polish does not starve matching', async (t) => {
+  const h = await setup(t, 6000);
+  const live = h.worker.session.liveSpeakers;
+  h.worker.tasks.begin('transcript.polish', 'live');
+  h.publish('unseen', [{ start: -500, end: 4400 }]);
+  await embed(h);
+  assert.equal(live.centers.length, 0);
+  h.publish('learn', [{ start: 0, end: 4000 }]);
+  await embed(h);
+  assert.equal(live.centers.length, 1);
+  h.publish('known', [{ start: -500, end: 4400 }]);
+  await embed(h);
+  assert.equal(h.worker.store.currentSegments('live', 'known')[0].speaker, live.centers[0].id);
+  assert.equal(live.centers[0].count, 1);
+  h.worker.tasks.finish('transcript.polish', 'live');
+});

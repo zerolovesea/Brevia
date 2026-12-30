@@ -6,21 +6,16 @@ const { TaskCancelled } = require('./tasks.cjs');
 const { ModelNotInstalled, modelSupportsLanguage } = require('./models.cjs');
 const { wavInfo } = require('./audio-io.cjs');
 const { readWindow, normalized, EMBEDDING_MODEL } = require('./worker-speakers.cjs');
-const { cleanText, sentenceSubtitles } = require('./subtitles.cjs');
+const { sentenceSubtitles } = require('./subtitles.cjs');
+const { createRecognitionPlan, vadModelId } = require('./speech-recognition.cjs');
+const { sampleRate, samplesPerMs } = require('./speech-audio.cjs');
 const {
   normalizeNumbers,
-  trimOverlap,
+  alignWindow,
   trimRepeats,
   assembleUtterances,
 } = require('./refinement-text.cjs');
-const {
-  speakerFor,
-  stabilize,
-  deoverlap,
-  refinementTurns,
-  decodeRange,
-  autoCluster,
-} = require('./refinement-speakers.cjs');
+const { diarizationMode, speakerFor, autoCluster } = require('./refinement-speakers.cjs');
 function clusterAsync(embeddings, durations, count, config, signal) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -71,57 +66,6 @@ function validTurns(turns, duration) {
     })
   );
 }
-function rms(pcm) {
-  if (!pcm.length) return 0;
-  let sum = 0;
-  for (let i = 0; i < pcm.length; i += 2) {
-    const n = pcm.readInt16LE(i) / 32768;
-    sum += n * n;
-  }
-  return Math.sqrt(sum / (pcm.length / 2));
-}
-function quietTurns(file, turns, config) {
-  const result = [];
-  if (!config.quiet_speech_recovery) return result;
-  for (let i = 1; i < turns.length; i++) {
-    const previous = turns[i - 1],
-      next = turns[i],
-      start = previous.end_ms,
-      end = next.start_ms;
-    if (
-      end - start < config.quiet_speech_min_seconds * 1000 ||
-      end - start > config.quiet_speech_max_seconds * 1000
-    )
-      continue;
-    const left =
-        previous.end_ms - previous.start_ms >= 200
-          ? readWindow(file, Math.max(previous.start_ms, previous.end_ms - 1000), previous.end_ms)
-          : Buffer.alloc(0),
-      right =
-        next.end_ms - next.start_ms >= 200
-          ? readWindow(file, next.start_ms, Math.min(next.end_ms, next.start_ms + 1000))
-          : Buffer.alloc(0),
-      level = rms(Buffer.concat([left, right]));
-    if (!level) continue;
-    const windowEnd = Math.max(start + 1, end - 300),
-      pcm = readWindow(file, start, windowEnd),
-      frames = Math.floor(pcm.length / 320),
-      floor = Math.max(0.004, level * config.quiet_speech_level_ratio),
-      loud = [];
-    for (let frame = 0; frame < frames; frame++)
-      if (rms(pcm.subarray(frame * 320, (frame + 1) * 320)) >= floor) loud.push(frame);
-    if (!loud.length || loud.length * 5 < frames) continue;
-    const first = Math.max(0, (loud[0] - 10) * 160),
-      last = Math.min(pcm.length / 2, (loud.at(-1) + 11) * 160);
-    if (last - first < config.quiet_speech_min_seconds * 16000) continue;
-    const a = start + Math.round(((windowEnd - start) * first) / (pcm.length / 2)),
-      b = start + Math.round(((windowEnd - start) * last) / (pcm.length / 2)),
-      middle = (a + b) / 2;
-    if (!turns.some((t) => t.start_ms <= middle && middle < t.end_ms))
-      result.push({ start_ms: a, end_ms: b, speaker: previous.speaker, _quiet: true });
-  }
-  return result;
-}
 function createRefinementHandlers(worker) {
   const store = worker.store,
     settings = worker.settings;
@@ -141,28 +85,18 @@ function createRefinementHandlers(worker) {
       total: 100,
     });
   };
-  async function speechRegions(meeting, file, duration, control) {
-    const vad = worker.newEngine(worker.models.get(meeting.vad_model_id || 'silero-vad').runtime),
+  async function speechRegions(meeting, file, duration, vadPlan, control) {
+    const vad = worker.newEngine(vadPlan.runtime),
       speech = [];
     try {
-      await vad.request(
-        'vad.load',
-        {
-          path: path.join(
-            worker.models.path(meeting.vad_model_id || 'silero-vad'),
-            worker.models.get(meeting.vad_model_id || 'silero-vad').files[0],
-          ),
-          ...(settings.vad[meeting.language] || settings.vad.default),
-        },
-        { signal: control.signal },
-      );
+      await vad.request('vad.load', vadPlan.params, { signal: control.signal });
       for (let start = 0; start < duration; start += 10000) {
         await control.wait();
         const end = Math.min(duration, start + 10000),
           pcm = readWindow(file, start, end),
           result = await vad.request(
             'vad.feed',
-            { pcm: pcm.toString('base64'), sample_rate: 16000 },
+            { pcm: pcm.toString('base64'), sample_rate: sampleRate },
             { signal: control.signal },
           );
         speech.push(
@@ -246,8 +180,11 @@ function createRefinementHandlers(worker) {
           masked = Buffer.from(pcm);
         let cursor = 0;
         for (const region of regions) {
-          const a = Math.max(0, Math.round((region.start_ms - windowStart) * 16) * 2),
-            b = Math.min(masked.length, Math.round((region.end_ms - windowStart) * 16) * 2);
+          const a = Math.max(0, Math.round((region.start_ms - windowStart) * samplesPerMs) * 2),
+            b = Math.min(
+              masked.length,
+              Math.round((region.end_ms - windowStart) * samplesPerMs) * 2,
+            );
           masked.fill(0, cursor, Math.min(masked.length, a));
           cursor = Math.max(cursor, b);
         }
@@ -265,7 +202,7 @@ function createRefinementHandlers(worker) {
                 worker.models.get(EMBEDDING_MODEL).files[0],
               ),
               pcm: masked.toString('base64'),
-              sample_rate: 16000,
+              sample_rate: sampleRate,
               num_speakers: -1,
               threshold,
               threads: worker.models.device().threads,
@@ -412,8 +349,8 @@ function createRefinementHandlers(worker) {
       Object.assign(new Error('Task is already running'), { code: 'error.tasks.running' });
     if (meeting.status === 'refining') throw busy();
     const language = payload.language || meeting.language;
-    let modelId = payload.refined_model_id || meeting.refined_model_id,
-      model = worker.models.isKnown(modelId) ? worker.models.get(modelId) : null;
+    let modelId = payload.refined_model_id || meeting.refined_model_id;
+    const model = worker.models.isKnown(modelId) ? worker.models.get(modelId) : null;
     if (
       !model ||
       model.retired ||
@@ -423,7 +360,6 @@ function createRefinementHandlers(worker) {
       modelId = worker.models.defaultModel(language, modelId);
     worker.sentencePayload({ language, refined_model_id: modelId });
     meeting = { ...meeting, language, refined_model_id: modelId };
-    model = worker.models.get(modelId);
     const numSpeakers = Number(payload.num_speakers ?? meeting.num_speakers),
       threshold = Number(payload.cluster_threshold ?? settings.diarization.cluster_threshold);
     if (!Number.isInteger(numSpeakers) || (numSpeakers !== -1 && numSpeakers < 1))
@@ -447,33 +383,42 @@ function createRefinementHandlers(worker) {
         throw new Error('Audio exceeds the maximum refinement duration');
       duration = Math.max(duration, (info.frames * 1000) / info.sampleRate);
     }
-    const flatImport =
-        imported &&
-        ((duration / 1000) * 0.4 * 4) /
-          Math.max(1, worker.models.device().physical_cores || worker.models.device().cores) >
-          300,
+    const device = worker.models.device(),
+      mode = diarizationMode({
+        force: payload.force_diarization === true,
+        tracks,
+        imported,
+        numSpeakers,
+        durationMs: duration,
+        cores: device.physical_cores || device.cores,
+      }),
       segmentation =
-        meeting.speaker_segmentation_model_id || settings.diarization.segmentation_model_id,
-      required =
-        payload.force_diarization === true ||
-        merge ||
-        tracks.includes('system') ||
-        (imported && !flatImport);
+        meeting.speaker_segmentation_model_id || settings.diarization.segmentation_model_id;
     const missing = worker.models.missing([
       modelId,
-      meeting.vad_model_id || 'silero-vad',
-      ...(required ? [segmentation, EMBEDDING_MODEL] : []),
+      vadModelId(meeting),
+      ...(mode === 'required' ? [segmentation, EMBEDDING_MODEL] : []),
     ]);
     if (missing.length) throw new ModelNotInstalled(missing);
-    const speakerReady =
-        worker.models.isReady(segmentation) && worker.models.isReady(EMBEDDING_MODEL),
-      recognizer = worker.newEngine(model.runtime);
+    const separateSpeakers =
+        mode === 'required' ||
+        (mode === 'available' &&
+          worker.models.isReady(segmentation) &&
+          worker.models.isReady(EMBEDDING_MODEL)),
+      plan = createRecognitionPlan(worker, meeting),
+      recognizer = worker.newEngine(plan.runtime);
     let acquired = false;
     try {
       // 桌面和 Agent 可由不同 Worker 发起。用短事务取得处理权，推理期间不持有写锁。
-      acquired = store.beginRefinement(meeting.id, meeting.status, payload.target_language);
+      acquired = store.beginRefinement(meeting.id, meeting.status);
       if (!acquired) throw busy();
       worker.emit('refinement.started', { meeting_id: meeting.id, total: 0, stage: '准备精修' });
+      if (mode === 'skip' && numSpeakers === -1)
+        worker.emit('worker.warning', {
+          meeting_id: meeting.id,
+          code: 'error.asr.diarization_skipped',
+          message: '音频较长，本次未区分说话人。指定说话人数后重新精修可区分多人。',
+        });
       if (merge) {
         await control.wait();
         await store.buildMix(
@@ -495,77 +440,35 @@ function createRefinementHandlers(worker) {
         const file = meeting.audio.playback[track],
           info = wavInfo(file),
           trackDuration = Math.floor((info.frames * 1000) / info.sampleRate),
-          speech = await speechRegions(meeting, file, trackDuration, control);
-        let turns =
-          required || (speakerReady && !flatImport)
-            ? await assignSpeakers(
-                profiles,
-                await diarize(
-                  meeting,
-                  file,
-                  trackDuration,
-                  speech,
-                  segmentation,
-                  threshold,
-                  control,
-                ),
-                numSpeakers,
-                control,
-              )
-            : speech.map((s) => ({ ...s, speaker: 'local-user' }));
+          speech = await speechRegions(meeting, file, trackDuration, plan.vad, control);
+        let turns = separateSpeakers
+          ? await assignSpeakers(
+              profiles,
+              await diarize(meeting, file, trackDuration, speech, segmentation, threshold, control),
+              numSpeakers,
+              control,
+            )
+          : speech.map((s) => ({ ...s, speaker: imported ? 'spk-1' : 'local-user' }));
         if (tracks.length > 1)
           turns = turns.map((t) => ({
             ...t,
             speaker: t.speaker.startsWith('spk-') ? track + '-' + t.speaker : t.speaker,
           }));
-        const auto = language === 'auto',
-          stable = stabilize(turns, auto ? 2500 : 1000, 600, auto ? 1000 : 200),
-          exclusive = stabilize(deoverlap(stable), auto ? 2500 : 1000, 600, auto ? 1000 : 200),
-          preserved = deoverlap(stable, 1000),
-          quiet =
-            worker.models.get(meeting.vad_model_id || 'silero-vad').runtime === 'mlx-audio'
-              ? []
-              : quietTurns(file, exclusive, settings.live_asr);
-        sources.set(track, {
-          file,
-          duration: trackDuration,
-          turns: [...exclusive, ...quiet].sort(
-            (a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms,
-          ),
-          metadata: [...preserved, ...quiet].sort(
-            (a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms,
-          ),
-        });
-        metadata.push(...sources.get(track).metadata);
+        const read = (startMs, endMs) => readWindow(file, startMs, endMs);
+        const source = plan.speakers(turns, read);
+        sources.set(track, { read, duration: trackDuration, ...source });
+        metadata.push(...source.metadata);
       }
       await control.wait();
       progress(meeting.id, '转写中');
-      const loaded = await recognizer.request(
-        'asr.load',
-        {
-          path: worker.models.path(modelId),
-          kind: model.kind,
-          ...(model.runtime === 'mlx-audio' && worker.models.recognitionDevice()),
-          files: model.files,
-          language,
-          hotwords: store.asrTermOptions(meeting).hotwords || [],
-          threads: worker.models.device().threads,
-        },
-        { signal: control.signal },
-      );
-      const maximum = Math.min(
-        settings.asr.refined_window_seconds * 1000,
-        (loaded.max_speech_seconds || 20) * 1000 - 1600,
-      );
-      if (maximum <= 0) throw new Error('Recognition model window is too short');
+      const { maximumSeconds, decode, cleanText } = await plan.load(recognizer, {
+        threads: device.threads,
+        control,
+      });
+      const refinement = plan.refinement(maximumSeconds);
       let total = 0;
       for (const source of sources.values()) {
-        source.windows = refinementTurns(
-          source.turns,
-          source.duration,
-          maximum,
-          language === 'auto' ? 2000 : 0,
-        );
+        source.windows = refinement.windows(source.turns, source.duration);
         total += source.windows.length;
       }
       const lockedIds = new Set(
@@ -576,29 +479,23 @@ function createRefinementHandlers(worker) {
         latest = store.currentSegments(meeting.id),
         locked = latest.filter((s) => s.user_edited || lockedIds.has(s.speaker)),
         segments = [],
-        ids = new Set(),
-        previousText = new Map();
+        ids = new Set();
       let completed = 0;
-      for (const [track, source] of sources)
+      for (const [track, source] of sources) {
+        let previous;
         for (let index = 0; index < source.windows.length; index++) {
           await control.wait();
-          const turn = source.windows[index],
-            [start, end] = decodeRange(
-              turn,
-              source.windows[index - 1],
-              source.windows[index + 1],
-              source.duration,
-            ),
-            result = await recognizer.request(
-              'asr.decode',
-              { pcm: readWindow(source.file, start, end).toString('base64'), sample_rate: 16000 },
-              { signal: control.signal },
-            ),
-            raw = trimRepeats(cleanText(result.text)),
-            key = track + '\0' + turn.speaker,
-            [trimmed, continued] = trimOverlap(previousText.get(key) || '', raw),
-            text = normalizeNumbers(trimmed);
-          previousText.set(key, raw);
+          const window = source.windows[index],
+            { turn, startMs, endMs } = window,
+            result = await decode(source.read(startMs, endMs).toString('base64'), window),
+            current = {
+              audioWindow: result.audioWindow,
+              text: trimRepeats(cleanText(result.text)),
+              words: result.words,
+            },
+            aligned = alignWindow(previous, current),
+            text = normalizeNumbers(aligned.text);
+          previous = current;
           progress(meeting.id, '转写中', ++completed, total);
           if (!text) continue;
           const speaker =
@@ -621,10 +518,11 @@ function createRefinementHandlers(worker) {
             end_ms: turn.end_ms,
             speaker,
             track,
-            continues_previous: continued,
-            word_timestamps: (result.words || []).map((w) => {
-              const a = w.start_ms + start,
-                b = w.end_ms + start,
+            continues_previous: aligned.continued,
+            shared_audio: aligned.shared,
+            word_timestamps: aligned.words.map((w) => {
+              const a = w.start_ms,
+                b = w.end_ms,
                 overlap = [
                   ...new Set(
                     source.metadata
@@ -634,8 +532,6 @@ function createRefinementHandlers(worker) {
                 ];
               return {
                 ...w,
-                start_ms: a,
-                end_ms: b,
                 speaker: speakerFor(a, b, source.turns) || speaker,
                 overlap_speakers: overlap,
                 overlap: overlap.length > 1,
@@ -643,6 +539,7 @@ function createRefinementHandlers(worker) {
             }),
           });
         }
+      }
       progress(meeting.id, '校正说话人', total, total);
       progress(meeting.id, '整理结果', total, total);
       await control.wait();
@@ -651,15 +548,8 @@ function createRefinementHandlers(worker) {
           (a, b) =>
             a.track.localeCompare(b.track) || a.start_ms - b.start_ms || a.end_ms - b.end_ms,
         ),
-        settings.asr.refined_window_seconds * 2000,
-      ).flatMap((event) =>
-        sentenceSubtitles(event, event.text, false).map((p) => ({
-          ...p,
-          word_timestamps: event.word_timestamps.filter(
-            (w) => p.start_ms <= w.start_ms && w.start_ms < p.end_ms,
-          ),
-        })),
-      );
+        refinement.paragraphMs,
+      ).flatMap((event) => sentenceSubtitles(event, event.text, false));
       store.transaction(() => {
         if (
           !store.one(
@@ -673,6 +563,7 @@ function createRefinementHandlers(worker) {
         store.replaceSegments(meeting.id, paragraphs, version, revision, {
           model_id: modelId,
           language,
+          target_language: payload.target_language,
         });
         store.replaceSpeakerTurns(
           meeting.id,
@@ -719,4 +610,4 @@ function createRefinementHandlers(worker) {
     },
   };
 }
-module.exports = { createRefinementHandlers, quietTurns, validTurns, clusterAsync };
+module.exports = { createRefinementHandlers, validTurns, clusterAsync };

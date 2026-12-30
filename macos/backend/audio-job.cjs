@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
 // 文件与FFT工作在独立线程运行；主线程继续接收录音帧以及暂停/取消命令。
-function audioJob(store, mid, { playback = false, progress, signal, control } = {}) {
+function audioJob(store, mid, { playback = false, live, progress, signal, control } = {}) {
   signal?.throwIfAborted();
   store.audioJobs ||= new Set();
   if (store.audioJobs.has(mid)) throw new Error('Audio processing is already running');
@@ -32,6 +32,8 @@ function audioJob(store, mid, { playback = false, progress, signal, control } = 
       thread = new Worker(entry, {
         workerData: {
           state: shared,
+          live,
+          chunkSeconds: live && store.audioSessions.get(mid)?.chunkSeconds,
           mid,
           meetingsDir: store.meetingsDir,
           settings: store.settings,
@@ -43,11 +45,13 @@ function audioJob(store, mid, { playback = false, progress, signal, control } = 
       reject(error);
       return;
     }
-    const interval = setInterval(() => {
-      if (failure) return;
-      Atomics.store(state, 0, control?.paused ? 1 : 0);
-      Atomics.notify(state, 0);
-    }, 50);
+    const interval =
+      control &&
+      setInterval(() => {
+        if (failure) return;
+        Atomics.store(state, 0, control?.paused ? 1 : 0);
+        Atomics.notify(state, 0);
+      }, 50);
     signal?.addEventListener('abort', cancel, { once: true });
     if (signal?.aborted) cancel();
     thread.on('message', (message) => {
@@ -77,4 +81,41 @@ function audioJob(store, mid, { playback = false, progress, signal, control } = 
     });
   });
 }
-module.exports = { audioJob };
+// 只对新建的桌面双轨录音预混。水位仅在两个轨道都写完同一秒后推进，
+// 后台线程只读原始分片，不持有采集缓冲，也不阻塞后续 PCM 写入。
+function livePlayback(store, mid) {
+  const seconds = new Int32Array(new SharedArrayBuffer(4));
+  const samples = { mic: 0, system: 0 };
+  let job;
+  function advance(value) {
+    Atomics.store(seconds, 0, value);
+    Atomics.notify(seconds, 0);
+  }
+  return {
+    update(track, total) {
+      samples[track] = total;
+      const through = Math.floor(Math.min(samples.mic, samples.system) / 16000);
+      if (through <= Atomics.load(seconds, 0)) return;
+      advance(through);
+      job ||= Promise.resolve()
+        .then(() => store.buildAudio(mid, { live: seconds }))
+        .then(
+          () => true,
+          () => false,
+        );
+    },
+    async finish() {
+      try {
+        store.flushAudio(mid, true, true);
+      } catch (error) {
+        advance(-2);
+        await job;
+        throw error;
+      }
+      advance(-1);
+      // 预混失败或不足一秒时，仍用完整原轨重新构建。
+      if (!(await job)) await store.buildAudio(mid);
+    },
+  };
+}
+module.exports = { audioJob, livePlayback };

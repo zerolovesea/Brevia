@@ -354,23 +354,6 @@
   background: var(--color-text);
   z-index: 6;
 }
-.desktop-mobile-preview .dmp-pause {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 26px;
-  height: 24px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-}
-.desktop-mobile-preview .dmp-pause .interface-icon {
-  width: 11px;
-  height: 11px;
-}
 .desktop-mobile-preview button:focus-visible,
 .desktop-mobile-preview input:focus-visible {
   outline: 2px solid var(--color-text);
@@ -456,8 +439,6 @@
 
 .desktop-mobile-preview .dmp-status-icons {
   width: 44px;
-  margin-left: auto;
-  margin-right: 6px;
 }
 .desktop-mobile-preview .dmp-status-icons svg {
   display: block;

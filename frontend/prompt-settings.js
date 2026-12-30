@@ -490,7 +490,10 @@ const promptSettings = (() => {
   function quickEditor(inspect, footer, task, draft) {
     inspect.toggleAttribute('data-save-copy', !!draft?.copy);
     const title = draft?.copy ? '另存为新模板' : draft ? '编辑模板' : '新建模板';
-    inspect.innerHTML = `<header>${interfaceIcon('edit')}${esc(title)} · ${esc(labels[task])}${draft && !draft.copy ? copyButton(true) : ''}</header>
+    const heading = inspect.closest('.ui-form-popover')
+      ? popoverHeading(title)
+      : `<header>${interfaceIcon('edit')}${esc(title)} · ${esc(labels[task])}${draft && !draft.copy ? copyButton(true) : ''}</header>`;
+    inspect.innerHTML = `${heading}
         <input name="template-name" maxlength="64" aria-label="${esc('模板名称')}" placeholder="${esc('模板名称')}" />
         <textarea name="prompt-draft" maxlength="4000" aria-label="${esc('内容')}" placeholder="${esc('输入希望 AI 遵循的要求…')}"></textarea><span role="alert" hidden></span>`;
     footer.innerHTML =
@@ -558,50 +561,90 @@ const promptSettings = (() => {
       ? matching?.id || 'saved'
       : meeting.summary_template || meeting.summary?.data?.template || 'general';
     const panel = document.createElement('section');
-    panel.className = 'prompt-picker summary-template-workspace';
-    panel.setAttribute('aria-label', t('整理模板'));
-    const icons = {
-      general: 'document',
-      weekly: 'clock',
-      review: 'search',
-      interview: 'headphones',
-      saved: 'bookmark',
-    };
+    const title = replace ? '重新生成纪要' : '生成会议纪要';
+    panel.className = 'summary-template-workspace ui-form-popover';
+    panel.setAttribute('aria-label', t(title));
     panel.popover = 'auto';
     panel.setAttribute('role', 'dialog');
-    panel.innerHTML = `<div class="template-sidebar"><div class="template-navigation"></div>${templates ? action('new', '新建模板', '') : ''}</div>
-      <article><div class="template-inspect" aria-live="polite"></div><footer class="prompt-actions"></footer></article>`;
-    const nav = panel.querySelector('.template-navigation');
+    panel.innerHTML = `<div data-generation-form>
+      <div class="template-inspect"></div>
+      <div class="summary-run-options"></div>
+      <footer class="ui-popover-actions"></footer></div>`;
+    const form = panel.querySelector('[data-generation-form]');
     const inspect = panel.querySelector('.template-inspect');
     const footer = panel.querySelector('footer');
+    const controls = panel.querySelector('.summary-run-options');
+    const picker = mountGenerationModelPicker(controls, { summary: true, onChange: updateAction });
+    const drafts = new Map();
     let selected;
+    function updateAction() {
+      const use = footer.querySelector('[data-prompt-action=use]');
+      if (!use) return;
+      const text = inspect.querySelector('textarea').value;
+      inspect.querySelector('[data-prompt-action=reset]').hidden = text === selected.text;
+      use.disabled = !text.trim() || !picker.valid;
+      use.querySelector('span').textContent = picker.value
+        ? t(replace ? '重新生成' : '生成纪要')
+        : t('配置纪要模型');
+    }
     function show(row) {
       selected = row;
-      nav.innerHTML = list
-        .map(
-          (item) =>
-            `<button type="button" data-choice="${escapeHtml(item.id)}" aria-pressed="${row === item}" title="${escapeHtml(item.name)}">${interfaceIcon(icons[item.id] || 'edit')}<b>${escapeHtml(item.name)}</b>${tag(item)}</button>`,
-        )
-        .join('');
-      inspect.innerHTML = `<header>${interfaceIcon('prompt-template')}${esc('整理模板')}${row.id === preferred ? ' · ' + esc('默认模板') : ''}${templates ? copyButton() : ''}</header><h2 title="${escapeHtml(row.name)}">${escapeHtml(row.name)}</h2><p>${escapeHtml(row.text)}</p>`;
+      controls.hidden = false;
+      const button = (op, key, icon) =>
+        `<button type="button" class="icon-button" data-prompt-action="${op}" aria-label="${esc(key)}" title="${esc(key)}">${interfaceIcon(icon)}</button>`;
+      const choices = list.map((item) => {
+        const origin = item.id === 'saved' ? '本场已保存' : item.defaultText ? '内置' : '自定义';
+        const name = item.id === 'saved' ? item.name + ' · ' + t(origin) : item.name;
+        return [item.id, name, item.id === 'saved' ? '' : t(origin)];
+      });
+      inspect.innerHTML = `${popoverHeading(title)}
+        <div class="ui-popover-field"><span>${esc('整理模板')}</span>
+          <div class="ui-popover-row">
+            ${desktopSelect('run-template', row.id, choices)}
+            ${button('reset', '还原', 'restore')}${templates ? button('copy', '复制模板', 'copy') + button('new', '新建模板', 'plus') : ''}
+          </div>
+        </div>
+        ${popoverPrompt(drafts.get(row.id) ?? row.text, true, true)}`;
+      const select = inspect.querySelector('[name=run-template]');
+      select.onchange = () => show(list.find((item) => item.id === select.value));
+      const prompt = inspect.querySelector('textarea');
+      prompt.oninput = () => {
+        drafts.set(row.id, prompt.value);
+        updateAction();
+      };
       footer.innerHTML = `${replace ? `<small>${esc('生成成功后会替换本场纪要。')}</small>` : ''}${action('cancel', '取消')}${action('use', replace ? '重新生成' : '生成纪要', 'modal-action')}`;
-      inspect.scrollTop = 0;
-      if (panel.isConnected) {
-        const button = nav.querySelector('[aria-pressed=true]');
-        button.focus({ preventScroll: true });
-        button.scrollIntoView({ block: 'nearest' });
-        BreviaMotion.enter(inspect, 'tab');
-      }
+      updateAction();
+      const trigger = inspect.querySelector('[data-flow-select-toggle]');
+      trigger.setAttribute('aria-label', t('整理模板') + ' · ' + row.name);
+      if (panel.isConnected) trigger.focus({ preventScroll: true });
     }
     show(list.find((row) => row.id === initial) || list[0]);
-    panel.addEventListener('click', (event) => {
+    form.addEventListener('click', (event) => {
       event.stopPropagation();
       const button = event.target.closest('button');
       if (!button) return;
-      const { choice, promptAction: op } = button.dataset;
-      if (choice) show(list.find((row) => row.id === choice));
+      const op = button.dataset.promptAction;
+      if (button.hasAttribute('data-dismiss')) return panel.dispatchEvent(new Event('cancel'));
+      if (op === 'reset') {
+        const prompt = inspect.querySelector('textarea');
+        drafts.delete(selected.id);
+        prompt.value = selected.text;
+        updateAction();
+        prompt.closest('details').open = true;
+        prompt.focus();
+      }
+      if (op === 'new' || op === 'copy') controls.hidden = true;
       if (op === 'new') quickEditor(inspect, footer, 'summary');
-      if (op === 'copy') quickEditor(inspect, footer, 'summary', copyDraft('summary', selected));
+      if (op === 'copy')
+        quickEditor(
+          inspect,
+          footer,
+          'summary',
+          copyDraft('summary', {
+            name: selected.name,
+            text: inspect.querySelector('textarea').value,
+          }),
+        );
       if (op === 'back') show(selected);
       if (op === 'save')
         void saveQuick(panel, inspect, 'summary', (added) => {
@@ -609,22 +652,30 @@ const promptSettings = (() => {
           list.push(added);
           show(added);
         });
-      if (op === 'cancel' || op === 'use') {
-        panel.dispatchEvent(new Event('cancel'));
-        if (op === 'use' && currentMeetingDetail?.id === meeting.id)
-          void generateMeetingSummary(
-            meeting.id,
-            undefined,
-            undefined,
-            selected.id === 'saved' ? {} : summarySelection(selected),
-          );
-      }
+      if (op === 'cancel') panel.dispatchEvent(new Event('cancel'));
+      if (op !== 'use' || currentMeetingDetail?.id !== meeting.id) return;
+      const config = picker.value;
+      if (!config) return picker.configure();
+      const text = inspect.querySelector('textarea').value;
+      const selection = summarySelection({ ...selected, text });
+      if (selected.id === 'saved')
+        selection.summary_template =
+          meeting.summary_template || meeting.summary?.data?.template || 'general';
+      panel.dispatchEvent(new Event('cancel'));
+      void generateMeetingSummary(
+        meeting.id,
+        config,
+        undefined,
+        selected.id === 'saved' && text === selected.text ? {} : selection,
+      );
     });
-    panel.onkeydown = cancelPicker;
+    panel.onkeydown = (event) => {
+      if (!form.hidden && !form.querySelector('.ui-select-list:not([hidden])')) cancelPicker(event);
+    };
     return panel;
   }
   function cancelPicker(event) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || event.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.dispatchEvent(new Event('cancel'));
@@ -658,7 +709,9 @@ const promptSettings = (() => {
     return panel;
   }
   function revealPicker(panel) {
-    const selected = panel.querySelector('[data-choice][aria-pressed=true]');
+    const selected = panel.querySelector(
+      '[data-generation-form] [data-flow-select-toggle], [data-choice][aria-pressed=true]',
+    );
     selected.focus({ preventScroll: true });
     selected.scrollIntoView({ block: 'nearest' });
     BreviaMotion.enter(panel, 'disclosure');
@@ -699,6 +752,7 @@ const promptSettings = (() => {
     });
     const close = (restore) => {
       if (trigger.popoverTargetElement === panel) trigger.popoverTargetElement = null;
+      if (panel.matches(':popover-open')) panel.hidePopover();
       panel.remove();
       resize.disconnect();
       trigger.setAttribute('aria-expanded', 'false');
@@ -709,14 +763,20 @@ const promptSettings = (() => {
     panel.addEventListener('toggle', () => {
       if (panel.isConnected && !panel.matches(':popover-open')) close(false);
     });
-    trigger.setAttribute('aria-expanded', 'true');
-    host.append(panel);
-    panel.showPopover({ source: trigger });
-    positionFloating(panel, trigger, ['bottom-end', 'top-end']);
-    resize.observe(host);
-    resize.observe(trigger);
-    resize.observe(panel);
-    revealPicker(panel);
+    function show() {
+      if (!trigger.isConnected) return;
+      trigger.setAttribute('aria-expanded', 'true');
+      host.append(panel);
+      trigger.popoverTargetElement = panel;
+      panel.showPopover({ source: trigger });
+      positionFloating(panel, trigger, ['bottom-end', 'top-end']);
+      resize.observe(host);
+      resize.observe(trigger);
+      resize.observe(panel);
+      revealPicker(panel);
+    }
+    panel.querySelector('[data-configure]')?.addEventListener('brevia:resume-model-picker', show);
+    show();
   }
   // 三类模板各自保留本场选择，只有纪要模板随会议写入后端。
   const fieldName = (task) => task + '-template';
@@ -848,7 +908,6 @@ const promptSettings = (() => {
     };
     show();
     openPicker(prepareView, trigger, panel);
-    trigger.popoverTargetElement = panel;
   }
   function preparedChoices(form, importing = false) {
     return {
@@ -950,7 +1009,6 @@ const promptSettings = (() => {
         panel.classList.add('note-prompt-picker');
         panel.setAttribute('role', 'dialog');
         openPicker(container, trigger, panel, reset);
-        trigger.popoverTargetElement = panel;
       } else {
         panel.addEventListener('cancel', () => {
           panel.remove();

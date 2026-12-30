@@ -49,6 +49,9 @@ function interfaceIcon(name) {
     capsule: '<rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 12h6"/>',
     close: '<path d="m5 5 14 14M19 5 5 19"/>',
     check: '<path d="m5 12 4 4L19 6"/>',
+    history: '<path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.7 7M12 7v5l3 2"/>',
+    'search-list': '<path d="M3 5h17M3 11h6M3 17h5M18 17l3 3"/><circle cx="15" cy="14" r="4"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
     refresh: '<path d="M20 4v6h-6M20 10a8 8 0 1 0-1 7"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
     moon: '<path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/>',
@@ -129,7 +132,7 @@ function renderOnboardingRail(kind, displayLocale = locale) {
     '配置记录与总结能力',
     '可选，将手机与 Brevia 连接',
   ];
-  return `<aside class="onboarding-rail${motion ? ' onboarding-motion-rail' : ''}"><div class="onboarding-brand-lockup" translate="no"><img class="onboarding-brand" src="./assets/brevia-logo.svg" alt="Brevia" /></div><h2>${escapeHtml(motion ? (window.BreviaLocaleData.onboardingMotionCopy[displayLocale] || window.BreviaLocaleData.onboardingMotionCopy.en).tagline : translate('让每一次对话，都有记录。'))}</h2>${motion ? window.BreviaOnboardingMotion.render(kind, displayLocale) : `<p>${escapeHtml(translate('录制会议，转写内容，生成要点，帮助你专注于真正重要的事。'))}</p><div class="onboarding-mechanism">${['microphone', 'document', 'list'].map((icon, index) => `${index ? `<i aria-hidden="true">${interfaceIcon('arrow-right')}</i>` : ''}<span>${interfaceIcon(icon)}<b>${escapeHtml(translate(['录制会议', '转写文字', '生成笔记'][index]))}</b><small>${escapeHtml(translate(['高质量录音', '快速准确', '提炼要点'][index]))}</small></span>`).join('')}</div>`}<ol>${labels.map((label, index) => `<li${index === active ? ' aria-current="step"' : ''}><span>${motion && index < active ? interfaceIcon('check') : index + 1}</span><div>${escapeHtml(translate(label))}${motion ? '' : `<small>${escapeHtml(translate(details[index]))}</small>`}</div></li>`).join('')}</ol></aside>`;
+  return `<aside class="onboarding-rail${motion ? ' onboarding-motion-rail' : ''}"><div class="onboarding-brand-lockup" translate="no"><img class="onboarding-brand" src="./assets/brevia-logo.svg" alt="Brevia" /></div>${motion ? window.BreviaOnboardingMotion.render(kind, displayLocale) : `<p>${escapeHtml(translate('录制会议，转写内容，生成要点，帮助你专注于真正重要的事。'))}</p><div class="onboarding-mechanism">${['microphone', 'document', 'list'].map((icon, index) => `${index ? `<i aria-hidden="true">${interfaceIcon('arrow-right')}</i>` : ''}<span>${interfaceIcon(icon)}<b>${escapeHtml(translate(['录制会议', '转写文字', '生成笔记'][index]))}</b><small>${escapeHtml(translate(['高质量录音', '快速准确', '提炼要点'][index]))}</small></span>`).join('')}</div>`}<ol>${labels.map((label, index) => `<li${index === active ? ' aria-current="step"' : ''}><span>${motion && index < active ? interfaceIcon('check') : index + 1}</span><div>${escapeHtml(translate(label))}${motion ? '' : `<small>${escapeHtml(translate(details[index]))}</small>`}</div></li>`).join('')}</ol></aside>`;
 }
 /** 设置导航与内容共用原有动作键，避免产生第二套设置状态。 */
 function renderSettingsNavigation(kind) {
@@ -162,7 +165,7 @@ function renderSettingsNavigation(kind) {
     ],
   ];
   const current = ['summary-model', 'ai-assist'].includes(kind) ? 'ai-features' : kind;
-  return `<nav class="settings-navigation preferences-navigation" aria-label="${escapeHtml(t('设置'))}"><header class="preferences-navigation-heading"><button type="button" class="settings-workspace-back" data-view="home" aria-label="${escapeHtml(t('返回会议库'))}">${interfaceIcon('back')}</button><h2>${escapeHtml(t('设置'))}</h2></header><div class="preferences-navigation-search"><label class="settings-search">${interfaceIcon('search')}<input type="search" data-settings-search placeholder="${escapeHtml(t('搜索设置'))}" aria-label="${escapeHtml(t('搜索设置'))}" autocomplete="off" spellcheck="false" /></label></div><div class="settings-nav-sections">${groups.map(([heading, items]) => `<section class="settings-nav-group"><h3>${escapeHtml(t(heading))}</h3><div class="preferences-navigation-items">${items.map(([key, label, icon]) => `<button type="button" data-settings-page="${key}"${key === current ? ' aria-current="page"' : ''}>${interfaceIcon(icon)}<span>${escapeHtml(t(label))}</span></button>`).join('')}</div></section>`).join('')}<p class="settings-search-empty" role="status" hidden>${escapeHtml(t('未找到设置'))}</p></div></nav>`;
+  return `<nav class="settings-navigation preferences-navigation" aria-label="${escapeHtml(t('设置'))}"><header class="preferences-navigation-heading" data-tauri-drag-region><button type="button" class="settings-workspace-back" data-view="home" aria-label="${escapeHtml(t('返回会议库'))}">${interfaceIcon('back')}</button><h2 data-tauri-drag-region>${escapeHtml(t('设置'))}</h2></header><div class="preferences-navigation-search"><label class="settings-search">${interfaceIcon('search')}<input type="search" data-settings-search placeholder="${escapeHtml(t('搜索设置'))}" aria-label="${escapeHtml(t('搜索设置'))}" autocomplete="off" spellcheck="false" /></label></div><div class="settings-nav-sections">${groups.map(([heading, items]) => `<section class="settings-nav-group"><h3>${escapeHtml(t(heading))}</h3><div class="preferences-navigation-items">${items.map(([key, label, icon]) => `<button type="button" data-settings-page="${key}"${key === current ? ' aria-current="page"' : ''}>${interfaceIcon(icon)}<span>${escapeHtml(t(label))}</span></button>`).join('')}</div></section>`).join('')}<p class="settings-search-empty" role="status" hidden>${escapeHtml(t('未找到设置'))}</p></div></nav>`;
 }
 const settingsModalMarkup = () =>
   `<section class="modal-panel ui-surface" role="dialog" aria-modal="true"><header class="modal-head ui-surface-heading"><div class="modal-title"><h2></h2><p></p></div><button class="modal-close" type="button" aria-label="关闭">${interfaceIcon('close')}</button></header><div class="modal-body"></div></section>`;
@@ -224,8 +227,12 @@ document.addEventListener('input', (event) => {
   if (event.target.matches?.('[data-settings-search]')) filterSettingsNavigation(event.target);
 });
 let pageTooltip;
+let tooltipAnchor;
+let tooltipTimer;
+let lastIconTooltip = -Infinity;
 /** 将所有悬浮说明挂到 body，避免被任意视图或滚动区裁切。 */
-function showPageTooltip(anchor, text) {
+function showPageTooltip(anchor) {
+  const text = anchor.dataset.tooltip || anchor.getAttribute('aria-label');
   if (typeof document === 'undefined') return;
   pageTooltip ||= Object.assign(document.createElement('div'), {
     className: 'page-tooltip',
@@ -234,11 +241,17 @@ function showPageTooltip(anchor, text) {
   });
   if (!pageTooltip.parentNode) document.body.append(pageTooltip);
   const quick = anchor.matches('[data-quick-recording]');
+  const icon = anchor.matches('button,a') && !quick;
+  const marker = anchor.matches('[data-player-marker]');
+  pageTooltip.classList.toggle('playback-preview', marker);
+  pageTooltip.classList.toggle('icon-tooltip', icon && !marker);
   pageTooltip.classList.toggle('quick-recording-tooltip', quick);
   const polish = anchor.matches('.polish-change');
   pageTooltip.classList.toggle('polish-original-tooltip', polish);
   const original = anchor.matches('.polish-original');
-  if (original) {
+  if (marker) {
+    pageTooltip.innerHTML = renderPlaybackPreview(anchor.dataset);
+  } else if (original) {
     const copy = anchor.closest('.segment').querySelector('.segment-copy > p:not(.translation)');
     pageTooltip.textContent = t('原文') + ' · ';
     for (const { before, after } of polishChanges(text, copy.textContent)) {
@@ -251,6 +264,11 @@ function showPageTooltip(anchor, text) {
   } else pageTooltip.textContent = text || '';
   if (!pageTooltip.textContent) return;
   pageTooltip.hidden = false;
+  // 日历等顶层浮窗中的图标不能被浮窗自身遮挡。
+  if (anchor.closest(':popover-open')) {
+    pageTooltip.popover = 'manual';
+    pageTooltip.showPopover();
+  }
   pageTooltip.style.visibility = 'hidden';
   pageTooltip.scrollTop = 0;
   const rect = anchor.getBoundingClientRect();
@@ -259,17 +277,35 @@ function showPageTooltip(anchor, text) {
   const scrollable = polish && pageTooltip.scrollHeight > pageTooltip.clientHeight;
   pageTooltip.classList.toggle('polish-scrollable', scrollable);
   const gap = scrollable ? 0 : 8;
-  const left = original ? rect.left + (rect.width - box.width) / 2 : rect.left;
-  pageTooltip.style.left = `${Math.max(8, Math.min(left, window.innerWidth - box.width - 8))}px`;
-  const top =
-    (quick || polish) && rect.top - box.height - gap < 40
+  const rail = icon && anchor.closest('.window-actions,.navigation-brand');
+  const left = rail
+    ? rect.right + gap
+    : icon || original
+      ? rect.left + (rect.width - box.width) / 2
+      : rect.left;
+  const x = Math.max(8, Math.min(left, window.innerWidth - box.width - 8));
+  pageTooltip.style.left = `${x}px`;
+  if (marker) pageTooltip.style.setProperty('--marker-x', `${rect.left + rect.width / 2 - x}px`);
+  const above = rect.top - box.height - gap;
+  const top = rail
+    ? rect.top + (rect.height - box.height) / 2
+    : (quick || polish || icon) && above < 40
       ? rect.bottom + gap
-      : rect.top - box.height - gap;
+      : above;
   pageTooltip.style.top = `${Math.max(8, Math.min(top, window.innerHeight - box.height - 8))}px`;
   pageTooltip.style.visibility = '';
 }
 function hidePageTooltip() {
-  if (pageTooltip) pageTooltip.hidden = true;
+  if (tooltipTimer) clearTimeout(tooltipTimer);
+  tooltipTimer = undefined;
+  tooltipAnchor = null;
+  if (!pageTooltip || pageTooltip.hidden) return;
+  if (pageTooltip.matches('.icon-tooltip, .playback-preview')) lastIconTooltip = performance.now();
+  if (pageTooltip.popover) {
+    if (pageTooltip.matches(':popover-open')) pageTooltip.hidePopover();
+    pageTooltip.removeAttribute('popover');
+  }
+  pageTooltip.hidden = true;
 }
 if (typeof document !== 'undefined') {
   // Enter 点击没有持续的 :active 状态，在业务处理前给出同样的短按压反馈。
@@ -321,16 +357,20 @@ if (typeof document !== 'undefined') {
       controls[event.shiftKey ? controls.length - 1 : 0].focus();
     }
   });
-  const hideOriginal = (event) => {
-    if (
-      (event.type !== 'scroll' || event.target !== pageTooltip) &&
-      pageTooltip?.classList.contains('polish-original-tooltip')
-    )
-      hidePageTooltip();
-  };
-  document.addEventListener('scroll', hideOriginal, true);
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      if (
+        tooltipAnchor &&
+        event.target !== pageTooltip &&
+        (event.target.contains?.(tooltipAnchor) || tooltipAnchor.matches('.polish-change'))
+      )
+        hidePageTooltip();
+    },
+    true,
+  );
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') hideOriginal(event);
+    if (event.key === 'Escape') hidePageTooltip();
     if (
       event.target.matches?.('.polish-change') &&
       pageTooltip?.matches('.polish-scrollable:not([hidden])') &&
@@ -340,52 +380,72 @@ if (typeof document !== 'undefined') {
       pageTooltip.scrollBy(0, event.key === 'ArrowDown' ? 56 : -56);
     }
   });
+  // 复用一个浮层。第一枚图标短暂停留后显示，横移到相邻图标时立即更新。
+  function requestTooltip(anchor, keyboard) {
+    if (anchor === tooltipAnchor && (!keyboard || !tooltipTimer)) return;
+    hidePageTooltip();
+    tooltipAnchor = anchor;
+    const reveal = () => {
+      tooltipTimer = undefined;
+      if (anchor !== tooltipAnchor) return;
+      if (!anchor.isConnected || !anchor.getClientRects().length) return hidePageTooltip();
+      if (anchor.matches('[data-detail-tab]') && anchor.querySelector('span')?.offsetWidth > 1)
+        return hidePageTooltip();
+      showPageTooltip(anchor);
+    };
+    if (
+      !keyboard &&
+      anchor.matches('button,a') &&
+      !anchor.dataset.tooltip &&
+      performance.now() - lastIconTooltip > 320
+    )
+      tooltipTimer = setTimeout(reveal, 90);
+    else reveal();
+  }
   document.addEventListener('pointerover', (event) => {
-    const anchor = event.target.closest?.(
-      '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
-    );
-    if (anchor && !anchor.contains(event.relatedTarget))
-      showPageTooltip(anchor, anchor.dataset.tooltip);
+    if (event.pointerType === 'touch' || event.buttons) return;
+    const anchor = event.target.closest?.('[data-tooltip]');
+    if (tooltipAnchor && !tooltipAnchor.isConnected) hidePageTooltip();
+    if (anchor && !anchor.contains(event.relatedTarget)) requestTooltip(anchor, false);
   });
   document.addEventListener('pointerout', (event) => {
-    const anchor = event.target.closest?.(
-      '.notes-toolbar button[data-tooltip], .model-source-switch label[data-tooltip], .segment-tools [data-tooltip], .live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
-    );
     if (
-      anchor &&
-      !anchor.contains(event.relatedTarget) &&
+      tooltipAnchor?.contains(event.target) &&
+      !tooltipAnchor.contains(event.relatedTarget) &&
       !pageTooltip?.contains(event.relatedTarget)
     )
       hidePageTooltip();
   });
   document.addEventListener('focusin', (event) => {
-    const anchor = event.target.closest?.(
-      '.live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
-    );
-    if (anchor) showPageTooltip(anchor, anchor.dataset.tooltip);
+    const anchor = event.target.closest?.('[data-tooltip]');
+    if (anchor && (anchor.matches(':focus-visible') || anchor.matches('.polish-change')))
+      requestTooltip(anchor, true);
   });
   document.addEventListener('focusout', (event) => {
-    if (
-      event.target.closest?.(
-        '.live-caption-controls [data-tooltip], #mark-important[data-tooltip], [data-quick-recording][data-tooltip], .note-highlight [data-tooltip], .polish-change[data-tooltip]',
-      )
-    )
-      hidePageTooltip();
+    if (tooltipAnchor?.contains(event.target)) hidePageTooltip();
   });
-  document.addEventListener('click', (event) => {
-    if (
-      event.target.closest?.(
-        '.live-caption-controls, #mark-important, [data-quick-recording], .note-highlight',
-      )
-    )
-      hidePageTooltip();
-  });
+  const dismissTooltip = (event) => {
+    if (tooltipAnchor && !pageTooltip?.contains(event.target)) hidePageTooltip();
+  };
+  document.addEventListener('pointerdown', dismissTooltip, true);
+  document.addEventListener('click', dismissTooltip);
+  document.addEventListener(
+    'beforetoggle',
+    (event) => {
+      if (event.newState === 'closed' && tooltipAnchor && event.target.contains(tooltipAnchor))
+        hidePageTooltip();
+    },
+    true,
+  );
+  document.addEventListener('visibilitychange', hidePageTooltip);
+  document.defaultView?.addEventListener('blur', hidePageTooltip);
+  document.defaultView?.addEventListener('resize', hidePageTooltip);
 }
 /** 格式化说话人名称，支持多语言。@param {object|string} speaker 说话人对象或名称字符串。@returns {string} 格式化的说话人名称。 */
 function formatSpeakerName(speaker) {
   const name = typeof speaker === 'string' ? speaker : speaker?.name;
   if (!name) return '';
-  if (speaker?.unidentified) return t('未识别说话人');
+  if (speaker?.unidentified) return t('说话人');
   if (name === 'local-user' || name === 'Local user') return t('本机用户');
   const match = name.match(/^(?:(mic|system)-)?spk-(\d+)$/);
   if (match) {
@@ -455,6 +515,10 @@ function rectanglesIntersect(first, second) {
     first.bottom >= second.top
   );
 }
+function meetingDateControl(value, label, importing = false) {
+  const hint = t(importing ? '仅在日期确定时填写，用于换算录音中的相对日期。' : '确认会议日期');
+  return `<span class="review-date${importing ? ' import-date' : ''}"><button type="button" class="ui-date-trigger" title="${escapeHtml(hint)}" aria-haspopup="dialog" aria-expanded="false">${interfaceIcon('calendar')}<span>${escapeHtml(label)}</span></button><input type="hidden" ${importing ? 'name="meeting-date"' : 'data-review-date'} value="${escapeHtml(value || '')}" /></span>`;
+}
 /** 渲染共享的自定义选择控件。
  *
  * 选项是 `[值, 文案]` 或 `[值, 文案, 角标]`。角标只在展开选项中、模型名右侧显示；
@@ -464,7 +528,266 @@ function rectanglesIntersect(first, second) {
 function desktopSelect(name, value, options, activeModel = false, disabled = false) {
   const selected = options.find(([option]) => option === value) || options[0] || ['', ''];
   disabled = disabled || options.length === 0;
-  return `<div class="flow-select ui-select"${activeModel ? ' data-active-summary-model' : ''}><button class="flow-select-toggle ui-select-trigger" data-flow-select-toggle type="button" aria-haspopup="listbox" aria-expanded="false"${disabled ? ' disabled' : ''}>${escapeHtml(selected[1])}<span class="select-chevron">${interfaceIcon('chevron-down')}</span></button><input type="hidden" name="${name}" value="${escapeHtml(selected[0])}" /><div class="flow-select-options ui-select-list" role="listbox" hidden>${options.map((option) => `<button class="ui-select-option" type="button" role="option" data-flow-select-choice="${name}" data-value="${escapeHtml(option[0])}" data-label="${escapeHtml(option[1])}" aria-selected="${option[0] === selected[0]}"${option[0] === selected[0] ? ' aria-current="true"' : ''}${disabled ? ' disabled' : ''}><span>${escapeHtml(option[1])}</span>${option[2] ? `<em class="flow-select-badge">${escapeHtml(option[2])}</em>` : ''}<i aria-hidden="true">${interfaceIcon('check')}</i></button>`).join('')}</div></div>`;
+  return `<div class="flow-select ui-select"${activeModel ? ' data-active-summary-model' : ''}><button class="flow-select-toggle ui-select-trigger" data-flow-select-toggle type="button" aria-haspopup="listbox" aria-expanded="false"${disabled ? ' disabled' : ''}>${escapeHtml(selected[1])}<span class="select-chevron">${interfaceIcon('chevron-down')}</span></button><input type="hidden" name="${name}" value="${escapeHtml(selected[0])}" /><div class="flow-select-options ui-select-list" role="listbox" hidden>${options.map((option) => desktopSelectOption(name, selected[0], option, disabled)).join('')}</div></div>`;
+}
+function desktopSelectOption(name, value, option, disabled = false) {
+  return `<button class="ui-select-option" type="button" role="option" data-flow-select-choice="${name}" data-value="${escapeHtml(option[0])}" data-label="${escapeHtml(option[1])}" aria-selected="${option[0] === value}"${option[0] === value ? ' aria-current="true"' : ''}${disabled ? ' disabled' : ''}><span>${escapeHtml(option[1])}</span>${option[2] ? `<em class="flow-select-badge">${escapeHtml(option[2])}</em>` : ''}<i aria-hidden="true">${interfaceIcon('check')}</i></button>`;
+}
+/** 桌面表单浮窗共用标题、关闭按钮和提示词展开方式。 */
+function popoverHeading(key, description) {
+  const help = description ? ` title="${escapeHtml(t(description))}"` : '';
+  return `<header class="ui-popover-heading"><strong${help}>${escapeHtml(t(key))}</strong>
+    <button type="button" class="icon-button" data-dismiss aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button></header>`;
+}
+function popoverPrompt(text, summary = false, expanded = !!text) {
+  const placeholder = summary ? '输入希望 AI 遵循的要求…' : '例如，保留英文缩写和说话人的语气。';
+  const label = escapeHtml(t('自定义提示词'));
+  return `<details class="ui-popover-prompt"${expanded ? ' open' : ''}>
+    <summary>${label}${interfaceIcon('chevron-down')}</summary>
+    <textarea name="instructions" maxlength="${summary ? 4000 : 1000}" aria-label="${label}" placeholder="${escapeHtml(t(placeholder))}">${escapeHtml(text)}</textarea>
+  </details>`;
+}
+// 浮窗只修改当前请求。每个选项保留服务地址和密钥引用的配对，DOM 只放序号和显示名。
+function generationModelOptions(summary, active) {
+  const options = [];
+  const source = summary ? summaryConfig : polishConfig || summaryConfig;
+  const resolve = summary ? configuredSummaryProvider : configuredProviderConnection;
+  function sameConnection(a, b) {
+    return (
+      a.provider === b.provider && a.endpoint === b.endpoint && a.keyReference === b.keyReference
+    );
+  }
+  function add(service, name, origin = source) {
+    if (!service) return;
+    const existing = options.find(
+      (item) => sameConnection(item.service, service) && item.service.model === service.model,
+    );
+    if (existing) return existing;
+    const option = { service, name, origin };
+    options.push(option);
+    return option;
+  }
+  const current = resolve(source, builtinFallbackModel(source));
+  add(current, currentProfile(source)?.name);
+  for (const { id, kind, retired } of modelCatalog) {
+    if (kind !== 'llama-chat' || retired || !modelPaths.has(id)) continue;
+    add(
+      resolve({
+        provider: 'built-in',
+        providers: { 'built-in': { ...source.providers['built-in'], model: id } },
+      }),
+    );
+  }
+  for (const config of source === summaryConfig ? [source] : [source, summaryConfig]) {
+    for (const { provider, entry, name } of config.profiles || [])
+      add(resolve({ provider, providers: { [provider]: entry } }), name, config);
+    for (const provider of Object.keys(config.providers)) {
+      if (provider !== 'built-in')
+        add(resolve({ provider, providers: config.providers }), undefined, config);
+    }
+  }
+  // 实时润色允许临时更换模型 ID。再次打开时沿用原连接的名称和来源。
+  if (active) {
+    const saved = options.find(({ service }) => sameConnection(service, active));
+    const selected = add(active, saved?.name, saved?.origin);
+    options.splice(options.indexOf(selected), 1);
+    options.unshift(selected);
+  }
+  for (const item of options) {
+    const { service, name, origin } = item;
+    const { provider, model, endpoint } = service;
+    if (provider === 'built-in') {
+      item.title = t('本地模型') + ' · ' + modelDisplayName(model);
+      continue;
+    }
+    const label = summaryProviderLabel(provider);
+    // 同一供应商可能有多套连接。只展示主机，不把地址中的路径、查询参数或凭据放进菜单。
+    const host =
+      summaryProviderPresets[provider].needsEndpoint && URL.canParse(endpoint)
+        ? new URL(endpoint).host
+        : '';
+    const parts = [host || label];
+    if (name && name !== label && name !== host) parts.unshift(name);
+    if (options.some((other) => other.origin !== origin && other.service.provider === provider))
+      parts.unshift(t(origin === summaryConfig ? '纪要模型' : '润色模型'));
+    item.caption = parts.join(' · ');
+    item.title = item.caption + ' · ' + model;
+  }
+  // 未配置默认服务时，不自动改用其他在线连接。
+  if (!current && !active) options.unshift({ service: null, title: t('选择模型') });
+  return options;
+}
+
+/** 纪要与润色共用同一套模型选择和自定义入口，只有纪要需要指定生成方式。 */
+function mountGenerationModelPicker(root, { summary = false, active, onChange }) {
+  const esc = (key) => escapeHtml(t(key));
+  const settingsLabel = esc(summary ? '配置纪要模型' : '配置润色模型');
+  const form = root.closest('[data-generation-form]');
+  const listId = (form.parentElement.id || 'summary') + '-model-options';
+  root.classList.add('generation-model-picker');
+  root.innerHTML = `<div class="ui-popover-field"><span>${esc('模型')}</span><div class="ui-popover-row">
+    <div class="flow-select ui-select" data-run-model>
+      <input type="hidden" name="run-model" />
+      <input class="ui-select-trigger" data-flow-select-toggle data-run-model-id role="combobox" aria-controls="${listId}" aria-expanded="false" aria-label="${esc(summary ? '纪要模型' : '润色模型')}" placeholder="${esc('模型 ID')}" maxlength="128" spellcheck="false" autocomplete="off" />
+      <span class="select-chevron">${interfaceIcon('chevron-down')}</span>
+      <div class="flow-select-options ui-select-list" role="listbox" id="${listId}" hidden></div>
+    </div>
+    <button type="button" class="icon-button" data-configure aria-haspopup="dialog" title="${settingsLabel}" aria-label="${settingsLabel}">${interfaceIcon('settings')}</button>
+    </div></div>
+    ${summary ? `<label class="ui-popover-field"><span>${esc('生成方式')}</span><div data-run-strategy></div></label>` : ''}`;
+  const model = root.querySelector('[data-run-model]');
+  const strategy = root.querySelector('[data-run-strategy]');
+  const modelId = model.querySelector('[data-run-model-id]');
+  const index = model.querySelector('[name=run-model]');
+  const list = model.querySelector('.ui-select-list');
+  const settings = root.querySelector('[data-configure]');
+  let options, selected, committed;
+  function closeList() {
+    list.hidden = true;
+    modelId.setAttribute('aria-expanded', 'false');
+    modelId.removeAttribute('aria-activedescendant');
+    list.querySelector('[data-highlighted]')?.removeAttribute('data-highlighted');
+  }
+  function showList(filter = '') {
+    const opening = list.hidden;
+    closeList();
+    for (const item of list.children)
+      item.hidden = !item.dataset.label.toLowerCase().includes(filter);
+    if (!list.querySelector(':not([hidden])[role=option]')) return;
+    list.hidden = false;
+    modelId.setAttribute('aria-expanded', 'true');
+    fitFlowSelectOptions(list, modelId, root.clientWidth - 80, 256, opening);
+  }
+  function selectModel(value) {
+    closeList();
+    index.value = value;
+    selected = options[value];
+    const { service, title } = selected;
+    modelId.readOnly = !service || service.provider === 'built-in';
+    modelId.setAttribute('aria-autocomplete', modelId.readOnly ? 'none' : 'list');
+    committed = modelId.value = modelId.readOnly ? title : service.model;
+    modelId.title = title;
+    if (strategy) {
+      strategy.innerHTML = desktopSelect(
+        'run-strategy',
+        service?.strategy || defaultSummaryStrategy,
+        summaryStrategies.map((value) => [value, t(summaryStrategyLabels[value])]),
+        false,
+        !service,
+      );
+    }
+  }
+  function refresh(initial) {
+    options = generationModelOptions(summary, initial);
+    list.innerHTML = options
+      .map(({ title }, i) => desktopSelectOption('run-model', '0', [String(i), title]))
+      .join('');
+    for (const item of list.children) {
+      item.id = listId + '-' + item.dataset.value;
+      item.tabIndex = -1;
+    }
+    selectModel('0');
+  }
+  // 输入仅覆盖当前连接的模型 ID。只有显式选择候选项才能切换连接。
+  function updateId() {
+    const id = modelId.value.trim();
+    index.value = id === selected.service.model ? String(options.indexOf(selected)) : '';
+    modelId.title = [selected.caption, id].filter(Boolean).join(' · ');
+    onChange();
+  }
+  modelId.oninput = (event) => {
+    updateId();
+    if (!event.isComposing) showList(modelId.value.trim().toLowerCase());
+  };
+  // 点击候选时保持输入焦点，让屏幕阅读器和键盘操作始终停留在同一控件。
+  list.onmousedown = (event) => event.preventDefault();
+  function commitId() {
+    closeList();
+    if (!modelId.readOnly && modelId.value.trim()) committed = modelId.value = modelId.value.trim();
+  }
+  modelId.onblur = commitId;
+  modelId.onkeydown = (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      if (list.hidden && modelId.value === committed) return;
+      if (modelId.value !== committed) {
+        modelId.value = committed;
+        updateId();
+      }
+      closeList();
+    } else if (event.key === 'Enter') {
+      const active = list.hidden ? null : list.querySelector('[data-highlighted]');
+      if (active) active.click();
+      else commitId();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  // 表单只允许一个选择列表打开。先收起旧列表，再执行按钮动作，包含进入模型配置。
+  form.addEventListener(
+    'click',
+    (event) => {
+      const choice = event.target.closest('[data-flow-select-choice]');
+      if (choice?.dataset.flowSelectChoice === 'run-model') {
+        selectModel(choice.dataset.value);
+        modelId.focus({ preventScroll: true });
+        onChange();
+        return;
+      }
+      if (choice) {
+        const field = choice.closest('.ui-select').querySelector('input');
+        chooseDesktopOption(choice);
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
+      const trigger = event.target.closest('[data-flow-select-toggle]');
+      const open = form.querySelector('.ui-select-list:not([hidden])');
+      const list = trigger?.parentElement.querySelector('.ui-select-list');
+      if (open && open.parentElement === model) closeList();
+      else if (open) {
+        open.hidden = true;
+        open.parentElement
+          .querySelector('[data-flow-select-toggle]')
+          .setAttribute('aria-expanded', 'false');
+      }
+      if (!list || open === list) return;
+      if (trigger === modelId) return showList();
+      list.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      fitFlowSelectOptions(list, trigger, trigger.closest('.ui-popover-field').clientWidth - 80);
+    },
+    true,
+  );
+  function configure() {
+    root.querySelector('.save-state')?.remove();
+    openModal('summary-model', settings);
+  }
+  settings.onclick = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    configure();
+  };
+  settings.addEventListener('brevia:model-saved', () => {
+    refresh();
+    onChange();
+  });
+  refresh(active);
+  return {
+    settings,
+    configure,
+    get valid() {
+      return modelId.readOnly || !!modelId.value.trim();
+    },
+    get value() {
+      const { service } = selected;
+      if (!service) return null;
+      return {
+        ...service,
+        ...(strategy ? { strategy: strategy.querySelector('input').value } : {}),
+        ...(!modelId.readOnly ? { model: modelId.value.trim() } : {}),
+      };
+    },
+  };
 }
 /** 基于本地规则检测字幕中的明显信号（数字/日期/问句），不依赖大模型。@param {string} text 字幕文本。@returns {string[]} 命中的信号键名。 */
 function detectCaptionSignals(text) {
@@ -515,11 +838,15 @@ function renderTranscriptSegment({
   polishSource,
   backlinks = '',
   deferredTools,
+  placeholder = false,
+  targetRow,
 }) {
   const timing =
     time && Number.isFinite(startSeconds) && Number.isFinite(endSeconds)
       ? ` data-start="${startSeconds}" data-end="${endSeconds}"`
       : '';
+  const identityAttrs = segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : '';
+  if (placeholder) return `<article class="segment"${identityAttrs}${timing}></article>`;
   const overlap =
     showSpeaker && speaker.overlapNames?.length
       ? `<small class="overlap-speakers">${t('重叠说话')}：${escapeHtml(speaker.overlapNames.map(formatSpeakerName).join('、'))}</small>`
@@ -571,10 +898,25 @@ function renderTranscriptSegment({
   const identity = live
     ? `${renderSpeakerAvatar(showSpeaker ? speaker : '', palette)}${segmentId ? `<button type="button" class="segment-speaker" data-live-speaker title="${escapeHtml(t('标记说话人'))}">${liveName}</button>` : `<span class="segment-speaker">${liveName}</span>`}`
     : showSpeaker && speaker.name
-      ? speakerMenuTrigger(speaker, palette, 'segment-speaker')
+      ? speaker.unidentified && !historical && segmentId
+        ? `<button type="button" class="segment-speaker" data-segment-tool="speaker" aria-haspopup="dialog" title="${escapeHtml(t('标记说话人'))}">${renderSpeakerAvatar(speaker, palette)}<span>${escapeHtml(formatSpeakerName(speaker))}</span></button>`
+        : speakerMenuTrigger(
+            speaker.unidentified ? { ...speaker, id: null } : speaker,
+            palette,
+            'segment-speaker',
+          )
       : '';
   const timestamp = time ? `<time>${escapeHtml(time)}</time>` : '';
-  return `<article class="segment"${segmentId ? ` data-segment-id="${escapeHtml(segmentId)}"` : ''}${tools ? ` style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}><div class="segment-meta">${timestamp}${identity}${live ? overlap : ''}${signalBadge}${polished?.original || ''}</div>${live ? '' : overlap}${copy}${backlinks}${tools}</article>`;
+  const content = `<div class="segment-meta">${timestamp}${identity}${live ? overlap : ''}${signalBadge}${polished?.original || ''}</div>${live ? '' : overlap}${copy}${backlinks}${tools}`;
+  if (targetRow) {
+    if (tools) {
+      targetRow.setAttribute('data-segment-tools', '');
+      targetRow.style.setProperty('--segment-tool-count', segmentToolActions.length + 1);
+    }
+    targetRow.innerHTML = content;
+    return;
+  }
+  return `<article class="segment"${identityAttrs}${tools ? ` data-segment-tools style="--segment-tool-count:${segmentToolActions.length + 1}"` : ''}${timing}>${content}</article>`;
 }
 function renderSegmentToolButtons(segmentToolActions, translationPending) {
   return `${segmentToolActions
@@ -600,9 +942,13 @@ function renderMeetingMenu({ title, status, deleted = false }, index) {
 
 function meetingDateLabel(createdAt) {
   const date = new Date(createdAt);
-  return Number.isFinite(date.valueOf())
-    ? date.toLocaleDateString(BreviaI18n.localeTag(locale), { month: 'numeric', day: 'numeric' })
-    : '';
+  if (!Number.isFinite(date.valueOf())) return '';
+  const tag = BreviaI18n.localeTag(locale);
+  if (meetingDateLabel.tag !== tag) {
+    meetingDateLabel.formatter = new Intl.DateTimeFormat(tag, { month: 'numeric', day: 'numeric' });
+    meetingDateLabel.tag = tag;
+  }
+  return meetingDateLabel.formatter.format(date);
 }
 
 /** 桌面会议导航只展示标题，录音状态保留在标记与可访问名称中。 */
@@ -1035,7 +1381,7 @@ function placeCaretAtEnd(element) {
 }
 /** 创建所见即所得 Markdown 笔记编辑器（富文本默认，可切 Markdown 源码），live 视图与详情页共用。
  * @param {HTMLElement} root 容器，编辑器 DOM 将追加到其中。
- * @param {{onInput?: Function, ariaLabel?: string, getMeetingId?: Function, getHighlightTime?: Function}} options 输入回调、编辑器标签与图片归属会议。
+ * @param {{onInput?: Function, ariaLabel?: string, getMeetingId?: Function, getHighlightTime?: Function, getAiClaims?: Function}} options 输入回调、编辑器标签、图片归属会议与 AI 笔记来源。
  */
 function createNotesEditor(root, options = {}) {
   const listeners = new AbortController();
@@ -1044,6 +1390,7 @@ function createNotesEditor(root, options = {}) {
     ariaLabel = t('我的笔记'),
     getMeetingId = () => null,
     getHighlightTime = null,
+    getAiClaims,
   } = options;
   const toolbarButtons = [
     ['bold', '加粗', '<b>B</b>'],
@@ -1118,6 +1465,20 @@ function createNotesEditor(root, options = {}) {
   editor.setAttribute('aria-multiline', 'true');
   editor.setAttribute('aria-label', ariaLabel);
   editor.spellcheck = false;
+  // 回车时浏览器会复制段落属性。只核对编辑处的块，不在每次输入时重新解析整篇笔记。
+  const aiBlocks = new WeakMap();
+  function renderNotes(text) {
+    const claims = getAiClaims?.();
+    editor.innerHTML = renderMarkdown(text, undefined, claims);
+    if (claims?.length)
+      for (const block of editor.querySelectorAll('[data-ai-note]'))
+        aiBlocks.set(block, block.textContent);
+  }
+  function clearChangedOrigin(block) {
+    if (!block?.hasAttribute('data-ai-note') || aiBlocks.get(block) === block.textContent) return;
+    block.removeAttribute('data-ai-note');
+    block.removeAttribute('title');
+  }
   const input = document.createElement('textarea');
   input.className = 'notes-input';
   input.setAttribute('aria-label', ariaLabel);
@@ -1326,7 +1687,7 @@ function createNotesEditor(root, options = {}) {
     if (next === source) return;
     clearFindRange();
     input.value = next;
-    editor.innerHTML = renderMarkdown(next);
+    renderNotes(next);
     findMatchIndex = -1;
     if (onInput) onInput({ programmatic: true });
   }
@@ -1371,7 +1732,7 @@ function createNotesEditor(root, options = {}) {
       urlPop.hidden = true;
       tablePop.hidden = true;
     } else {
-      editor.innerHTML = renderMarkdown(input.value);
+      renderNotes(input.value);
       editor.hidden = false;
       input.hidden = true;
     }
@@ -1635,11 +1996,18 @@ function createNotesEditor(root, options = {}) {
       if (onInput) onInput();
     }),
   );
-  editor.addEventListener('input', () => {
+  editor.addEventListener('input', (event) => {
     const anchor = window.getSelection()?.anchorNode;
     let block = (anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement)?.closest(
-      'p, li, h1, h2, h3, h4, h5, h6, blockquote',
+      'p, li, h1, h2, h3, h4, h5, h6, blockquote, [data-ai-note]',
     );
+    if (getAiClaims && block && editor.contains(block)) {
+      clearChangedOrigin(block);
+      if (event.inputType === 'insertParagraph') {
+        clearChangedOrigin(block.previousElementSibling);
+        clearChangedOrigin(block.nextElementSibling);
+      }
+    }
     const ordered = /^\d+\.\s$/.test(block?.textContent || '');
     if (ordered || /^[-*]\s$/.test(block?.textContent || '')) {
       const list = document.createElement(ordered ? 'ol' : 'ul');
@@ -1669,7 +2037,7 @@ function createNotesEditor(root, options = {}) {
       clearFindRange();
       const text = String(markdown || '');
       input.value = text;
-      editor.innerHTML = renderMarkdown(text);
+      renderNotes(text);
     },
     appendMarkdown(markdown) {
       const existing = this.getMarkdown();
@@ -1712,8 +2080,32 @@ function createNotesEditor(root, options = {}) {
     },
   };
 }
-/** 渲染生成的会议纪要所使用的 Markdown 子集，已对模型输出进行转义。 */
-function renderMarkdown(markdown, summarySources) {
+/** 与已采纳笔记的来源核对规则一致。多行建议须完整且唯一地命中，避免误标同文手记。 */
+function aiNoteLines(lines, claims) {
+  const plain = (line) => line.replace(/^\s*(?:[-*+]|#{1,6})\s+/, '').trim();
+  const positions = new Map();
+  const notes = [];
+  lines.forEach((line, index) => {
+    const text = plain(line);
+    if (!text) return;
+    if (!positions.has(text)) positions.set(text, []);
+    positions.get(text).push(notes.length);
+    notes.push({ text, index });
+  });
+  const marked = new Set();
+  for (const claim of claims) {
+    if (claim.detached || !claim.text) continue;
+    const parts = claim.text.split('\n').map(plain).filter(Boolean);
+    const matches = (positions.get(parts[0]) || []).filter((start) =>
+      parts.every((part, offset) => notes[start + offset]?.text === part),
+    );
+    if (matches.length === 1)
+      parts.forEach((_, offset) => marked.add(notes[matches[0] + offset].index));
+  }
+  return marked;
+}
+/** 渲染会议纪要和笔记的 Markdown 子集，已对模型输出进行转义。 */
+function renderMarkdown(markdown, summarySources, aiClaims) {
   const citation = (line) => summarySources?.get(line) || '';
   const timestamps = (text) =>
     text
@@ -1746,6 +2138,8 @@ function renderMarkdown(markdown, summarySources) {
       .map((part) => {
         const link = part.match(/^(!?)\[([^\]]*)\]\(([^)]+)\)$/);
         if (link) {
+          // 预览阶段只显示文字，不能从模型内容发起外部图片请求或跳转。
+          if (summarySources === null) return escapeHtml(link[2]);
           const url = escapeHtml(sanitizeUrl(link[3]));
           return link[1]
             ? `<img src="${url}" alt="${escapeHtml(link[2])}" />`
@@ -1763,6 +2157,13 @@ function renderMarkdown(markdown, summarySources) {
   const lines = String(markdown || '')
     .replace(/\r/g, '')
     .split('\n');
+  const aiLines = aiClaims?.length ? aiNoteLines(lines, aiClaims) : null;
+  const aiMark = aiLines?.size ? ` data-ai-note title="${escapeHtml(t('AI 笔记'))}"` : '';
+  const noteAttrs = (start, end = start + 1) => {
+    if (!aiLines) return '';
+    for (let i = start; i < end; i++) if (!aiLines.has(i)) return '';
+    return aiMark;
+  };
   const html = [];
   const listLine = (value) => value.match(/^(\s*)([-*]|\d+\.)\s+(.+)$/);
   const renderList = (start) => {
@@ -1776,6 +2177,7 @@ function renderMarkdown(markdown, summarySources) {
       const raw = lines[index];
       const item = listLine(raw);
       if (!item || item[1].length !== indent || /\d+\.$/.test(item[2]) !== ordered) break;
+      const attrs = noteAttrs(index);
       index += 1;
       let nested = '';
       while (index < lines.length) {
@@ -1785,7 +2187,7 @@ function renderMarkdown(markdown, summarySources) {
         nested += rendered.html;
         index = rendered.index;
       }
-      items.push(`<li>${inline(item[3])}${citation(raw)}${nested}</li>`);
+      items.push(`<li${attrs}>${inline(item[3])}${citation(raw)}${nested}</li>`);
     }
     return { html: `<${tag}>${items.join('')}</${tag}>`, index };
   };
@@ -1817,7 +2219,7 @@ function renderMarkdown(markdown, summarySources) {
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
       const level = heading[1].length;
-      html.push(`<h${level}>${inline(heading[2])}</h${level}>${citation(line)}`);
+      html.push(`<h${level}${noteAttrs(index)}>${inline(heading[2])}</h${level}>${citation(line)}`);
       index += 1;
       continue;
     }
@@ -1857,7 +2259,7 @@ function renderMarkdown(markdown, summarySources) {
       while (index < lines.length && /^>\s?/.test(lines[index]))
         items.push(inline(lines[index++].replace(/^>\s?/, '')));
       html.push(
-        `<blockquote>${items.join('<br />')}</blockquote>${lines.slice(quoteStart, index).map(citation).join('')}`,
+        `<blockquote${noteAttrs(quoteStart, index)}>${items.join('<br />')}</blockquote>${lines.slice(quoteStart, index).map(citation).join('')}`,
       );
       continue;
     }
@@ -1867,7 +2269,7 @@ function renderMarkdown(markdown, summarySources) {
         const raw = lines[index++];
         const task = raw.match(/^[-*]\s*\[([ xX])\]\s*(.*)$/);
         items.push(
-          `<li class="task-item"><span class="markdown-task-mark" role="checkbox" aria-checked="${task[1].toLowerCase() === 'x'}" aria-disabled="true">${task[1].toLowerCase() === 'x' ? interfaceIcon('check') : ''}</span><span class="markdown-task-text">${inline(task[2])}${citation(raw)}</span></li>`,
+          `<li class="task-item"${noteAttrs(index - 1)}><span class="markdown-task-mark" role="checkbox" aria-checked="${task[1].toLowerCase() === 'x'}" aria-disabled="true">${task[1].toLowerCase() === 'x' ? interfaceIcon('check') : ''}</span><span class="markdown-task-text">${inline(task[2])}${citation(raw)}</span></li>`,
         );
       }
       html.push(`<ul>${items.join('')}</ul>`);
@@ -1888,7 +2290,9 @@ function renderMarkdown(markdown, summarySources) {
       !/^(---|\*\*\*|___)\s*$/.test(lines[index])
     )
       paragraph.push(lines[index++]);
-    html.push(`<p>${inline(paragraph.join(' '))}</p>${paragraph.map(citation).join('')}`);
+    html.push(
+      `<p${noteAttrs(index - paragraph.length, index)}>${inline(paragraph.join(' '))}</p>${paragraph.map(citation).join('')}`,
+    );
   }
   return html.join('');
 }
@@ -1926,12 +2330,12 @@ function summaryDocumentSections(markdown) {
   }
   return sections;
 }
+function renderSummarySection({ id, lines }, summarySources) {
+  return `<section class="summary-reading-section" data-summary-section="${id}" tabindex="-1">${renderMarkdown(lines.join('\n'), summarySources)}</section>`;
+}
 function renderSummaryDocument(markdown, summarySources = new Map()) {
   return summaryDocumentSections(markdown)
-    .map(
-      ({ id, lines }) =>
-        `<section class="summary-reading-section" data-summary-section="${id}" tabindex="-1">${renderMarkdown(lines.join('\n'), summarySources)}</section>`,
-    )
+    .map((section) => renderSummarySection(section, summarySources))
     .join('');
 }
 function summaryProgressText(progress) {
@@ -1950,11 +2354,99 @@ function summaryProgressText(progress) {
   return t(labels[stage] || '正在生成会议纪要') + count;
 }
 function renderSummaryProgressBody(progress) {
-  return progress?.preview?.length &&
-    !progress.draft_summary &&
-    progress.stage !== 'summary.verifying'
-    ? `<h3>${escapeHtml(t('阶段要点'))}</h3><ul>${progress.preview.map((text) => `<li>${escapeHtml(text)}</li>`).join('')}</ul>`
+  // null 禁用正式纪要才有的时间戳，预览不消费 claims 或任何原话入口。
+  if (progress?.draft_summary?.markdown)
+    return renderSummaryDocument(progress.draft_summary.markdown, null);
+  return progress?.preview?.length && progress.stage !== 'summary.verifying'
+    ? `<section class="summary-in-progress"><h3>${escapeHtml(t('阶段要点'))}</h3><ul>${progress.preview.map((text) => `<li>${escapeHtml(text)}</li>`).join('')}</ul></section>`
     : '';
+}
+function hideRepeatedSummaryTitle(body) {
+  const heading = body?.querySelector('.summary-reading-section:first-child > h1:first-child');
+  if (heading && heading.textContent.trim() === currentMeetingDetail?.title?.trim())
+    heading.hidden = true;
+}
+// 核对后可能新增时间戳和原因栏，文字会重新换行。按当前章节中的阅读位置恢复。
+const summaryScrollPositions = new WeakMap();
+function captureSummaryPosition(body) {
+  if (!body?.clientHeight) return summaryScrollPositions.get(body);
+  const top = body.scrollTop;
+  if (!top) return { top };
+  const edge = body.getBoundingClientRect().top;
+  for (const section of body.querySelectorAll('[data-summary-section]')) {
+    if (section.getBoundingClientRect().bottom <= edge) continue;
+    const rows = [...section.querySelectorAll('h1,h2,h3,li,p,tr')];
+    const index = rows.findIndex((row) => row.getBoundingClientRect().bottom > edge);
+    if (index < 0) continue;
+    return {
+      top,
+      id: section.dataset.summarySection,
+      index,
+      offset: rows[index].getBoundingClientRect().top - edge,
+    };
+  }
+  return { top };
+}
+function restoreSummaryPosition(body, position) {
+  if (!body || !position) return;
+  summaryScrollPositions.set(body, position);
+  if (!body.clientHeight) return;
+  const row = position.id
+    ? body
+        .querySelector(`[data-summary-section="${position.id}"]`)
+        ?.querySelectorAll('h1,h2,h3,li,p,tr')[position.index]
+    : null;
+  const top = row
+    ? body.scrollTop +
+      row.getBoundingClientRect().top -
+      body.getBoundingClientRect().top -
+      position.offset
+    : position.top;
+  body.scrollTo({ top, behavior: 'instant' });
+}
+// 后到的决定、行动项可能排在已读的议题前。保留未变章节的节点、选区和术语标注。
+function updateSummaryPreview(body, progress, previous) {
+  const draft = progress.draft_summary;
+  const markdown = draft?.markdown;
+  if (!markdown) {
+    const markup = renderSummaryProgressBody(progress);
+    if (markup === renderSummaryProgressBody(previous)) return false;
+    body.innerHTML = markup;
+    return Boolean(markup);
+  }
+  if (markdown === previous?.draft_summary?.markdown) return false;
+  if (draft.language === 'ar' && body.dir !== 'rtl') {
+    body.lang = 'ar';
+    body.dir = 'rtl';
+  }
+  const key = ({ lines }) => lines.join('\n').trimEnd();
+  const before = summaryDocumentSections(previous?.draft_summary?.markdown).map(key);
+  const nodes = [...body.children];
+  const sections = summaryDocumentSections(markdown);
+  const position = captureSummaryPosition(body);
+  const anchor = nodes[position?.id];
+  let cursor = 0;
+  let added = false;
+  for (const section of sections) {
+    const match = before.indexOf(key(section), cursor);
+    if (match >= 0 && nodes[match]) {
+      while (cursor < match) nodes[cursor++].remove();
+      const kept = nodes[cursor++];
+      if (kept.dataset.summarySection !== section.id) kept.dataset.summarySection = section.id;
+      continue;
+    }
+    const next = nodes[cursor];
+    const html = renderSummarySection(section, null);
+    if (next) next.insertAdjacentHTML('beforebegin', html);
+    else body.insertAdjacentHTML('beforeend', html);
+    glossaryUI.paint(next ? next.previousElementSibling : body.lastElementChild);
+    added = true;
+  }
+  while (cursor < nodes.length) nodes[cursor++].remove();
+  hideRepeatedSummaryTitle(body);
+  if (anchor?.isConnected) position.id = anchor.dataset.summarySection;
+  if (position?.top) restoreSummaryPosition(body, position);
+  return added;
 }
 /** 纪要面板只渲染正文；操作与状态由三个标签共用的页头提供。 */
 function renderMeetingSummary({
@@ -1969,11 +2461,26 @@ function renderMeetingSummary({
   participants = [],
   palette,
 }) {
-  const direction = language === 'ar' ? ' lang="ar" dir="rtl"' : '';
+  const preview = generating && !markdown && !editing;
+  const direction =
+    (preview ? progress?.draft_summary?.language || language : language) === 'ar'
+      ? ' lang="ar" dir="rtl"'
+      : '';
   const people = participants.length
     ? `<section class="summary-participants"><button type="button" data-summary-participants-toggle aria-haspopup="dialog" aria-controls="summary-participants-popover" aria-expanded="false">${interfaceIcon('person')}<span class="summary-participant-count">${escapeHtml(t('参与者'))} ${participants.length}</span>${interfaceIcon('chevron-down')}</button><div id="summary-participants-popover" class="meeting-popover summary-participants-popover" popover role="dialog" aria-label="${escapeHtml(t('参与者'))}"><header><h3>${escapeHtml(t('参与者'))} (${participants.length})</h3><button class="icon-button" data-close-meeting-popover type="button" aria-label="${escapeHtml(t('关闭'))}">${interfaceIcon('close')}</button></header><div class="summary-participant-list">${participants.map((person) => speakerMenuTrigger(person, palette, 'summary-participant-person')).join('')}</div></div></section>`
     : '';
-  return `<div class="summary-preview"><div class="summary-feedback" data-summary-feedback hidden></div>${people}${generating && !editing ? `<section class="summary-in-progress" data-summary-in-progress>${renderSummaryProgressBody(progress)}</section>` : ''}${editing ? `<div class="summary-inline-edit"><div data-inline-summary-editor${direction}></div></div>` : markdown ? `<div class="summary-body markdown-content${claims.length ? '' : ' summary-document'}"${direction}>${claims.length ? renderEvidenceNotebook(claims, markdown) : renderSummaryDocument(markdown)}</div>` : generating ? '' : waitingModels ? `<section class="summary-waiting"><span>${interfaceIcon('check')}${escapeHtml(t('录音已保存'))}</span><div>${interfaceIcon('document')}<h2>${escapeHtml(t('录音已保存'))}</h2><p>${escapeHtml(t('纪要等待所需模型，就绪后会自动继续。'))}</p><div><button class="secondary" data-settings-modal="models" type="button">${interfaceIcon('download')}${escapeHtml(t('模型库'))}</button><button class="secondary" data-detail-tab="transcript" type="button">${interfaceIcon('document')}${escapeHtml(t('逐字稿'))}</button></div></div></section>` : `<div class="summary-empty"><span class="summary-empty-mark">${interfaceIcon('ai')}</span><h2>${escapeHtml(t('尚未生成会议纪要'))}</h2>${!blocked ? `<button class="primary-action" data-generate-summary type="button">${escapeHtml(t('生成纪要'))}${interfaceIcon('arrow-right')}</button>` : ''}</div>`}</div>`;
+  let content;
+  if (editing)
+    content = `<div class="summary-inline-edit"><div data-inline-summary-editor${direction}></div></div>`;
+  else if (markdown)
+    content = `<div class="summary-body markdown-content${claims.length ? '' : ' summary-document'}"${direction}>${claims.length ? renderEvidenceNotebook(claims, markdown) : renderSummaryDocument(markdown)}</div>`;
+  else if (preview)
+    content = `<div class="summary-body markdown-content summary-document" data-summary-in-progress${direction}>${renderSummaryProgressBody(progress)}</div>`;
+  else if (waitingModels)
+    content = `<section class="summary-waiting"><span>${interfaceIcon('check')}${escapeHtml(t('录音已保存'))}</span><div>${interfaceIcon('document')}<h2>${escapeHtml(t('录音已保存'))}</h2><p>${escapeHtml(t('纪要等待所需模型，就绪后会自动继续。'))}</p><div><button class="secondary" data-settings-modal="models" type="button">${interfaceIcon('download')}${escapeHtml(t('模型库'))}</button><button class="secondary" data-detail-tab="transcript" type="button">${interfaceIcon('document')}${escapeHtml(t('逐字稿'))}</button></div></div></section>`;
+  else
+    content = `<div class="summary-empty"><span class="summary-empty-mark">${interfaceIcon('ai')}</span><h2>${escapeHtml(t('尚未生成会议纪要'))}</h2>${!blocked ? `<button class="primary-action" data-generate-summary type="button">${escapeHtml(t('生成纪要'))}${interfaceIcon('arrow-right')}</button>` : ''}</div>`;
+  return `<div class="summary-preview"><div class="summary-feedback" data-summary-feedback hidden></div>${people}${content}</div>`;
 }
 /** 在页面外壳可用后填充所有数据驱动的静态区域。@returns {void} */
 function renderStaticViews() {
@@ -1993,13 +2500,13 @@ function renderStaticViews() {
  */
 function renderRefineModelRow(options, selectedId) {
   if (!Array.isArray(options) || !options.length) return '';
-  return `<label class="refine-menu-speakers" data-refine-model-row><span>${escapeHtml(t('识别模型'))}</span>${desktopSelect('refine-model', selectedId, options)}</label>`;
+  return `<label class="refine-menu-speakers ui-popover-field" data-refine-model-row><span>${escapeHtml(t('识别模型'))}</span>${desktopSelect('refine-model', selectedId, options)}</label>`;
 }
 /** 逐字稿专属操作；精修状态显示在当前文档的工具栏。 */
 function renderRefineStatus(d) {
-  if (d.refineState === 'refining') return '';
-  const languageSelect = `<label class="refine-menu-speakers"><span>${t('会议语言')}</span>${desktopSelect('refine-language', d.language || 'auto', BreviaI18n.languageOptions(locale, t, true))}</label>`;
-  const translationMenu = `<span class="detail-translation-action"><button class="detail-icon-action" data-detail-translation-toggle type="button" aria-label="${t('翻译')}" title="${t('翻译')}" aria-expanded="false"${d.translationPending ? ' disabled' : ''}>${interfaceIcon('translate')}${t('翻译')}${interfaceIcon('chevron-down')}</button><div class="detail-translation-menu" hidden>${BreviaI18n.languageOptions(
+  if (d.refineState === 'refining' || d.transcriptVersion === 'archive') return '';
+  const languageSelect = `<label class="refine-menu-speakers ui-popover-field"><span>${t('会议语言')}</span>${desktopSelect('refine-language', d.language || 'auto', BreviaI18n.languageOptions(locale, t, true))}</label>`;
+  const translationMenu = `<span class="detail-translation-action"><button class="detail-icon-action" data-detail-translation-toggle type="button" aria-label="${t('翻译')}" data-tooltip aria-expanded="false"${d.translationPending ? ' disabled' : ''}>${interfaceIcon('translate')}</button><div class="detail-translation-menu" hidden>${BreviaI18n.languageOptions(
     locale,
     t,
   )
@@ -2013,7 +2520,7 @@ function renderRefineStatus(d) {
   const refineMenu =
     typeof refinementBusyMeetingId !== 'undefined' && refinementBusyMeetingId
       ? `<span class="refine-state" role="status">${t('error.tasks.running')}</span>`
-      : `<span class="refine-wrap"><button class="detail-icon-action" data-refine-more type="button" aria-label="${refineLabel}" title="${refineLabel}" aria-expanded="false">${interfaceIcon('refresh')}${refineLabel}</button><div class="refine-menu" hidden><header>${interfaceIcon('waveform')}<strong>${t('会后精修')}</strong></header>${languageSelect}${renderRefineModelRow(d.refinedModelOptions, d.refinedModelId)}<label class="refine-menu-speakers"><span>${t('会议人数')}</span><input type="number" min="1" step="1" inputmode="numeric" data-refine-num-speakers placeholder="${t('留空自动识别')}" /></label><footer><button class="primary-action" type="button" data-refine-action="${d.hasRefined ? 're-refine' : 'start'}">${refineLabel}${interfaceIcon('arrow-right')}</button></footer></div></span>`;
+      : `<span class="refine-wrap"><button class="detail-icon-action" data-refine-more type="button" aria-haspopup="dialog" aria-label="${refineLabel}" data-tooltip aria-expanded="false">${interfaceIcon('refresh')}</button><div class="refine-menu ui-form-popover" role="dialog" aria-label="${escapeHtml(t('会后精修'))}" popover="auto">${popoverHeading('会后精修')}${languageSelect}${renderRefineModelRow(d.refinedModelOptions, d.refinedModelId)}<label class="refine-menu-speakers ui-popover-field"><span>${t('会议人数')}</span><input type="number" min="1" step="1" inputmode="numeric" data-refine-num-speakers placeholder="${t('留空自动识别')}" /></label><footer class="ui-popover-actions"><button class="secondary" type="button" data-dismiss>${t('取消')}</button><button class="modal-action" type="button" data-refine-action="${d.hasRefined ? 're-refine' : 'start'}">${refineLabel}</button></footer></div></span>`;
   const polish =
     d.transcriptEditable && typeof transcriptPolish !== 'undefined'
       ? transcriptPolish.action()
@@ -2022,6 +2529,7 @@ function renderRefineStatus(d) {
 }
 function detailTranscriptEntries(d) {
   if (d.transcriptEditing && d.transcriptEditEntries) return d.transcriptEditEntries;
+  if (d.transcriptVersion === 'archive') return d.archivedTranscript.entries;
   if (d.transcriptVersion === 'polished') return d.polishedTranscript;
   if (d.hasRefined && d.refinedTranscript?.length && d.transcriptVersion !== 'original')
     return d.refinedTranscript;
@@ -2036,13 +2544,84 @@ function renderTranscriptSpeakerFilter(d) {
   const name = formatSpeakerName(entry.speaker);
   return `<button class="transcript-speaker-filter" type="button" data-clear-speaker-filter title="${escapeHtml(t('清除说话人筛选'))}" aria-label="${escapeHtml(t('清除说话人筛选') + ' · ' + name)}">${interfaceIcon('person')}${escapeHtml(name)}${interfaceIcon('close')}</button>`;
 }
+function formatTranscriptDate(date) {
+  const tag = BreviaI18n.localeTag(locale);
+  if (formatTranscriptDate.tag !== tag) {
+    formatTranscriptDate.formatter = new Intl.DateTimeFormat(tag, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    formatTranscriptDate.tag = tag;
+  }
+  return formatTranscriptDate.formatter.format(date);
+}
+function transcriptHistoryRows(d) {
+  const { revisions = [], dates = {} } = d.transcriptHistory || {};
+  const rows = [];
+  if (d.polishCount) {
+    const coverage =
+      d.polishCount < d.transcript.length
+        ? d.polishCount + '/' + d.transcript.length + ' · ' + t('其余显示原文')
+        : '';
+    rows.push(['polished', t('整理稿'), dates.polished, coverage]);
+  }
+  if (d.hasRefined) {
+    const number = d.refinedRevision > 0 ? ' #' + (d.refinedRevision + 1) : '';
+    rows.push(['refined', t('精修') + number, dates[d.refinedRevision], d.refinedModelAppliedName]);
+    for (const revision of revisions)
+      if (revision < d.refinedRevision)
+        rows.push(['archive-' + revision, t('精修') + ' #' + (revision + 1), dates[revision]]);
+  }
+  rows.push(['original', t('原始'), d.originalCreatedAt, '', d.hasOriginalTranscript === false]);
+  const selected = selectedTranscriptVersion(d);
+  return rows
+    .map(([key, label, timestamp, info, unavailable]) => {
+      // 旧版没有记下精修或润色时间，不用会议日期填充。
+      const date = !unavailable && timestamp && new Date(timestamp);
+      const time =
+        date && Number.isFinite(date.getTime())
+          ? `<time datetime="${escapeHtml(timestamp)}">${escapeHtml(formatTranscriptDate(date))}</time>`
+          : '';
+      const removeLabel = escapeHtml(t('长按删除') + ' · ' + label);
+      const remove =
+        key.startsWith('archive-') && d.refineState !== 'refining'
+          ? `<button type="button" role="menuitem" data-hold="${escapeHtml(t('此操作不可恢复。'))}" data-delete-transcript-version="${key.slice(8)}" aria-label="${removeLabel}" title="${removeLabel}">${interfaceIcon('trash')}</button>`
+          : '';
+      return `<div class="history-entry" role="none"><button type="button" role="menuitemradio" data-transcript-version="${key}"${info ? ' title="' + escapeHtml(info) + '"' : ''} aria-checked="${selected === key}"${unavailable ? ' disabled' : ''}><span>${escapeHtml(label)}${time}${remove ? `<small class="history-hold-hint">${t('长按删除')} · ${t('此操作不可恢复。')}</small>` : ''}</span>${selected === key ? interfaceIcon('check') : ''}</button>${remove}</div>`;
+    })
+    .join('');
+}
+function selectedTranscriptVersion(d) {
+  if (d.transcriptVersion === 'archive') return 'archive-' + d.archivedTranscript.revision;
+  if (d.transcriptVersion === 'polished') return 'polished';
+  return d.hasRefined && d.transcriptVersion !== 'original' ? 'refined' : 'original';
+}
+function transcriptHistoryControl(d) {
+  if (!d.hasRefined && !d.polishCount && !d.transcript?.length) return '';
+  const key = selectedTranscriptVersion(d);
+  const label =
+    key === 'polished'
+      ? t('整理稿')
+      : key === 'original'
+        ? t('原始')
+        : t('精修') +
+          (d.refinedRevision > 0
+            ? ' #' + ((key === 'refined' ? d.refinedRevision : d.archivedTranscript.revision) + 1)
+            : '');
+  const name = escapeHtml(t('版本历史') + ' · ' + label);
+  return `<button type="button" data-transcript-history${key.startsWith('archive-') || (key === 'original' && d.hasRefined) ? ' data-historical' : ''} class="detail-icon-action" data-tooltip aria-label="${name}" aria-haspopup="menu" aria-expanded="false" aria-controls="transcript-history" popovertarget="transcript-history">${interfaceIcon('history')}</button><div id="transcript-history" class="transcript-history" role="menu" aria-label="${t('版本历史')}" popover="auto"><header>${t('版本历史')}</header><div data-history-rows>${transcriptHistoryRows(d)}</div></div>`;
+}
 function renderTemplateLabel() {
   const meeting = typeof currentMeetingDetail === 'undefined' ? null : currentMeetingDetail;
   const id = meeting?.summary_template || meeting?.summary?.data?.template || 'general';
   const name =
     meeting?.summary_template_name ||
     (typeof promptSettings !== 'undefined' && promptSettings.summaryName(id));
-  return `<span>${escapeHtml(t('整理模板'))}${name ? ' · ' + escapeHtml(name) : ''}</span>${interfaceIcon('chevron-down')}`;
+  return t('整理模板') + (name ? ' · ' + name : '');
 }
 /** 文档导航与操作栏共用更新入口，切换文档时保留编辑器和草稿。 */
 function renderDetailTabbar() {
@@ -2054,35 +2633,47 @@ function renderDetailTabbar() {
   const saveState = d[`${scope}SaveState`] || 'saved';
   const busy = saveState === 'saving';
   let actions = '',
+    readOnlySearch = '',
     context = '',
     status = '';
   if (scope === 'notes') {
     status = `<span data-notes-save-status>${renderSaveState(saveState)}</span>`;
     actions = editing
       ? `<button class="tabbar-action" data-notes-cancel type="button"${busy ? ' disabled' : ''} aria-label="${t('取消')}">${interfaceIcon('close')}${t('取消')}</button><button class="tabbar-action is-save" data-notes-save type="button"${busy ? ' disabled' : ''} aria-label="${t(saveState === 'failed' ? '重试' : '保存')}">${interfaceIcon('check')}${t(saveState === 'failed' ? '重试' : '保存')}</button>`
-      : `<button class="tabbar-action" data-edit-notes type="button" aria-label="${t('编辑')}">${interfaceIcon('edit')}${t('编辑')}</button>`;
+      : `<button class="tabbar-action" data-edit-notes type="button" aria-label="${t('编辑')}" data-tooltip>${interfaceIcon('edit')}</button>`;
   } else if (scope === 'summary') {
     status = `<span data-summary-save-status>${summary.waitingModels ? `<span class="refine-state">${escapeHtml(t('等待模型'))}</span>` : !summary.generating && (summary.markdown || editing) ? renderSaveState(saveState) : ''}</span>`;
-    const blocked = summary.blocked
-      ? ` title="${escapeHtml(t('实时会议中，结束后再生成会议纪要。'))}"`
-      : '';
+    const generateLabel = t(summary.markdown ? '重新生成' : '生成会议纪要');
+    const generationHint = summary.blocked
+      ? t('实时会议中，结束后再生成会议纪要。')
+      : generateLabel + ' · ' + renderTemplateLabel();
     const disabled = summary.blocked || summary.generating ? ' disabled' : '';
     const generationIcon = summary.generating
       ? `<span class="loading-spinner" aria-hidden="true"></span>`
-      : interfaceIcon('prompt-template');
+      : interfaceIcon(summary.markdown ? 'refresh' : 'prompt-template');
     actions = editing
       ? `<button class="tabbar-action" data-cancel-inline-summary-edit type="button"${busy ? ' disabled' : ''} aria-label="${t('取消')}">${interfaceIcon('close')}${t('取消')}</button><button class="tabbar-action is-save" data-save-inline-summary type="button"${busy ? ' disabled' : ''} aria-label="${t(saveState === 'failed' ? '重试' : '保存')}">${interfaceIcon('check')}${t(saveState === 'failed' ? '重试' : '保存')}</button>`
-      : `<button class="tabbar-action" data-open-summary-edit type="button"${!summary.markdown || summary.generating ? ' disabled' : ''} aria-label="${t('编辑')}">${interfaceIcon('edit')}${t('编辑')}</button>`;
+      : `<button class="tabbar-action" data-open-summary-edit type="button"${!summary.markdown || summary.generating ? ' disabled' : ''} aria-label="${t('编辑')}" data-tooltip>${interfaceIcon('edit')}</button>`;
     if (
       !editing &&
       (summary.markdown || summary.generating || summary.blocked || summary.waitingModels)
     )
-      context = `${summary.markdown ? `<button class="tabbar-action" data-copy-summary type="button" aria-label="${t('复制会议纪要')}">${interfaceIcon('copy')}${t('复制')}</button>` : ''}<button class="tabbar-action" ${summary.markdown ? 'data-regenerate-summary' : 'data-generate-summary'} type="button"${disabled}${blocked}${summary.generating ? ' aria-busy="true"' : ''}>${generationIcon}${summary.generating ? `<span data-summary-stage role="status">${escapeHtml(summaryProgressText(summary.progress))}</span>` : renderTemplateLabel()}</button>`;
+      context = `${summary.markdown ? `<button class="tabbar-action" data-copy-summary type="button" aria-label="${t('复制会议纪要')}" data-tooltip>${interfaceIcon('copy')}</button>` : ''}<button class="tabbar-action" ${summary.markdown ? 'data-regenerate-summary' : 'data-generate-summary'} type="button" data-tooltip="${escapeHtml(generationHint)}" aria-label="${escapeHtml(generateLabel)}"${disabled}${summary.generating ? ' aria-busy="true"' : ''}>${generationIcon}${summary.generating ? `<span data-summary-stage role="status">${escapeHtml(summaryProgressText(summary.progress))}</span>` : ''}</button>`;
+    if (
+      !editing &&
+      !summary.generating &&
+      typeof currentMeetingDetail !== 'undefined' &&
+      currentMeetingDetail?.has_summary_history &&
+      window.brevia?.summary?.history
+    ) {
+      const label = escapeHtml(t('会议纪要') + ' · ' + t('版本历史'));
+      context += `<button type="button" class="detail-icon-action" data-summary-history aria-haspopup="menu" aria-controls="summary-history" aria-expanded="false" aria-label="${label}" data-tooltip>${interfaceIcon('history')}</button><div id="summary-history" class="transcript-history" role="menu" popover="auto" aria-label="${label}"><header>${t('版本历史')}</header><div data-history-rows></div></div>`;
+    }
   } else {
     status = editing
       ? `<span data-transcript-save-status>${saveState === 'unchanged' ? escapeHtml(t('未修改')) : renderSaveState(saveState)}</span>`
       : d.refineState === 'refining'
-        ? `<span class="refine-state" role="status"><i class="loading-spinner" aria-hidden="true"></i>${t('正在精修')}</span>`
+        ? `<span class="refine-state" role="status"><i class="loading-spinner" aria-hidden="true"></i><span>${t('正在精修')}</span></span>`
         : '';
     if (editing)
       actions = `<button class="tabbar-action" data-transcript-cancel type="button"${busy ? ' disabled' : ''} aria-label="${t('取消')}">${interfaceIcon('close')}${t('取消')}</button><button class="tabbar-action is-save" data-transcript-save type="button"${busy ? ' disabled' : ''} aria-label="${t(saveState === 'failed' ? '重试' : '保存')}">${interfaceIcon('check')}${t(saveState === 'failed' ? '重试' : '保存')}</button>`;
@@ -2093,18 +2684,14 @@ function renderDetailTabbar() {
       d.refinedMode !== 'fulltext' &&
       d.refineState !== 'refining' &&
       d.transcriptVersion !== 'polished' &&
+      d.transcriptVersion !== 'archive' &&
       !(d.hasRefined && d.transcriptVersion === 'original')
     )
-      actions = `<button class="tabbar-action" data-edit-transcript type="button" aria-label="${t('编辑')}">${interfaceIcon('edit')}${t('编辑')}</button>`;
+      actions = `<button class="tabbar-action" data-edit-transcript type="button" aria-label="${t('编辑')}" data-tooltip>${interfaceIcon('edit')}</button>`;
     if (!editing) {
-      const coverage =
-        d.polishCount && d.polishCount < d.transcript.length
-          ? ` title="${d.polishCount}/${d.transcript.length} · ${escapeHtml(t('其余显示原文'))}"`
-          : '';
-      const model = d.refinedModelAppliedName
-        ? ` title="${escapeHtml(d.refinedModelAppliedName)}"`
-        : '';
-      context = `<div class="transcript-versions">${d.polishCount ? `<button type="button" data-transcript-version="polished"${coverage} aria-pressed="${d.transcriptVersion === 'polished'}">${t('整理稿')}</button>` : ''}${d.hasRefined ? `<button type="button" data-transcript-version="refined"${model} aria-pressed="${d.transcriptVersion === 'refined'}">${t('精修')}</button>` : ''}<button type="button" data-transcript-version="original"${d.hasOriginalTranscript === false ? ' disabled' : ''} aria-pressed="${d.transcriptVersion !== 'polished' && (!d.hasRefined || d.transcriptVersion === 'original')}">${t('原始')}</button></div><label class="search">${interfaceIcon('search')}<input type="search" data-transcript-search aria-label="${t('搜索')}" placeholder="${t('搜索')}" value="${escapeHtml(d.transcriptSearch || '')}" /></label><span data-transcript-results role="status"></span>${renderRefineStatus(d)}`;
+      const search = `<button type="button" data-open-transcript-search class="detail-icon-action" aria-expanded="${Boolean(d.transcriptSearch)}" aria-label="${t('搜索逐字稿')}" data-tooltip>${interfaceIcon(actions ? 'search-list' : 'search')}</button>`;
+      context = (actions ? search : '') + renderRefineStatus(d) + transcriptHistoryControl(d);
+      if (!actions) readOnlySearch = search;
     }
   }
   const find =
@@ -2118,10 +2705,10 @@ function renderDetailTabbar() {
   ]
     .map(([key, label, icon]) => {
       const active = scope === key;
-      return `<button type="button" class="tab bv-tab${active ? ' active bv-tab-active' : ''}" data-detail-tab="${key}" id="detail-tab-${key}" role="tab" aria-selected="${active}" aria-controls="detail-panel-${key}" tabindex="${active ? '0' : '-1'}">${interfaceIcon(icon)}<span>${t(label)}</span></button>`;
+      return `<button type="button" class="tab bv-tab${active ? ' bv-tab-active' : ''}" data-tooltip aria-label="${t(label)}" data-detail-tab="${key}" id="detail-tab-${key}" role="tab" aria-selected="${active}" aria-controls="detail-panel-${key}" tabindex="${active ? '0' : '-1'}">${interfaceIcon(icon)}<span>${t(label)}</span></button>`;
     })
     .join('');
-  return `<div class="detail-content-header"><nav class="tabbar detail-document-navigation" aria-label="${t('内容')}"><div class="tabbar-tabs bv-tabs bv-tabs-border" role="tablist" aria-orientation="horizontal" aria-label="${t('内容')}">${tabs}</div><div class="detail-content-status">${status}</div></nav><div class="detail-content-toolbar" role="toolbar" aria-label="${title}"><div class="detail-content-actions">${find}${actions}</div><div class="detail-content-context">${context}</div></div></div>`;
+  return `<div class="detail-content-header"><nav class="tabbar detail-document-navigation" aria-label="${t('内容')}"><div class="tabbar-tabs bv-tabs bv-tabs-border" role="tablist" aria-orientation="horizontal" aria-label="${t('内容')}">${tabs}</div><div class="detail-content-toolbar" role="toolbar" aria-label="${title}"><div class="detail-content-actions">${find}${readOnlySearch}${actions}</div><div class="detail-content-status">${status}</div><div class="detail-content-context">${context}</div></div></nav></div>`;
 }
 
 function resizeTranscriptField(field) {
@@ -2138,7 +2725,184 @@ function resizeTranscriptFields() {
   fields.forEach((field, i) => (field.style.height = heights[i] + 'px'));
   return fields;
 }
-// 保留全文、时间戳和说话人，搜索、选区与播放定位都依赖这些节点。
+// 只读长稿保留轻量的逐句时间索引，按组补齐视口附近的内容。编辑时始终保留全部输入框。
+const transcriptBlockSize = 12;
+const pendingTranscriptBlocks = new WeakMap();
+let transcriptBlockObserver;
+function transcriptBlocks(entries, render) {
+  const blocks = [];
+  for (let i = 0; i < entries.length; i += transcriptBlockSize) {
+    const group = entries.slice(i, i + transcriptBlockSize);
+    const rows = group.map((entry) => render(entry, i > 0)).join('');
+    blocks.push(
+      `<div class="transcript-block${i ? ' is-offscreen' : ''}" style="--block-height:${group.length * 82}px"><div>${rows}</div></div>`,
+    );
+  }
+  return blocks.join('');
+}
+
+function fillTranscriptBlock(block) {
+  const fill = pendingTranscriptBlocks.get(block);
+  if (!fill) return;
+  fill();
+  pendingTranscriptBlocks.delete(block);
+}
+
+function revealTranscriptRow(row) {
+  const block = row?.closest('.transcript-block');
+  if (block) {
+    // 目标接近组首、组尾时，先得到上下相邻组的真实高度再计算居中位置。
+    for (const neighbor of [block.previousElementSibling, block, block.nextElementSibling]) {
+      if (!neighbor?.classList.contains('is-offscreen')) continue;
+      fillTranscriptBlock(neighbor);
+      neighbor.classList.remove('is-offscreen');
+      // 跳转时预热的邻组可能始终处在视口外，重新观察才能收到首次回收通知。
+      transcriptBlockObserver.unobserve(neighbor);
+      transcriptBlockObserver.observe(neighbor);
+    }
+  }
+  return row;
+}
+
+// 屏外高度是估值。重建正文和切回会议时，以首个可见段为锚，像素位置只作回退。
+const transcriptScrollPositions = new WeakMap();
+function captureTranscriptPosition(body) {
+  if (!body?.clientHeight) return transcriptScrollPositions.get(body);
+  const top = body.scrollTop;
+  if (!top || !body.querySelector('.transcript-block')) return { top };
+  const edge = body.getBoundingClientRect().top;
+  for (const row of body.querySelectorAll(
+    '.transcript-block:not(.is-offscreen) .segment[data-segment-id]',
+  )) {
+    const bounds = row.getBoundingClientRect();
+    if (bounds.top >= edge + body.clientHeight) break;
+    if (bounds.bottom > edge) return { top, id: row.dataset.segmentId, offset: bounds.top - edge };
+  }
+  return { top };
+}
+
+function restoreTranscriptPosition(body, position) {
+  if (!body || !position) return;
+  transcriptScrollPositions.set(body, position);
+  if (!body.clientHeight) return;
+  let top = position.top;
+  if (position.id) {
+    const row = revealTranscriptRow(
+      body.querySelector(`[data-segment-id="${CSS.escape(position.id)}"]`),
+    );
+    if (row)
+      top =
+        body.scrollTop +
+        row.getBoundingClientRect().top -
+        body.getBoundingClientRect().top -
+        position.offset;
+  }
+  body.scrollTo({ top, behavior: 'instant' });
+}
+
+// 未排版的段落也参与全文检索，保留时间、说话人、标签、反向链接和译文的查找范围。
+const transcriptSearchSources = new WeakMap();
+function transcriptSearchData(row) {
+  const source = transcriptSearchSources.get(row);
+  if (!source) return { text: row.textContent };
+  const { entry, time, backlinks } = source;
+  const speaker = entry.speaker;
+  const overlap = speaker?.overlapNames?.length
+    ? t('重叠说话') + '：' + speaker.overlapNames.map(formatSpeakerName).join('、')
+    : '';
+  const signals = detectCaptionSignals(entry.text)
+    .map((signal) => t(signal))
+    .join(' · ');
+  const translation =
+    entry.translationStale && entry.translation ? t('译文 · 待更新') : entry.translation || '';
+  const copy = (entry.userEdited ? t('已修改') : '') + entry.text + translation;
+  const text =
+    time + (speaker?.name ? formatSpeakerName(speaker) : '') + signals + overlap + copy + backlinks;
+  return { time, copy, text };
+}
+
+function observeTranscriptBlocks(body, entries, render, fulltextMode, evidenceLinks) {
+  transcriptBlockObserver?.disconnect();
+  transcriptBlockObserver = null;
+  const blocks = body.querySelectorAll('.transcript-block');
+  if (!blocks.length) return;
+  const linkText = document.createElement('div');
+  body.querySelectorAll('.segment').forEach((row, i) => {
+    const entry = entries[i];
+    const links = evidenceLinks.get(entry.segmentId);
+    if (links) linkText.innerHTML = links;
+    transcriptSearchSources.set(row, {
+      entry,
+      time: fulltextMode ? '' : entry.time || '',
+      backlinks: links ? linkText.textContent : '',
+    });
+  });
+  // 跨屏复制时只临时展开实际选中的组，交给浏览器生成原生富文本和纯文本。
+  body.addEventListener('copy', () => {
+    const selection = document.getSelection();
+    if (selection.isCollapsed) return;
+    const selected = [...body.querySelectorAll('.transcript-block.is-offscreen')].filter((block) =>
+      selection.containsNode(block, true),
+    );
+    if (!selected.length) return;
+    const top = body.scrollTop;
+    for (const block of selected) {
+      fillTranscriptBlock(block);
+      block.classList.remove('is-offscreen');
+    }
+    requestAnimationFrame(() => {
+      if (!body.isConnected) return;
+      for (const block of selected) block.classList.add('is-offscreen');
+      body.scrollTo({ top, behavior: 'instant' });
+    });
+  });
+  const observer = new IntersectionObserver(
+    (changes) => {
+      if (!body.isConnected || !body.clientHeight || observer !== transcriptBlockObserver) return;
+      const selection = document.getSelection();
+      const above = [];
+      const top = body.getBoundingClientRect().top;
+      for (const { target, isIntersecting, boundingClientRect: rect } of changes) {
+        if (isIntersecting) {
+          if (!target.classList.contains('is-offscreen')) continue;
+          if (rect.bottom <= top) above.push([target, rect.height]);
+          fillTranscriptBlock(target);
+          target.classList.remove('is-offscreen');
+        } else if (rect.height && !target.classList.contains('is-offscreen')) {
+          if (
+            target.contains(document.activeElement) ||
+            target.querySelector('.has-segment-menu, .is-profile-source') ||
+            (!selection.isCollapsed && selection.containsNode(target, true))
+          )
+            continue;
+          target.style.setProperty('--block-height', rect.height + 'px');
+          target.classList.add('is-offscreen');
+        }
+      }
+      // 向上滚动时在一次布局中修正上方占位高度，保持已读位置。
+      if (above.length) {
+        const delta = above.reduce(
+          (sum, [block, height]) => sum + block.getBoundingClientRect().height - height,
+          0,
+        );
+        if (delta) body.scrollTo({ top: body.scrollTop + delta, behavior: 'instant' });
+      }
+    },
+    { root: body, rootMargin: '800px 0px' },
+  );
+  blocks.forEach((block, index) => {
+    if (index)
+      pendingTranscriptBlocks.set(block, () => {
+        block.querySelectorAll('.segment').forEach((row, offset) => {
+          render(entries[index * transcriptBlockSize + offset], false, row);
+          if (row.hasAttribute('data-segment-tools')) transcriptToolObserver?.observe(row);
+        });
+      });
+    observer.observe(block);
+  });
+  transcriptBlockObserver = observer;
+}
+
 // 工具栏绝对定位，预留宽度不变，只在视口附近创建按钮和图标。
 let transcriptToolObserver;
 function observeTranscriptTools(body, actions) {
@@ -2193,15 +2957,21 @@ function renderMeetingDetail() {
   detailNotesEditor = inlineSummaryEditor = null;
   const notesPanel = d.notesEditing
     ? `<div class="detail-notes-edit"><div data-detail-notes-root></div></div>`
-    : `<div class="detail-notes-view">${typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail, 'notes') : ''}${d.notes && String(d.notes).trim() ? `<div class="detail-notes-content markdown-content">${renderMarkdown(d.notes)}</div>` : `<p class="detail-notes-empty">${t('会议中没有记录笔记。')}</p>`}</div>`;
+    : `<div class="detail-notes-view">${typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail, 'notes') : ''}${d.notes && String(d.notes).trim() ? `<div class="detail-notes-content markdown-content">${renderMarkdown(d.notes, undefined, d.acceptedClaims)}</div>` : `<p class="detail-notes-empty">${t('会议中没有记录笔记。')}</p>`}</div>`;
   const hasRefined = Boolean(d.hasRefined && d.refinedTranscript.length);
   const fulltextMode =
-    hasRefined && d.transcriptVersion !== 'original' && d.refinedMode === 'fulltext';
-  const evidenceLinks = transcriptEvidenceLinks(
-    d.summary?.claims || [],
-    d.acceptedClaims || [],
-    hasRefined && d.transcriptVersion === 'original' ? d.originalTranscript : null,
-  );
+    hasRefined &&
+    !['original', 'archive'].includes(d.transcriptVersion) &&
+    d.refinedMode === 'fulltext';
+  const claims = summaryReadingClaims(d.summary);
+  const evidenceLinks =
+    d.transcriptVersion === 'archive'
+      ? new Map()
+      : transcriptEvidenceLinks(
+          claims,
+          d.acceptedClaims || [],
+          hasRefined && d.transcriptVersion === 'original' ? d.originalTranscript : null,
+        );
   const palette =
     currentMeetingDetail?.id === livePaletteMeetingId ? liveSpeakerPalette : new Map();
   const entries = detailTranscriptEntries(d);
@@ -2221,8 +2991,10 @@ function renderMeetingDetail() {
     !d.transcriptEditing && visibleEntries.length > 32 && typeof IntersectionObserver === 'function'
       ? new Map()
       : null;
-  const transcriptBody = visibleEntries
-    .map((entry) => ({
+  const renderRow = (entry, placeholder = false, targetRow) =>
+    renderTranscriptSegment({
+      placeholder,
+      targetRow,
       ...entry,
       palette,
       deferredTools,
@@ -2232,7 +3004,8 @@ function renderMeetingDetail() {
       backlinks: d.transcriptEditing ? '' : evidenceLinks.get(entry.segmentId) || '',
       textEditable: Boolean(d.transcriptEditing),
       historical:
-        d.transcriptVersion === 'polished' || (hasRefined && d.transcriptVersion === 'original'),
+        ['polished', 'archive'].includes(d.transcriptVersion) ||
+        (hasRefined && d.transcriptVersion === 'original'),
       textModified: Boolean(
         d.transcriptEditing &&
           draft[entry.segmentId] !== undefined &&
@@ -2240,9 +3013,11 @@ function renderMeetingDetail() {
       ),
       textSaving: d.transcriptSaveState === 'saving',
       textError: d.transcriptErrors?.[entry.segmentId] || '',
-    }))
-    .map(renderTranscriptSegment)
-    .join('');
+    });
+  const transcriptBody =
+    deferredTools && visibleEntries.length > 96
+      ? transcriptBlocks(visibleEntries, renderRow)
+      : visibleEntries.map((entry) => renderRow(entry)).join('');
   const focusedField = document.activeElement?.closest?.('[data-segment-text]');
   const focusState =
     d.transcriptEditing && focusedField
@@ -2253,25 +3028,34 @@ function renderMeetingDetail() {
         }
       : null;
   const reading = document.querySelector('.final-transcript');
+  reading.querySelector('.summary-template-workspace:popover-open')?.hidePopover();
+  const summaryPosition =
+    reading.dataset.readingMeeting === currentMeetingDetail?.id
+      ? captureSummaryPosition(reading.querySelector('.summary-body'))
+      : null;
+  reading.dataset.readingMeeting = currentMeetingDetail?.id || '';
   const oldRail = reading.querySelector('.detail-cause-rail');
   const railState =
     oldRail?.dataset.meetingId === String(currentMeetingDetail?.id)
       ? {
           scroll: oldRail.querySelector('.detail-cause-scroll').scrollTop,
-          summaryScroll: reading.querySelector('.summary-body')?.scrollTop || 0,
           open: [...oldRail.querySelectorAll('details[open]')].map(
             (card) => card.dataset.causeMore ?? card.dataset.evidenceId,
           ),
         }
       : null;
   const causeRail = renderDetailCauseRail(
-    d.summary?.claims || [],
+    claims,
     d.summary?.markdown || '',
     currentMeetingDetail?.id,
+    currentMeetingDetail?.current_segments || currentMeetingDetail?.segments,
+    d.summary?.document,
   );
   reading.classList.toggle('has-cause-rail', Boolean(causeRail));
-  reading.innerHTML = `${renderDetailTabbar()}<div class="detail-notes-panel" data-detail-panel="notes" id="detail-panel-notes" role="tabpanel" aria-labelledby="detail-tab-notes"${detailActiveTab !== 'notes' ? ' hidden' : ''}>${notesPanel}${!d.notesEditing && d.acceptedClaims?.length ? renderClaimGroups(d.acceptedClaims, true) : ''}</div><div class="detail-summary-panel" data-detail-panel="summary" id="detail-panel-summary" role="tabpanel" aria-labelledby="detail-tab-summary"${detailActiveTab !== 'summary' ? ' hidden' : ''}></div><div class="transcript-panel" data-detail-panel="transcript" id="detail-panel-transcript" role="tabpanel" aria-labelledby="detail-tab-transcript"${detailActiveTab !== 'transcript' ? ' hidden' : ''}><div class="transcript-body">${renderTranscriptSpeakerFilter(d)}${d.transcriptVersion !== 'polished' && typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail) : ''}${transcriptBody}</div></div>`;
-  observeTranscriptTools(reading.querySelector('.transcript-body'), deferredTools);
+  reading.innerHTML = `${renderDetailTabbar()}<div class="detail-notes-panel" data-detail-panel="notes" id="detail-panel-notes" role="tabpanel" aria-labelledby="detail-tab-notes"${detailActiveTab !== 'notes' ? ' hidden' : ''}>${notesPanel}${!d.notesEditing && d.acceptedClaims?.length ? renderClaimGroups(d.acceptedClaims, true) : ''}</div><div class="detail-summary-panel" data-detail-panel="summary" id="detail-panel-summary" role="tabpanel" aria-labelledby="detail-tab-summary"${detailActiveTab !== 'summary' ? ' hidden' : ''}></div><div class="transcript-panel" data-detail-panel="transcript" id="detail-panel-transcript" role="tabpanel" aria-labelledby="detail-tab-transcript"${detailActiveTab !== 'transcript' ? ' hidden' : ''}><div class="transcript-body">${renderTranscriptSpeakerFilter(d)}${!['polished', 'archive'].includes(d.transcriptVersion) && typeof correctionFeedback === 'function' ? correctionFeedback(currentMeetingDetail) : ''}${transcriptBody}</div></div>`;
+  const body = reading.querySelector('.transcript-body');
+  observeTranscriptBlocks(body, visibleEntries, renderRow, fulltextMode, evidenceLinks);
+  observeTranscriptTools(body, deferredTools);
   reading.insertAdjacentHTML('beforeend', causeRail);
   if (railState) {
     reading.querySelectorAll('.detail-cause-rail details').forEach((card) => {
@@ -2292,6 +3076,7 @@ function renderMeetingDetail() {
     const root = document.querySelector('[data-detail-notes-root]');
     if (root) {
       detailNotesEditor = createNotesEditor(root, {
+        getAiClaims: () => d.acceptedClaims,
         onInput: (...args) => appActions.updateDetailNotesDraft(...args),
         getMeetingId: () => currentMeetingDetail?.id,
         getHighlightTime: () => appActions.noteHighlightTime(),
@@ -2303,6 +3088,7 @@ function renderMeetingDetail() {
   }
   document.querySelector('.notes').innerHTML = renderMeetingSummary({
     ...d.summary,
+    claims,
     editing: d.summaryEditing,
     participants: [...participants.values()],
     palette,
@@ -2310,12 +3096,18 @@ function renderMeetingDetail() {
   syncDetailSummaryPanel();
   if (typeof glossaryUI !== 'undefined') glossaryUI.paint();
   const summaryBody = reading.querySelector('.summary-body');
-  const firstHeading = summaryBody?.querySelector(
-    '.summary-reading-section:first-child > h1:first-child',
+  appActions.updatePlaybackMarkers(
+    meetingPlaybackPath(currentMeetingDetail)
+      ? playbackMarkerPoints(
+          d.summary.markdown ? claims : [],
+          d.acceptedClaims || [],
+          summaryBody,
+          currentMeetingDetail.duration_ms,
+        )
+      : [],
   );
-  if (firstHeading && firstHeading.textContent.trim() === currentMeetingDetail?.title?.trim())
-    firstHeading.hidden = true;
-  if (railState && summaryBody) summaryBody.scrollTop = railState.summaryScroll;
+  hideRepeatedSummaryTitle(summaryBody);
+  restoreSummaryPosition(summaryBody, summaryPosition);
   const summaryPreview = document.querySelector('#detail-view .summary-preview');
   if (summaryPreview && typeof correctionFeedback === 'function')
     summaryPreview.insertAdjacentHTML(
@@ -2368,8 +3160,8 @@ function syncDetailSummaryPanel() {
   }
   const people = preview.querySelector('.summary-participants');
   if (people) root.querySelector('.detail-title').append(people);
-  aside.hidden = true;
-  main.append(preview);
+  if (!aside.hidden) aside.hidden = true;
+  if (preview.parentElement !== main) main.append(preview);
   // 切换标签或重建正文不会触发 scroll，按新面板的位置复评标题。
   if (typeof updateDetailHeaderCollapse === 'function') updateDetailHeaderCollapse();
   if (typeof syncEvidenceReading === 'function') syncEvidenceReading();

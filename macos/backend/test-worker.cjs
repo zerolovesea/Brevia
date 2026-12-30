@@ -7,7 +7,8 @@ const { test } = require('node:test');
 const { Worker } = require('./worker.cjs');
 const { wavInfo } = require('./audio-io.cjs');
 const { Configuration } = require('./config.cjs');
-const { EngineClient } = require('./engine.cjs');
+const { EngineClient, EngineRequestError } = require('./engine.cjs');
+const { createRecognitionPlan } = require('./speech-recognition.cjs');
 const { TaskControl } = require('./tasks.cjs');
 class FakeEngine {
   constructor(calls) {
@@ -341,41 +342,418 @@ test('Refinement persists real decode output and revisions, retains manual speak
   assert.equal(events.filter((e) => e.type === 'refinement.ready').length, 2);
   assert.ok(calls.some(([type]) => type === 'speaker.diarize'));
 });
-test('Cancelling refinement kills the pending decode and preserves the previous transcript', async (t) => {
-  let reached,
-    waitReached = new Promise((resolve) => (reached = resolve)),
-    blocked = false;
-  class Blocking extends FakeEngine {
-    async request(type, payload, options) {
-      if (blocked && type === 'asr.decode') {
-        reached();
-        return new Promise((resolve, reject) =>
-          options.signal.addEventListener('abort', () => reject(options.signal.reason), {
-            once: true,
-          }),
-        );
+async function refineTwoTurns(t, replies) {
+  class ImportEngine extends FakeEngine {
+    async request(type, p, options) {
+      if (type === 'audio.decode') return fs.copyFileSync(p.source, p.destination);
+      if (type === 'speaker.diarize')
+        return {
+          segments: [1500, 6500].map((start_ms) => ({
+            start_ms,
+            end_ms: start_ms + 1300,
+            speaker: 'spk-1',
+          })),
+        };
+      if (type === 'asr.decode') {
+        this.calls.push([type, p]);
+        return replies.shift();
       }
-      return super.request(type, payload, options);
+      return super.request(type, p, options);
     }
   }
-  const { w, events } = await setup(t, { engineFactory: (calls) => new Blocking(calls) });
-  await start(w);
-  await audio(w, 'session', Buffer.alloc(32000, 3));
-  await w.handlers['meeting.stop']({ meeting_id: 'session', duration_ms: 1000 });
-  const previous = w.store.getMeeting('session', true).segments;
-  blocked = true;
-  const pending = w.handlers['meeting.refine']({
-    meeting_id: 'session',
-    refined_model_id: 'funasr-nano-int8',
+  const { w, events, calls } = await setup(t, {
+    engineFactory: (calls) => new ImportEngine(calls),
   });
-  await waitReached;
-  w.handlers['task.cancel']({ task: 'meeting.refine', meeting_id: 'session' });
-  await pending;
-  assert.equal(w.store.getMeeting('session').status, 'ready');
-  assert.deepEqual(w.store.getMeeting('session', true).segments, previous);
-  assert.ok(events.some((e) => e.type === 'refinement.cancelled'));
-  assert.equal(w.tasks.hasAny(), false);
+  w.settings.live_asr.quiet_speech_recovery = 0;
+  const meeting = await w.handlers['meeting.import']({
+    path: path.join(__dirname, '../../backend/fixtures/example-zh.wav'),
+    title: '导入中文',
+    language: 'zh',
+    num_speakers: 1,
+  });
+  await w.handlers['meeting.refine']({ meeting_id: meeting.id });
+  assert.equal(replies.length, 0);
+  return { saved: w.store.getMeeting(meeting.id), events, calls };
+}
+test('非重叠原声中的同人重复确认应各自落盘并保留回听位置', async (t) => {
+  const { saved } = await refineTwoTurns(
+    t,
+    Array.from({ length: 2 }, () => ({
+      text: '确认 DPI 和 SDK。',
+      words: [{ text: '确认 DPI 和 SDK', start_ms: 950, end_ms: 1800 }],
+    })),
+  );
+  assert.deepEqual(
+    saved.segments.map((segment) => [
+      segment.text,
+      segment.start_ms,
+      segment.word_timestamps[0].start_ms,
+    ]),
+    [
+      ['确认 DPI 和 SDK。', 1500, 1650],
+      ['确认 DPI 和 SDK。', 6500, 6650],
+    ],
+  );
 });
+test('中文导入跨语种时隔离原声重识别，整段采用新文本及其原始时间轴', async (t) => {
+  const { saved, events, calls } = await refineTwoTurns(t, [
+    { text: 'おはようございます。', words: [{ text: '旧', start_ms: 800, end_ms: 1000 }] },
+    { text: '早上好。', words: [{ text: '早上好', start_ms: 250, end_ms: 890 }] },
+    { text: '회의를 시작합니다.' },
+    { text: '开始讨论 API。' },
+  ]);
+  assert.equal(saved.language, 'zh');
+  assert.deepEqual(
+    saved.segments.map((s) => s.text),
+    ['早上好。', '开始讨论 API。'],
+  );
+  const words = saved.segments[0].word_timestamps;
+  assert.deepEqual(
+    words.map((w) => [w.text, w.start_ms, w.end_ms]),
+    [['早上好', 1550, 2190]],
+  );
+  const loads = calls.filter(([type]) => type === 'asr.load');
+  assert.deepEqual(
+    loads.map(([, p]) => [p.kind, p.language]),
+    [['funasr-nano', 'zh']],
+  );
+  const recordings = calls
+    .filter(([type]) => type === 'asr.decode')
+    .map(([, p]) => Buffer.from(p.pcm, 'base64'));
+  assert.equal(recordings.length, 4);
+  assert.deepEqual(
+    recordings[0].subarray(800 * 32, -800 * 32),
+    recordings[1].subarray(200 * 32, -200 * 32),
+  );
+  assert.ok(!events.some((e) => e.type === 'worker.warning'));
+});
+
+test('识别计划按语种和模型窗口划分实时、精修与说话人边界', async (t) => {
+  const { w } = await setup(t);
+  w.settings.live_asr.quiet_speech_recovery = 0;
+  const refined_model_id = w.models.defaultModel('auto');
+  const fixed = createRecognitionPlan(w, { language: 'zh', refined_model_id });
+  const auto = createRecognitionPlan(w, { language: 'auto', refined_model_id });
+  assert.equal(fixed.live(8).mergeGapMs, 700);
+  assert.equal(auto.live(8).mergeGapMs, 2000);
+  assert.equal(auto.live(8).params.max_speech_duration, 8 - 0.4 - 0.032);
+  assert.equal(fixed.vad.params.max_speech_duration, w.settings.vad.zh.max_speech_duration);
+  const turn = (start_ms, end_ms, speaker = 'a') => ({ start_ms, end_ms, speaker });
+  const speakers = [turn(0, 4000), turn(4500, 6000, 'b')];
+  assert.deepEqual(fixed.speakers(speakers).turns, speakers);
+  assert.deepEqual(auto.speakers(speakers).turns, [turn(0, 6000)]);
+  const same = [turn(1000, 3500), turn(4500, 7000)];
+  assert.equal(fixed.refinement(8).windows(same, 8000).length, 2);
+  assert.equal(auto.refinement(8).windows(same, 8000).length, 1);
+  const short = [turn(1000, 3499), same[1]];
+  const windows = fixed.refinement(8).windows(short, 8000);
+  assert.deepEqual(
+    windows.map((win) => [win.startMs, win.endMs]),
+    [[200, 7800]],
+  );
+  assert.equal(fixed.refinement(7).windows(short, 8000).length, 2);
+  assert.throws(() => fixed.refinement(1.6), /window is too short/);
+});
+
+test('固定语言精修先沿短停顿分窗，保留原说话人区间和自动语种策略', async (t) => {
+  const { w } = await setup(t);
+  const turn = (start_ms, end_ms) => ({ start_ms, end_ms, speaker: 'a' });
+  const source = [turn(0, 13700), turn(14100, 16100)];
+  function ranges(language, modelSeconds, input = source) {
+    const plan = createRecognitionPlan(w, {
+      language,
+      refined_model_id: w.models.defaultModel(language),
+    });
+    const { turns, metadata } = plan.speakers(input);
+    assert.deepEqual(metadata, [turn(0, input.at(-1).end_ms)]);
+    return plan
+      .refinement(modelSeconds)
+      .windows(turns, input.at(-1).end_ms)
+      .map(({ speechStartMs, speechEndMs }) => [speechStartMs, speechEndMs]);
+  }
+  assert.deepEqual(ranges('zh', 20), [
+    [0, 13700],
+    [14100, 16100],
+  ]);
+  assert.deepEqual(ranges('auto', 20), [
+    [0, 8050],
+    [8050, 16100],
+  ]);
+  const chain = [turn(0, 4000), turn(4500, 8500), turn(8900, 10900)];
+  assert.deepEqual(ranges('zh', 20, chain), [[0, 10900]]);
+  assert.deepEqual(ranges('zh', 11, chain), [
+    [0, 8500],
+    [8900, 10900],
+  ]);
+  assert.deepEqual(ranges('zh', 20, [turn(0, 16100)]), [
+    [0, 8050],
+    [8050, 16100],
+  ]);
+  const overlapping = [source[0], { ...turn(13500, 14200), speaker: 'b' }, source[1]];
+  assert.deepEqual(ranges('zh', 20, overlapping), [
+    [0, 8050],
+    [8050, 16100],
+  ]);
+});
+
+for (const language of ['zh', 'auto'])
+  test(`实时与精修共享 ${language} 解码策略，按原声时长验收并恢复词时标`, async (t) => {
+    const pcm = Buffer.alloc(4500 * 32, 12);
+    const speech = pcm.subarray(1200 * 32, 3400 * 32).fill(20);
+    const turn = { start_ms: 1200, end_ms: 3400 };
+    const foreign = '안녕하세요.';
+    class SpeechEngine extends FakeEngine {
+      async request(type, payload, options) {
+        if (type === 'vad.flush' && payload.with_state)
+          return { segments: [{ ...turn, pcm: speech.toString('base64') }] };
+        if (type === 'speaker.diarize') return { segments: [{ ...turn, speaker: 'spk-1' }] };
+        if (type === 'asr.decode') {
+          this.calls.push([type, payload]);
+          if (this.first) {
+            // 重识别的静音垫不应产生词。目标语音 2.2 秒，算入任一路的上下文都会误拒短句。
+            return {
+              text: '你好。',
+              words: [
+                { text: '垫', start_ms: 0, end_ms: 150 },
+                { text: '你好', start_ms: 250, end_ms: 900 },
+              ],
+            };
+          }
+          this.first = true;
+          const offset = Buffer.byteLength(payload.pcm, 'base64') === 2600 * 32 ? 400 : 800;
+          return {
+            text: foreign,
+            words: [{ text: foreign, start_ms: offset + 50, end_ms: offset + 700 }],
+          };
+        }
+        return super.request(type, payload, options);
+      }
+    }
+    const { w, calls, events } = await setup(t, {
+      engineFactory: (calls) => new SpeechEngine(calls),
+    });
+    const model = w.models.list().find((m) => m.kind === 'qwen3');
+    w.store.asrTermOptions = () => ({ hotwords: ['ASR'] });
+    const { id } = await w.handlers['meeting.start']({
+      language,
+      refined_model_id: model.id,
+      audio_tracks: ['mic'],
+      title: '测试',
+    });
+    await audio(w, id, pcm);
+    await w.handlers['meeting.stop']({ meeting_id: id });
+    const live = w.store.getMeeting(id).segments[0];
+    await w.handlers['meeting.refine']({ meeting_id: id });
+    const refined = w.store.getMeeting(id).segments[0];
+    for (const segment of [live, refined]) {
+      assert.equal(segment.text, language === 'auto' ? foreign : '你好。');
+      assert.deepEqual(
+        segment.word_timestamps.map((word) => [word.start_ms, word.end_ms]),
+        [[1250, 1900]],
+      );
+    }
+    const loads = calls
+      .filter(([type]) => type === 'asr.load')
+      .map(([, p]) => [p.kind, p.language, p.hotwords]);
+    assert.deepEqual(
+      loads,
+      Array(2).fill(['qwen3', language === 'auto' ? 'auto' : 'Chinese', ['ASR']]),
+    );
+    const inputs = calls
+      .filter(([type]) => type === 'asr.decode')
+      .map(([, p]) => Buffer.from(p.pcm, 'base64'));
+    assert.deepEqual(
+      inputs.map((bytes) => bytes.length / 32),
+      language === 'auto' ? [2600, 3800] : [2600, 2600, 3800, 2600],
+    );
+    if (language === 'zh') {
+      assert.deepEqual(inputs[1], inputs[3]);
+      assert.deepEqual(inputs[1].subarray(200 * 32, -200 * 32), speech);
+    }
+    assert.ok(!events.some((e) => e.type === 'worker.warning'));
+  });
+
+test('语言复核只接受保留首稿全部显式热词的候选，沿用术语边界', async (t) => {
+  const { w, events } = await setup(t);
+  const hotwords = ['Brevia', '英伟达', 'Beta.Pro', 'カタカナ'];
+  w.store.asrTermOptions = () => ({ hotwords });
+  const plan = createRecognitionPlan(w, {
+    language: 'zh',
+    refined_model_id: w.models.defaultModel('zh'),
+  });
+  const replies = [];
+  const { decode, cleanText } = await plan.load({
+    async request(type, payload) {
+      if (type === 'asr.load') {
+        assert.deepEqual(payload.hotwords, hotwords);
+        return { max_speech_seconds: 20 };
+      }
+      assert.equal(type, 'asr.decode');
+      return { text: replies.shift() };
+    },
+  });
+  const pcm = Buffer.alloc(1200 * 32, 7).toString('base64');
+  const window = plan.live(20).window({ start_ms: 0 });
+  const update = '请检查更新。';
+  assert.equal(cleanText('WE USE BREVIA HERE.'), 'We use BREVIA here.');
+  assert.equal(cleanText('WE USE MYBREVIA HERE.'), 'We use mybrevia here.');
+  for (const [prefix, retry, accept] of [
+    ['Brevia', update, false],
+    ['英伟达', update, false],
+    ['Ｂｒｅｖｉａ与英伟达', '请检查英伟达更新。', false],
+    ['Brevia与英伟达', '请检查brevia更新。', false],
+    ['Brevia', '请检查BreviaPro更新。', false],
+    ['Beta.Pro', '请检查BetaXPro更新。', false],
+    ['カタカナ', '请检查カタカナ更新。', true],
+    ['カタカナ', '请检查更新。', false],
+    ['Ｂｒｅｖｉａ与英伟达', '请检查英伟达和brevia的更新。', true],
+    ['myBrevia', update, true],
+    ['brevia_test', update, true],
+    ['BetaXPro', update, true],
+  ]) {
+    const first = prefix + ' のアップデートを確認してください。';
+    replies.push(first, retry);
+    assert.equal((await decode(pcm, window)).text, accept ? retry : first);
+    assert.equal(replies.length, 0);
+  }
+  assert.equal(events.filter((e) => e.payload?.code === 'error.asr.language_mismatch').length, 1);
+});
+
+test('固定语言只复核成段漂移，保留混说、热词、草稿和无法确认的原声结果', async (t) => {
+  const { w, events, calls } = await setup(t);
+  w.store.asrTermOptions = () => ({ hotwords: ['カタカナ'] });
+  const load = async (language) => {
+    const model = w.models.list().find((m) => m.kind === 'qwen3');
+    const recognition = await w.loadRecognition({
+      id: 'meeting',
+      language,
+      refined_model_id: model.id,
+    });
+    const recognizer = recognition.recognizer;
+    const request = recognizer.request.bind(recognizer);
+    const pending = [];
+    recognizer.request = async (...args) => {
+      await request(...args);
+      const response = pending.shift();
+      if (response instanceof Error) throw response;
+      return { text: response };
+    };
+    return async (replies, { durationMs = 1000, preview = false } = {}) => {
+      const pcm = Buffer.alloc(durationMs * 32, 7).toString('base64');
+      const before = calls.length;
+      pending.push(...replies);
+      const result = preview
+        ? await recognition.preview(pcm)
+        : await recognition.decode(pcm, recognition.live.window({ start_ms: 0 }));
+      assert.equal(calls.length - before, replies.length);
+      return result.text;
+    };
+  };
+  const zh = await load('zh');
+  for (const text of [
+    '今天讨论 GPU 和 API。',
+    'ASR on Windows',
+    'カタカナ',
+    'ｶﾀｶﾅ',
+    '型号是の号。',
+  ])
+    assert.equal(await zh([text]), text);
+  const foreign = '안녕하세요.';
+  assert.equal(await zh([foreign], { preview: true }), foreign);
+  for (const [language, text] of [
+    ['auto', foreign],
+    ['ja', '確認しました。'],
+    ['ko', foreign],
+  ]) {
+    const decode = await load(language);
+    assert.equal(await decode([text]), text);
+  }
+  const loads = calls.filter(([type]) => type === 'asr.load');
+  assert.deepEqual(
+    loads.map(([, p]) => p.language),
+    ['Chinese', 'auto', 'Japanese', 'Korean'],
+  );
+  assert.ok(loads.every(([, p]) => p.hotwords[0] === 'カタカナ'));
+  assert.equal(await zh([foreign, '好的。'], { durationMs: 390 }), '好的。');
+  const modelNumber = 'テストは F-35 で １２ 回です。';
+  assert.equal(await zh([modelNumber, '测试 F-35 共 12 次。']), '测试 F-35 共 12 次。');
+  assert.ok(!events.some((e) => e.type === 'worker.warning'));
+  const sentence = '新しいプロジェクトについてお知らせします。';
+  assert.equal(await zh([sentence, '好的。'], { durationMs: 5000 }), sentence);
+  for (const retry of ['测试 35 共 12 次。', '测试 F-35 共 15 次。', '测试 F-35。'])
+    assert.equal(await zh([modelNumber, retry]), modelNumber);
+  const figures = '현재 값은 −１０％, 10%, 500万元 입니다.';
+  assert.equal(
+    await zh([figures, '目前分别为-10%、10% 和500万元。']),
+    '目前分别为-10%、10% 和500万元。',
+  );
+  for (const retry of [
+    '数值为10%、10%和500万元。',
+    '数值为-10%、10%和500亿元。',
+    '数值为-10%、10和500万元。',
+  ])
+    assert.equal(await zh([figures, retry]), figures);
+  const repeated = '금액은 10%, 10% 입니다.';
+  assert.equal(await zh([repeated, '目前为10%。']), repeated);
+  for (const retry of [
+    'こんにちは。',
+    '',
+    '2026',
+    'API',
+    '啊',
+    new EngineRequestError('decode rejected'),
+  ])
+    assert.equal(await zh([foreign, retry]), foreign);
+  await assert.rejects(zh([foreign, new Error('engine exited')]), /engine exited/);
+  const legacy = await load('invalid_locale!');
+  assert.equal(await legacy([foreign]), foreign);
+  const warnings = events.filter((e) => e.type === 'worker.warning');
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].payload.code, 'error.asr.language_mismatch');
+  assert.ok(!JSON.stringify(warnings).includes(foreign));
+});
+
+for (const stage of ['初次解码', '语言复核'])
+  test(`取消精修时会中断${stage}，保留已有逐字稿`, async (t) => {
+    const reached = Promise.withResolvers();
+    let refining = false;
+    class Blocking extends FakeEngine {
+      async request(type, payload, options) {
+        if (refining && type === 'asr.decode') {
+          if (stage === '语言复核' && !this.first) {
+            this.first = true;
+            return { text: '안녕하세요.' };
+          }
+          reached.resolve();
+          return new Promise((resolve, reject) =>
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), {
+              once: true,
+            }),
+          );
+        }
+        return super.request(type, payload, options);
+      }
+    }
+    const { w, events } = await setup(t, { engineFactory: (calls) => new Blocking(calls) });
+    await start(w);
+    await audio(w, 'session', Buffer.alloc(32000, 3));
+    await w.handlers['meeting.stop']({ meeting_id: 'session', duration_ms: 1000 });
+    const previous = w.store.getMeeting('session', true).segments;
+    refining = true;
+    const pending = w.handlers['meeting.refine']({
+      meeting_id: 'session',
+      refined_model_id: 'funasr-nano-int8',
+    });
+    await reached.promise;
+    w.handlers['task.cancel']({ task: 'meeting.refine', meeting_id: 'session' });
+    await pending;
+    assert.equal(w.store.getMeeting('session').status, 'ready');
+    assert.deepEqual(w.store.getMeeting('session', true).segments, previous);
+    assert.ok(events.some((e) => e.type === 'refinement.cancelled'));
+    assert.ok(!events.some((e) => e.type === 'worker.warning'));
+    assert.equal(w.tasks.hasAny(), false);
+  });
+
 test('Advanced settings migrate legacy fields and prune retired keys', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brevia-settings-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -632,6 +1010,7 @@ test('引擎返回异常数据、回调失败和序列化失败不会遗留挂�
     require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
       const {id,type}=JSON.parse(line);
       if (type==='invalid') console.log('null');
+      else if (type==='rejected') console.log(JSON.stringify({id,ok:false,error:'model rejected input'}));
       else if (type==='event') console.log(JSON.stringify({type:'progress',payload:{id}}));
       else console.log(JSON.stringify({id,ok:true,result:42}));
     });
@@ -654,6 +1033,7 @@ test('引擎返回异常数据、回调失败和序列化失败不会遗留挂�
   );
   await assert.rejects(engine.request('circular', { value: 1n }), TypeError);
   assert.equal(engine.pending.size, 0);
+  await assert.rejects(engine.request('rejected', {}), EngineRequestError);
   assert.equal(await engine.request('ok', {}), 42);
 });
 

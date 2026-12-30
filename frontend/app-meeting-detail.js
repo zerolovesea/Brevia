@@ -86,6 +86,7 @@ function resetDetailEditing(meeting) {
   uiData.detail.transcriptDraft = {};
   detailActiveTab = 'summary';
   uiData.detail.transcriptVersion = 'refined';
+  uiData.detail.archivedTranscript = null;
   uiData.detail.transcriptSearch = '';
   uiData.detail.transcriptSpeaker = '';
   uiData.detail.translationTarget = meeting?.target_language || '';
@@ -101,8 +102,8 @@ function applyBackendDetail(meeting) {
   const audioPath = meetingPlaybackPath(meeting);
   const sameDetail = currentMeetingDetail?.id === meeting.id;
   if (!sameDetail && typeof glossaryUI !== 'undefined') glossaryUI.stopPlayback();
-  const transcriptScrollTop = sameDetail
-    ? document.querySelector('.transcript-body')?.scrollTop
+  const transcriptPosition = sameDetail
+    ? captureTranscriptPosition(document.querySelector('.transcript-body'))
     : undefined;
   const sameMeeting =
     sameDetail &&
@@ -153,6 +154,9 @@ function applyBackendDetail(meeting) {
         ? 'timestamps'
         : 'fulltext';
   uiData.detail.hasRefined = revision !== null;
+  uiData.detail.refinedRevision = revision;
+  uiData.detail.originalCreatedAt = meeting.started_at || meeting.created_at;
+  uiData.detail.transcriptHistory = null;
   // 精修模型：`refinedModelApplied` 是产出当前稿子的模型（精修完成后由后端写回会议记录），
   // `refinedModelId` 是「下一次精修用哪个」的选择态，`refinedModelPinned` 表示用户在菜单里
   // 显式改过。只在切换会议时播种选择，后台刷新不得覆盖用户刚改的选择。
@@ -181,8 +185,8 @@ function applyBackendDetail(meeting) {
   // 编辑中的笔记以本地草稿为准，不覆盖；非编辑状态同步服务器最新值。
   if (!sameDetail || !uiData.detail.notesEditing) uiData.detail.notes = meeting.notes || '';
   const summaryGenerating = summaryGeneratingMeetingId === meeting.id;
-  const summary =
-    (summaryGenerating && summaryDraftProgress?.draft_summary) || meeting.summary?.data;
+  // 草稿只供阅读区预览。复制、编辑、原话回链和原因图始终使用同一份已保存的纪要。
+  const summary = meeting.summary?.data;
   uiData.detail.acceptedClaims = meeting.accepted_claims || [];
   uiData.detail.summary = {
     ...(summary?.markdown ? summary : {}),
@@ -203,7 +207,7 @@ function applyBackendDetail(meeting) {
         day: '2-digit',
       })
     : t('确认会议日期');
-  const dateField = `<label class="review-date" title="${escapeHtml(t('确认会议日期'))}">${escapeHtml(dateLabel)}<input type="date" data-review-date value="${escapeHtml(date || '')}" aria-label="${escapeHtml(t('确认会议日期'))}" /></label>`;
+  const dateField = meetingDateControl(date, dateLabel);
   document.querySelector('#detail-meta').innerHTML =
     `<span>${dateField}</span><span>${interfaceIcon('clock')}${Math.max(1, Math.round((meeting.duration_ms || 0) / 60000))} ${escapeHtml(t('分钟'))}</span><span>${interfaceIcon('folder')}${escapeHtml(getWorkspaceName(meeting.workspace_id || ''))}</span>`;
   progress.max = Math.max(1, Math.ceil(meeting.duration_ms / 1000));
@@ -238,9 +242,7 @@ function applyBackendDetail(meeting) {
     appActions.renderPlayerTime();
   }
   renderMeetingDetail();
-  if (transcriptScrollTop !== undefined)
-    document
-      .querySelector('.transcript-body')
-      ?.scrollTo({ top: transcriptScrollTop, behavior: 'instant' });
+  if (transcriptPosition)
+    restoreTranscriptPosition(document.querySelector('.transcript-body'), transcriptPosition);
   return playbackReady;
 }

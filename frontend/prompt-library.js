@@ -1,7 +1,8 @@
 // 界面、桌面控制层和推理进程共用这些模板。正文是可整体替换的任务指令，不含输出协议。
 (() => {
   // 仅用于构建出厂模板。编辑、另存或推理时都直接使用完整正文，不再追加这些段落。
-  const outline = {
+  // 用于识别已录制会议中未改动的出厂快照。改过正文的副本始终使用自定义格式。
+  const originalOutline = {
     zh: '按顺序使用以下二级标题：会议摘要、核心结论、议题讨论、已确认决定、行动项、待确认事项、关键数据。空章节写“—”。议题用三级标题，涉及因果时用问题作标题。合并重复内容，以后续更正为准，核对数字与对应条件。',
     en: 'Use these level-two headings in order: Meeting Summary, Key Conclusions, Topic Discussion, Confirmed Decisions, Action Items, Open Questions, Key Figures. Put “—” in empty sections. Give each topic a level-three heading, phrased as a question for causal explanations. Combine duplicates, apply later corrections and check figures against their conditions.',
     es: 'Usa estos títulos de segundo nivel en orden: Resumen de la reunión, Conclusiones clave, Temas tratados, Decisiones confirmadas, Tareas, Cuestiones pendientes, Cifras clave. Escribe «—» en secciones vacías. Usa subtítulos de tercer nivel para cada tema y preguntas para las causas. Unifica repeticiones, aplica las correcciones posteriores y verifica cifras y condiciones.',
@@ -11,6 +12,17 @@
     de: 'Nutze in dieser Reihenfolge Überschriften der Ebene 2: Besprechungsübersicht, Zentrale Schlussfolgerungen, Besprochene Themen, Bestätigte Entscheidungen, Aufgaben, Offene Fragen, Kennzahlen. Setze „—“ in leere Abschnitte. Verwende pro Thema eine Überschrift der Ebene 3, bei Ursachen als Frage. Fasse Wiederholungen zusammen, übernimm spätere Korrekturen und prüfe Zahlen und Bedingungen.',
     ru: 'Используй заголовки второго уровня по порядку: Краткое содержание, Основные выводы, Обсуждение тем, Принятые решения, Задачи, Открытые вопросы, Ключевые данные. В пустых разделах ставь «—». Темы выделяй заголовками третьего уровня, причины формулируй в виде вопросов. Объедини повторы, учти поздние исправления и проверь цифры и условия.',
     ar: 'استخدم عناوين المستوى الثاني بالترتيب التالي: ملخص الاجتماع، الاستنتاجات الرئيسية، الموضوعات التي نوقشت، القرارات المؤكدة، بنود العمل، المسائل المعلقة، الأرقام الرئيسية. ضع «—» في الأقسام الفارغة. استخدم عنوانًا من المستوى الثالث لكل موضوع وصغه كسؤال عند شرح الأسباب. ادمج التكرار واعتمد التصحيحات اللاحقة وراجع الأرقام وشروطها.',
+  };
+  const outline = {
+    zh: '开头简述最重要的结果和下一步。按议题合并前后发言，使用具体的小标题，解释判断、依据与取舍。区分已定、提议、暂缓和有条件才考虑的方案。列出已接受的任务和仍影响执行的未决问题。保留数字的对象、单位和前提。省略空章节、套话、重复确认和已解决的问题。',
+    en: 'Lead with the outcome and next step. Group related remarks across the meeting under specific topic titles. Explain trade-offs. Separate decisions from proposals, deferrals and conditional plans. Include accepted actions and unresolved questions. Keep figures with units and scope. Omit empty sections and repetition.',
+    es: 'Empieza con el resultado y el siguiente paso. Agrupa el debate por tema y explica los motivos. Distingue decisiones, propuestas, aplazamientos y condiciones. Incluye tareas aceptadas, dudas pendientes y cifras con su contexto. Omite repeticiones y secciones vacías.',
+    ja: '冒頭に結論と次の行動を示す。発言を議題ごとにまとめ、判断の根拠を記す。決定、提案、保留、条件付きの案を区別する。合意した作業、未解決の問題、数値の対象と単位を残す。重複や空の節は省く。',
+    ko: '핵심 결과와 다음 단계로 시작하세요. 주제별로 논의와 근거를 정리하고 결정, 제안, 보류, 조건부 계획을 구분하세요. 합의한 작업, 미해결 사항, 수치의 단위와 범위를 담고 빈 섹션과 반복은 생략하세요.',
+    fr: 'Commencez par le résultat et la suite. Regroupez les échanges par sujet et expliquez les arbitrages. Distinguez décisions, propositions, reports et conditions. Indiquez les tâches acceptées, les questions en suspens et le contexte des chiffres. Omettez les répétitions et les sections vides.',
+    de: 'Beginne mit Ergebnis und nächstem Schritt. Ordne die Beiträge nach Thema und erkläre die Gründe. Trenne Beschlüsse, Vorschläge, Vertagungen und Bedingungen. Nenne vereinbarte Aufgaben, offene Fragen und den Bezug der Zahlen. Vermeide Wiederholungen und leere Abschnitte.',
+    ru: 'Начни с итога и следующего шага. Объедини обсуждение по темам и объясни мотивы. Различай решения, предложения, отложенные и условные планы. Укажи согласованные задачи, открытые вопросы и контекст чисел. Опусти повторы и пустые разделы.',
+    ar: 'ابدأ بالنتيجة والخطوة التالية. اجمع النقاش حسب الموضوع واشرح المبررات. ميّز بين القرارات والمقترحات والتأجيل والخطط المشروطة. اذكر المهام المتفق عليها والمسائل العالقة وسياق الأرقام. احذف التكرار والأقسام الفارغة.',
   };
   const conciseNote = {
     zh: '每次最多给出一条建议，写成一行，不超过 64 字。新话题用二级标题，其他笔记用无序列表。注明数字的含义和日期对应的事项。跳过重复、笼统或已记下的内容，没有合适的信息就不建议。',
@@ -165,7 +177,16 @@
     const row = templates[kind][id];
     return Object.hasOwn(row, language) && language !== 'label' ? row[language] : row.en;
   }
-  const library = { templates, text };
+  function isSummaryTemplate(value) {
+    return Object.values(templates.summary).some((row) =>
+      Object.entries(row).some(([language, body]) => {
+        if (language === 'label') return false;
+        const prior = body.slice(0, -outline[language].length) + originalOutline[language];
+        return value === body || value === prior;
+      }),
+    );
+  }
+  const library = { templates, text, isSummaryTemplate };
   if (typeof module === 'object' && module.exports) module.exports = library;
   else window.BreviaPromptLibrary = library;
 })();

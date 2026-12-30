@@ -39,7 +39,7 @@
   function markup() {
     return `<div class="dmp-phone" role="group" data-preview-label="交互预览">
       <div class="dmp-screen">
-        <div class="dmp-statusbar"><b aria-hidden="true">9:41</b><span class="dmp-island"></span><span class="dmp-status-icons" aria-hidden="true"><svg viewBox="0 0 52 16"><path d="M1 11h3v4H1zm5-3h3v7H6zm5-3h3v10h-3zm5-3h3v13h-3z" fill="currentColor"/><path d="M23 6q6-6 12 0m-10 3q4-4 8 0m-6 3q2-2 4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="39" y="4" width="10" height="9" rx="2" fill="none" stroke="currentColor"/><path d="M41 6h6v5h-6zm9 1h2v3h-2z" fill="currentColor"/></svg></span><button type="button" class="dmp-pause" data-preview-pause aria-pressed="false">${icon('pause')}</button></div>
+        <div class="dmp-statusbar"><b aria-hidden="true">9:41</b><span class="dmp-island"></span><span class="dmp-status-icons" aria-hidden="true"><svg viewBox="0 0 52 16"><path d="M1 11h3v4H1zm5-3h3v7H6zm5-3h3v10h-3zm5-3h3v13h-3z" fill="currentColor"/><path d="M23 6q6-6 12 0m-10 3q4-4 8 0m-6 3q2-2 4 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><rect x="39" y="4" width="10" height="9" rx="2" fill="none" stroke="currentColor"/><path d="M41 6h6v5h-6zm9 1h2v3h-2z" fill="currentColor"/></svg></span></div>
         <section class="dmp-scene is-active" data-preview-scene="0" role="group" tabindex="-1" data-preview-label="会议列表">
           <header class="dmp-brand"><img src="./assets/brevia-mark.svg" alt="Brevia"/><span>${icon('laptop')}${copy('连接电脑')}${icon('chevron-right')}</span></header>
           <div class="dmp-create"><div class="dmp-library-sources"><button type="button" data-preview-library="phone" aria-pressed="true" data-preview-label="手机会议">${icon('phone')}</button><button type="button" data-preview-library="computer" aria-pressed="false" data-preview-label="电脑会议">${icon('laptop')}</button></div>${icon('search')}<button type="button" data-preview-select="1">${icon('microphone')}${copy('新建录音')}</button></div>
@@ -89,7 +89,6 @@
     const bars = [...preview.querySelectorAll('.dmp-waveform i')];
     const utterances = [...preview.querySelectorAll('[data-preview-utterance]')];
     const texts = [...preview.querySelectorAll('[data-preview-transcript]')];
-    const pause = preview.querySelector('[data-preview-pause]');
     const timer = preview.querySelector('[data-preview-timer]');
     const summaryState = preview.querySelector('[data-preview-summary-state]');
     let liveTranscript = transcript;
@@ -227,8 +226,6 @@
         node.textContent = translate(node.dataset.previewCopy);
       for (const node of preview.querySelectorAll('[data-preview-label]'))
         node.setAttribute('aria-label', translate(node.dataset.previewLabel));
-      pause.setAttribute('aria-label', translate(paused ? '继续演示' : '暂停演示'));
-      pause.title = translate(paused ? '继续演示' : '暂停演示');
       renderPhone();
     }
 
@@ -257,12 +254,9 @@
     function setPaused(value) {
       if (destroyed) return;
       paused = Boolean(value);
-      // 明确点击继续时允许焦点停留在播放按钮；后续键盘探索仍会暂停。
+      // 外部控制器恢复演示后，下一次键盘聚焦仍会暂停。
       playWhileFocused = !paused;
       preview.dataset.previewPaused = String(paused);
-      pause.setAttribute('aria-pressed', String(paused));
-      pause.innerHTML = icon(paused ? 'play' : 'pause');
-      localize();
       refresh();
     }
 
@@ -277,7 +271,6 @@
         select(Number(target.dataset.previewSelect));
         screens[scene].focus({ preventScroll: true });
       }
-      if (event.target.closest('[data-preview-pause]')) setPaused(!paused);
     }
 
     function onPointer(event) {

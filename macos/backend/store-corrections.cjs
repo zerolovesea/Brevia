@@ -1,4 +1,8 @@
-const { alignReplacement, normalizeSummaryMarkdown } = require('./meeting-evidence.cjs');
+const {
+  alignReplacement,
+  normalizeSummaryMarkdown,
+  syncDocumentEdits,
+} = require('./meeting-evidence.cjs');
 const error = (code, message) => Object.assign(new Error(message), { code });
 const conflict = () => error('error.transcript_conflict', '部分内容已变化，请更新预览');
 const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -82,6 +86,7 @@ module.exports = {
     else {
       if (data.claims) alignReplacement(data.claims, text, updated);
       data.markdown = updated;
+      syncDocumentEdits(data);
       this.run('UPDATE summaries SET data=? WHERE meeting_id=?', JSON.stringify(data), mid);
     }
     this.saveCorrectionState(mid, state);

@@ -217,6 +217,9 @@ class Worker {
       'meeting.search': (p) => store.searchMeetings(p.query),
       'meeting.share-document': (p) => store.glossaryDocument(store.getMeeting(p.meeting_id, true)),
       'meeting.get': (p) => store.getMeeting(p.meeting_id, true),
+      'meeting.transcript-history': (p) => store.transcriptHistory(p.meeting_id, p.revision),
+      'meeting.delete-transcript-version': (p) =>
+        store.deleteTranscriptVersion(p.meeting_id, p.revision),
       'meeting.update': (p) => store.updateMeeting(p.meeting_id, p.updates, p.expected_notes, true),
       'meeting.delete': (p) => deleted(p),
       'meeting.purge': (p) => deleted(p, true),

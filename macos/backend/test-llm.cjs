@@ -66,7 +66,14 @@ test('在线优化只发送当前提示词和优化指令，不读取会议或�
   const [{ url, key, body }] = requests;
   assert.equal(url, '/gateway/v1/chat/completions');
   assert.equal(key, 'Bearer fixture-key');
-  assert.deepEqual(Object.keys(body).sort(), ['max_tokens', 'messages', 'model', 'stream']);
+  assert.deepEqual(Object.keys(body).sort(), [
+    'max_tokens',
+    'messages',
+    'model',
+    'stream',
+    'temperature',
+  ]);
+  assert.equal(body.temperature, 0.2);
   assert.equal(body.messages.length, 1);
   assert.match(body.messages[0].content, /translation into the selected target language/);
   assert.ok(body.messages[0].content.endsWith(JSON.stringify(request.text)));
@@ -373,7 +380,12 @@ test('多条实时建议保留精度、长度和所有有效来源，精确重�
   const input = { meeting_id: 'test' };
   handlers['ai-note.start']({ ...input, proactivity: 'quiet', scenario: '列出所有事项和详细说明' });
   for (const n of [1, 2, 3])
-    worker.aiNoteOnSegment({ ...input, segment_id: 's' + n, start_ms: n * 1000, text: '内容' + n });
+    worker.aiNoteOnSegment({
+      ...input,
+      segment_id: 's' + n,
+      start_ms: n * 1000,
+      text: n === 1 ? '预算 1.52 万元' : '内容' + n,
+    });
   for (const n of [5000, 5100])
     worker.aiNoteOnSegment({ ...input, segment_id: 's' + n, start_ms: n, text: '多人同时说话' });
   handlers['ai-note.request'](input);
@@ -646,6 +658,8 @@ test('纪要生成保留并发文稿保护，拒绝分享时不启动推理', as
           glossaryTerms: [['budget', 'budget', 'annual spending']],
           expected_revision: 7,
           expected_document: ['2026-11-06', 'user notes'],
+          document_revision: undefined,
+          archive: true,
         });
         assert.equal(data.claims[0].sources[0].segment_id, 'one');
         return false;
@@ -710,7 +724,8 @@ test('Gemma can save Arabic minutes with supported figures and source references
       async request(type, payload) {
         if (type === 'llama.load') return {};
         assert.match(payload.prompt, /Write in Arabic/);
-        assert.match(payload.prompt, /ملخص الاجتماع/);
+        assert.match(payload.prompt, /لخّص أبرز/);
+        assert.match(payload.prompt, /"topics"/);
         assert.equal(payload.chat, true);
         assert.equal(payload.enable_thinking, false);
         return {
@@ -743,7 +758,8 @@ test('Gemma can save Arabic minutes with supported figures and source references
     summary.claims.map((claim) => claim.sources[0].segment_id),
     ['one', 'three'],
   );
-  assert.equal(summary.claims[1].kind, 'cause');
+  assert.equal(summary.claims[1].kind, 'conclusion');
+  assert.deepEqual(summary.document.causal_relations, []);
 });
 
 test('complete file translation reserves output and reports token exhaustion instead of exporting a fragment', async (t) => {
@@ -804,7 +820,11 @@ test('长纪要覆盖第六段之后并拒绝空分段', async (t) => {
               content: empty
                 ? '<think>only</think>'
                 : prompt.includes('<partial summaries>')
-                  ? completeMinutes('- Tail [[conclusion:S8]]')
+                  ? completeMinutes(
+                      '- Tail [[conclusion:' +
+                        [...prompt.matchAll(/\[\[conclusion:(S\d+)\]\]/g)].at(-1)[1] +
+                        ']]',
+                    )
                   : '# Summary\n- Tail [[conclusion:' +
                     (labels.join(',') || 'S8') +
                     ']]' +
@@ -939,7 +959,7 @@ test('归并膨胀、拒绝压缩或成稿截断时保留每组来源并只保�
         ),
         'lost ' + i,
       );
-    assert.ok(saved.claims.filter((c) => c.text === 'Unsupported').every((c) => !c.sources.length));
+    assert.doesNotMatch(saved.markdown, /Unsupported/);
   }
 });
 
@@ -1049,13 +1069,13 @@ test('纪要在线最多三路并行，本地串行，乱序完成仍按原文�
       if (!label) {
         const labels = [...prompt.matchAll(/part-(\d+)/g)].map((m) => Number(m[1]));
         assert.deepEqual(labels, [1, 2, 3, 4, 5, 6]);
-        return completeMinutes('Complete');
+        return completeMinutes('Complete [[conclusion:S1]]');
       }
       peak = Math.max(peak, ++active);
       await new Promise((resolve) => setTimeout(resolve, Number(label) % 3 === 1 ? 45 : 10));
       active--;
       completed.push(Number(label));
-      return '# part-' + label;
+      return '# part-' + label + ' [[conclusion:S' + label + ']]';
     }
     const endpoint = await server(t, async (_req, res, body) => {
       res.end(
@@ -1375,6 +1395,11 @@ test('兼容服务的上下文错误先分块再提供跳过背景选项，其�
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(body, { status: 400 }));
   for (const response of [
     'context window exceeded',
+    {
+      error: {
+        message: 'Maximum context length is 8192 tokens, requested 8593. Reduce by 401 tokens.',
+      },
+    },
     'context length exceeded',
     { error: { type: 'invalid_request_error', message: 'prompt is too long: private meeting' } },
     { error: { code: 'context_window_exceeded', message: 'private meeting' } },
@@ -1441,6 +1466,38 @@ test('numeric claims preserve the source when transcription is ambiguous or only
   assert.doesNotMatch(result, /1506|decision/);
 });
 
+test('混有无效段号时仍核对数字，问句下的理由同时保留结果和原因的原话', () => {
+  const { verifyFactSources } = require('./summary-facts.cjs');
+  const { parseClaims } = require('./meeting-evidence.cjs');
+  const rows = ['试点延期。', '因为设备还没到货。', '预算1000元。'].map((text, i) => ({
+    text,
+    start_ms: i * 1000,
+    end_ms: i * 1000 + 800,
+    speaker: 'a',
+    track: 'mic',
+    id: 'row' + i,
+  }));
+  assert.equal(verifyFactSources('- 预算2000元。 [[conclusion:S3,S999]]', rows), '');
+  assert.equal(
+    verifyFactSources('- 预算1000元。 [[conclusion:S3,S999]]', rows),
+    '- 预算1000元。 [[conclusion:S3]]',
+  );
+  const raw = '### 试点为何延期？\n- 设备还没到货。 [[cause:S1,S2,S3]]';
+  const parse = (speech) =>
+    parseClaims(verifyFactSources(raw, speech), speech, true, { verifyRelations: true })[1][0];
+  const claim = parse(rows);
+  assert.equal(claim.kind, 'cause');
+  assert.deepEqual(
+    claim.sources.map((s) => s.segment_id),
+    ['row0', 'row1'],
+  );
+  assert.equal(parse([{ ...rows[0], speaker: 'b' }, ...rows.slice(1)]).kind, 'conclusion');
+  assert.equal(
+    parse([{ ...rows[0], text: '设备已经到货。' }, ...rows.slice(1)]).kind,
+    'conclusion',
+  );
+});
+
 test('跨轮解释同时验证各条原话；错误编号只在当前块唯一匹配时修复', () => {
   const { readTopics } = require('./topic-minutes.cjs');
   const segments = ['此前只发通知', '没有录客户音', '没有录客户音'].map((text) => ({ text }));
@@ -1468,7 +1525,7 @@ test('跨轮解释同时验证各条原话；错误编号只在当前块唯一�
   );
 });
 
-test('先展示可读的纪要和原因，核证后才出现原话', async () => {
+test('分段提取只报告进度，完成核对才返回有来源的材料', async () => {
   const { topicMinutes } = require('./topic-minutes.cjs');
   const evidence = require('./meeting-evidence.cjs');
   const segments = [{ id: 'seg', text: '排期已满，试点只能下周启动。', start_ms: 0 }];
@@ -1478,7 +1535,7 @@ test('先展示可读的纪要和原因，核证后才出现原话', async () =>
     text: '本周排期已满，因此试点要等到下周。',
     refs: [{ id: 1, quote: '排期已满' }],
   };
-  let preview,
+  let completed = 0,
     calls = 0;
   const result = await topicMinutes({
     transcript: 'S1 [00:00] 甲: ' + segments[0].text,
@@ -1492,16 +1549,17 @@ test('先展示可读的纪要和原因，核证后才出现原话', async () =>
     limit: () => false,
     generate: async () => {
       if (++calls === 1) return JSON.stringify({ notes: [note] });
-      assert.equal(preview[1][0].kind, 'cause');
-      assert.deepEqual(preview[1][0].sources, []);
+      assert.equal(completed, 0);
       return JSON.stringify({
         edits: [{ n: 1, text: note.text, topic: note.topic, sources: [1] }],
       });
     },
-    preview: (md) => {
-      preview = evidence.parseClaims(md, [], false);
+    onBlock: (done, total) => {
+      completed = done;
+      assert.equal(total, 1);
     },
   });
+  assert.equal(completed, 1);
   assert.equal(
     evidence.parseClaims(result, segments, true)[1][0].sources[0].text,
     segments[0].text,
@@ -1554,7 +1612,11 @@ test('校对缺项或重复项会拆批重试，未支持的数字和纯问句�
             ],
           });
         }
-        if (input.length === notes.length) {
+        if (input.length === 2) {
+          assert.deepEqual(
+            input.map((r) => r.sources),
+            [[3], [4]],
+          );
           if (duplicate) edits.push(edits[0]);
           else edits.pop();
           return JSON.stringify({ edits });
@@ -1648,10 +1710,7 @@ test('核对数字遇到无效响应后保留已核实的条目并在下次重�
           return JSON.stringify({ edits: [{ n: 1, text: segments[1].text, sources: [2] }] });
         }
         return JSON.stringify({
-          edits: [
-            { n: 1, text: segments[0].text, sources: [1] },
-            { n: 2, text: '预计增加到2000台。', sources: [2] },
-          ],
+          edits: [{ n: 1, text: '预计增加到2000台。', sources: [2] }],
         });
       },
     });
@@ -1758,7 +1817,7 @@ test('共用原话仍逐项限制引文，保留修正后的类型，提取阶�
   ].map((text) => ({ text }));
   const notes = segments.map(({ text }, i) => ({
     kind: ['overview', 'decision', 'overview', 'decision', 'finding', 'decision'][i],
-    text,
+    text: i === 4 ? '交付计划待审核。' : text,
     refs: [{ id: i + 1, quote: text }],
   }));
   const result = await topicMinutes({
@@ -1781,10 +1840,10 @@ test('共用原话仍逐项限制引文，保留修正后的类型，提取阶�
         assert.equal(items[4].context.includes(1), false);
         return JSON.stringify({
           edits: items.map(({ n, text, sources }) => ({
-            n,
+            n: String(n),
             text,
             kind: n === 2 ? 'open' : undefined,
-            sources: n === 5 ? [1] : sources,
+            sources: n === 5 ? ['S1'] : sources.map((id) => (n % 2 ? String(id) : 'S' + id)),
           })),
         });
       }
@@ -1829,12 +1888,104 @@ test('窄主题的长会允许部分分块无匹配，提取和校订使用同�
   assert.doesNotMatch(result, /欢迎/);
 });
 
+test('通用长会优先读完整逐字稿，缺少摘要时仅重读一次，不用残稿覆盖已有纪要', async (t) => {
+  const segments = Array.from({ length: 60 }, (_, i) => ({
+    id: 'seg' + (i + 1),
+    start_ms: i * 29000,
+    text: '讨论本轮测试的范围、各端的配合条件、试点的安排和交付前的检查事项。',
+    speaker_name: '甲',
+  }));
+  segments[0].text = '移动端需要覆盖弱网。';
+  segments[29].text = '试点延期，因为设备还没到货。';
+  segments[59].text = '周一先交付测试版。';
+  const meeting = { id: 'coverage', title: '交付计划', language: 'zh', segments };
+  const snapshot = {
+    name: '通用',
+    text: require('../../frontend/prompt-library.js').text('summary', 'general', 'zh'),
+  };
+  const incomplete =
+    '## 会议摘要\n— 本场会议未提供足够可引用的整体摘要事实。\n## 核心结论\n- 试点延期。 [[conclusion:S30]]';
+  const complete = [
+    '## 会议摘要',
+    '移动端需要覆盖弱网，周一先交付测试版。 [[conclusion:S1,S60]]',
+    '## 议题讨论',
+    '### 试点为何延期？',
+    '- 设备还没到货。 [[conclusion:S30]]',
+    '## 行动项',
+    '- 周一先交付测试版。 [[action:S60]]',
+  ].join('\n');
+  const prompts = [];
+  const replies = [
+    incomplete,
+    complete,
+    complete,
+    incomplete,
+    incomplete,
+    incomplete,
+    '讨论本轮测试的范围。 [[conclusion:S2,S55]]',
+    '试点延期。 [[conclusion:S30]]',
+    complete,
+  ];
+  const endpoint = await server(t, (_req, res, body) => {
+    prompts.push(body.messages[0].content);
+    res.end(JSON.stringify({ choices: [{ message: { content: replies.shift() } }] }));
+  });
+  const worker = {
+    tasks: new TaskRegistry(),
+    models: { catalog: new Map() },
+    settings: { llm: {} },
+    emit() {},
+    store: {
+      getMeeting: () => meeting,
+      summarySnapshot: () => snapshot,
+      meetingExists: () => true,
+      saveSummary(_id, data) {
+        meeting.summary = { data };
+        return true;
+      },
+    },
+  };
+  const handler = createLLMHandlers(worker)['summary.generate'];
+  const run = () =>
+    handler({
+      meeting_id: meeting.id,
+      provider: 'openai',
+      endpoint,
+      model: 'DeepSeek-V4-Pro',
+      language: 'zh',
+      consent: true,
+    });
+  const result = await run();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /Recheck the entire input/);
+  assert.doesNotMatch(result.markdown, /未提供|缺少/);
+  assert.match(result.markdown, /移动端需要覆盖弱网/);
+  assert.match(result.markdown, /周一先交付测试版/);
+  assert.equal(result.claims.find((c) => c.text.includes('没到货')).sources[0].segment_id, 'seg30');
+  assert.equal(result.document.causal_relations.length, 0);
+  const saved = await run();
+  assert.equal(prompts.length, 3);
+  await assert.rejects(run(), { code: 'error.summary.empty_response' });
+  assert.equal(meeting.summary.data, saved);
+  assert.equal(prompts.length, 5);
+  await assert.rejects(run(), { code: 'error.summary.empty_response' });
+  assert.equal(meeting.summary.data, saved);
+  assert.equal(prompts.length, 7);
+  assert.match((await run()).markdown, /周一先交付测试版/);
+  assert.equal(prompts.length, 9);
+  for (const prompt of prompts) {
+    assert.equal(prompt.split(snapshot.text).length, 2);
+    assert.doesNotMatch(prompt, /<partial summaries>|未提供足够/);
+    assert.match(prompt, /S1 \[00:00\][\s\S]*S30 \[[\d:]+\][\s\S]*S60 \[[\d:]+\]/);
+  }
+});
+
 test('长会自定义模板适用于提取、校订和最终合并，数字核对不补写其他事项', async (t) => {
   const text = '仅输出一段有关预算的文字，保留数字。';
-  const segments = [1, 2].map((n) => ({
+  const segments = [1, 2, 3, 4, 5, 6].map((n) => ({
     id: 'seg' + n,
     start_ms: n * 1000,
-    text: '本期预算1000元。' + '项目按计划推进。'.repeat(360),
+    text: '本期预算1000元。' + '项目按计划推进。'.repeat(60),
   }));
   const meeting = { title: '预算', language: 'zh', id: 'custom', segments };
   let merged = false,
@@ -1880,6 +2031,7 @@ test('长会自定义模板适用于提取、校订和最终合并，数字核�
   const run = () =>
     createLLMHandlers(worker)['summary.generate']({
       meeting_id: 'custom',
+      context_size: 4608,
       endpoint,
       model: 'deepseek-v4-flash',
       provider: 'openai',
@@ -1907,7 +2059,7 @@ test('内置长会议的逐项核证遵循实际16K窗口而不是整场32K预�
     language: 'zh',
     segments: [1, 2, 3].map((id) => ({
       id: String(id),
-      text: '项目按计划推进。'.repeat(700),
+      text: '项目按计划推进。'.repeat(1200),
       start_ms: id * 1000,
       speaker_name: '甲',
     })),
@@ -1949,7 +2101,7 @@ test('内置长会议的逐项核证遵循实际16K窗口而不是整场32K预�
             notes: [
               {
                 kind: 'finding',
-                text: '项目按计划推进。',
+                text: '项目目前按计划推进。',
                 refs: [{ id, quote: '项目按计划推进' }],
               },
             ],
@@ -2194,5 +2346,113 @@ test('Claude 代理根、版本路径和完整端点共用模型与推理地址'
         prefix + '/v1/messages?region=test',
       ]);
     }
+  }
+});
+
+test('输出长度中的数字不能误判为身份错误', async (t) => {
+  const { complete, modelFailure } = require('./llm-client.cjs');
+  let status = 400;
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('Output token limit exceeded by 403 tokens', { status }),
+  );
+  const request = () => complete({ model: 'test', endpoint: 'https://example.invalid/v1' }, 'test');
+  await assert.rejects(request(), (error) => modelFailure(error) === 'output');
+  status = 401;
+  await assert.rejects(request(), (error) => modelFailure(error) === 'authentication');
+});
+
+test('仅协议不兼容的块切换为带引文文本，带时间戳的内容与已核证块均可复用', async () => {
+  const { topicMinutes } = require('./topic-minutes.cjs');
+  const cache = new Map(),
+    calls = [];
+  const segments = Array.from({ length: 3 }, (_, i) => ({
+    text: ['项目排期已确定', '设备清单已核对', '现场检查已完成'][i] + '。' + '说明'.repeat(55),
+  }));
+  const run = () =>
+    topicMinutes({
+      transcript: segments.map(({ text }, i) => 'S' + (i + 1) + ' [00:00] 甲: ' + text).join('\n'),
+      segments,
+      language: 'zh',
+      instructions: '检查项目',
+      budget: 160,
+      requireCoverage: true,
+      store: {
+        one: (_, mid, i, key) => (cache.get(i)?.key === key ? cache.get(i) : undefined),
+        run: (_, i, key, facts) => cache.set(i, { key, facts }),
+      },
+      mapChunks: (parts, fn) => Promise.all(parts.map(fn)),
+      wait: async () => {},
+      limit: () => false,
+      generate: async (prompt) => {
+        const id = Number(prompt.match(/^S(\d+) /m)[1]);
+        calls.push(id);
+        if (id === 2) return 'unsupported';
+        const text = segments[id - 1].text.slice(0, 7);
+        return JSON.stringify({ notes: [{ kind: 'finding', text, refs: [{ id, quote: text }] }] });
+      },
+      cited: {
+        instructions: '保留原话',
+        generate: async (prompt) => {
+          assert.match(prompt, /^S2 /m);
+          calls.push('S2');
+          return '[00:00] 设备清单已核对。 [[conclusion:S2]]';
+        },
+      },
+    });
+  const first = await run();
+  assert.match(first, /排期.*S1.*设备.*S2.*检查.*S3/s);
+  assert.deepEqual(calls, [1, 2, 3, 'S2']);
+  calls.length = 0;
+  assert.equal(await run(), first);
+  assert.deepEqual(calls, []);
+  cache.get(1).facts = JSON.stringify({ format: 'cited', text: '越界 [[conclusion:S3]]' });
+  assert.equal(await run(), first);
+  assert.deepEqual(calls, [2, 'S2']);
+});
+
+test('服务拒绝按错误字段分类，不对内容过滤或认证失败协商参数', async (t) => {
+  const payload = {
+    endpoint: 'https://example.invalid',
+    model: 'fixture',
+    require_complete: true,
+    disable_thinking: true,
+  };
+  let reply;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => reply);
+  for (const [body, status, category] of [
+    [
+      { error: { code: 'content_filter', message: 'private thinking response_format' } },
+      400,
+      'filtered',
+    ],
+    [{ error: { code: 'data_inspection_failed' } }, 403, 'filtered'],
+    [{ error: { msg: '输入内容审核不通过' } }, 400, 'filtered'],
+    [{ error: { message: 'Bad request, thinking disabled. Mode json_object.' } }, 400, undefined],
+    [{ error: { message: 'content filter service unavailable' } }, 503, 'transport'],
+    [{ error: { code: 'content_filter' } }, 429, 'transport'],
+    [{ error: { message: 'invalid API key，请勿共享敏感信息' } }, 401, 'authentication'],
+    [{ choices: [{ finish_reason: 'stop', message: { content: '' } }] }, 200, 'response'],
+    [
+      { choices: [{ finish_reason: 'content_filter', message: { content: 'private' } }] },
+      200,
+      'filtered',
+    ],
+    [{ choices: [{ finish_reason: 'stop', message: { refusal: 'private' } }] }, 200, 'filtered'],
+    [{ error: { type: 'content_policy_violation' } }, 200, 'filtered'],
+    [{ error: { message: 'invalid_api_key response_format' } }, 400, 'authentication'],
+    [{ error: { message: '输入长度超过上限' } }, 400, 'context'],
+    [{ error: { message: 'max_tokens must be between 1 and 2048' } }, 400, 'output'],
+    [{ error: { code: 'bad_request' }, request: { messages: ['content_filter'] } }, 400, undefined],
+  ]) {
+    reply = Response.json(body, { status });
+    const before = fetch.mock.callCount();
+    await assert.rejects(complete(payload, 'fixture', { jsonMode: true }), (error) => {
+      assert.equal(error.modelFailure, category);
+      assert.doesNotMatch(error.message, /private/);
+      return true;
+    });
+    assert.equal(fetch.mock.callCount(), before + 1);
   }
 });

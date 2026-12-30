@@ -136,7 +136,7 @@ function renderWorkspaceNav() {
   if (!container) return;
   container.classList.add('workspace-subnav');
   container.id = 'workspace-subnav';
-  container.innerHTML = `<div class="workspace-subnav-content"><div class="workspace-heading navigation-section-heading"><button id="workspace-selector" type="button" class="workspace-selector" aria-label="${escapeHtml(t('工作区'))}" aria-expanded="${Boolean(workspacePicker && !workspacePicker.hasAttribute('data-moving'))}" aria-controls="workspace-picker"><span>${escapeHtml(t('工作区'))}</span></button><button class="new-workspace" type="button" data-new-workspace aria-label="${escapeHtml(t('新建工作区'))}" title="${escapeHtml(t('新建工作区'))}">${interfaceIcon('plus')}</button></div></div>`;
+  container.innerHTML = `<div class="workspace-subnav-content"><div class="workspace-heading navigation-section-heading"><button id="workspace-selector" type="button" class="workspace-selector" aria-label="${escapeHtml(t('工作区'))}" aria-expanded="${Boolean(workspacePicker && !workspacePicker.hasAttribute('data-moving'))}" aria-controls="workspace-picker"><span>${escapeHtml(t('工作区'))}</span></button><button class="new-workspace" type="button" data-new-workspace aria-label="${escapeHtml(t('新建工作区'))}" data-tooltip>${interfaceIcon('plus')}</button></div></div>`;
   if (workspacePicker) {
     renderWorkspacePickerItems();
     positionWorkspacePicker(

@@ -1144,6 +1144,7 @@ const configFile = path.join(configDir, 'summary-models.json');
 const polishFile = path.join(configDir, 'polish-models.json');
 const aiConfigFile = path.join(configDir, 'ai-assist.json');
 const configContext = {
+  ...require('../frontend/summary-providers.js'),
   endpointUrl: require('../macos/backend/llm-client.cjs').endpointUrl,
   z,
   readFile,
@@ -1156,7 +1157,7 @@ const configContext = {
 };
 runInNewContext(
   [
-    sourceStatement('const summaryProviderIds = '),
+    sourceStatement('const summaryStrategy = '),
     schemaBlock('const summaryProviderEntry = '),
     sourceStatement('const serviceProfiles = '),
     sourceStatement('const summaryLanguage = '),
@@ -1198,6 +1199,140 @@ assert.deepEqual(
   { ...storedConfig, enabled: true },
   'existing summary configs default to enabled',
 );
+// 桌面 IPC 和手机代生成共用已保存的选择，手机参数不能覆盖电脑配置。
+{
+  const handlers = new Map();
+  const keys = [];
+  Object.assign(configContext, {
+    builtins: { summary: { weekly: {} } },
+    handleIpc: (name, handler) => handlers.set(name, handler),
+    getSecret: async (key) => {
+      keys.push(key);
+      return key === 'summary-1' ? 'test-key' : '';
+    },
+    worker: {
+      request: async (type, value) => {
+        if (type === 'models.list')
+          return [{ id: 'local', status: 'ready', path: '/test', kind: 'llama-chat' }];
+        assert.equal(type, 'summary.generate');
+        return value;
+      },
+    },
+  });
+  runInNewContext(
+    [
+      sourceStatement('const id = z.object('),
+      sourceStatement('const isBuiltInProvider = '),
+      sourceStatement('const requiresEndpoint = '),
+      sourceStatement('const llmRequest = '),
+      sourceStatement('const summaryTemplate = '),
+      sourceStatement('const scenarioText = '),
+      sourceStatement('const summarySnapshot = '),
+      sourceStatement('const summaryGeneration = '),
+      asyncFn('requestSummaryGeneration'),
+      asyncFn('generateMobileSummary'),
+      mainSource.slice(
+        mainSource.indexOf("  handleIpc('summary.generate'"),
+        mainSource.indexOf("  handleIpc('summary.history'"),
+      ),
+    ].join('\n'),
+    configContext,
+  );
+  const generate = handlers.get('summary.generate');
+  const generateMobile = configContext.generateMobileSummary;
+  const payload = { meeting_id: '00000000-0000-4000-8000-000000000001', consent: true };
+  const local = { ...payload, provider: 'built-in', model: 'local' };
+  const first = await generate(null, { ...local, key_reference: 'summary-1' });
+  assert.equal(first.strategy, 'whole');
+  assert.equal(first.api_key, '');
+  assert.equal(first.key_reference, undefined);
+  assert.deepEqual(keys, [], '本地请求不能读取在线凭据');
+  assert.equal((await generate(null, { ...local, strategy: 'segmented' })).strategy, 'segmented');
+  await assert.rejects(generate(null, { ...local, strategy: 'unsupported' }));
+  await assert.rejects(generate(null, { ...local, consent: false }));
+  assert.equal((await generateMobile(payload)).strategy, 'whole');
+  const provider = storedConfig.provider;
+  const entry = { ...storedConfig.providers[provider], strategy: 'segmented' };
+  const config = {
+    ...storedConfig,
+    providers: { [provider]: entry, 'built-in': { model: 'local', strategy: 'whole' } },
+    profiles: [{ name: 'Online', provider, entry }],
+  };
+  await configContext.writeSummaryConfig(config);
+  assert.deepEqual(await readConfig(), { ...config, enabled: true });
+  const online = await generateMobile({
+    ...payload,
+    strategy: 'whole',
+    provider: 'built-in',
+    endpoint: 'https://different.test',
+    key_reference: 'other',
+    api_key: 'ignored',
+    template: 'weekly',
+    analyze_terms: true,
+    report_budget: true,
+  });
+  assert.equal(online.strategy, 'segmented');
+  assert.equal(online.api_key, 'test-key');
+  assert.equal(online.endpoint, entry.endpoint);
+  assert.equal(online.provider, provider);
+  assert.equal(online.key_reference, undefined);
+  assert.equal(online.template, undefined);
+  assert.equal(online.analyze_terms, undefined);
+  assert.equal(online.report_budget, undefined);
+  const service = configContext.configuredSummaryProvider(config);
+  const request = configContext.summaryGenerationRequest(service, {
+    ...payload,
+    language: online.language,
+  });
+  const desktop = await generate(null, request);
+  assert.deepEqual({ ...desktop }, { ...online, analyze_terms: true, report_budget: true });
+  const snapshot = { name: '每周', text: '按项目整理' };
+  const selected = configContext.summaryGenerationRequest(
+    { ...service, apiKey: 'draft' },
+    {
+      ...payload,
+      language: 'de',
+      selection: {
+        summary_template: 'weekly',
+        summary_snapshot: snapshot,
+        skip_background: true,
+        strategy: 'whole',
+      },
+    },
+  );
+  assert.equal(selected.apiKey, undefined);
+  assert.equal(selected.api_key, undefined);
+  assert.equal(selected.key_reference, 'summary-1');
+  assert.deepEqual(
+    { ...(await generate(null, selected)) },
+    {
+      ...desktop,
+      language: 'de',
+      template: 'weekly',
+      summary_snapshot: snapshot,
+      skip_background: true,
+    },
+  );
+  keys.length = 0;
+  await assert.rejects(generateMobile({ ...payload, consent: false }), { status: 409 });
+  await assert.rejects(generate(null, { ...request, consent: false }));
+  await assert.rejects(generate(null, { ...request, endpoint: undefined }));
+  assert.deepEqual(keys, [], '未授权或缺少在线地址时不能读取凭据');
+  assert.equal(
+    (await generate(null, { ...request, key_reference: 'unknown' })).configuration_required,
+    true,
+  );
+  await configContext.writeSummaryConfig({
+    ...config,
+    providers: { [provider]: { ...entry, keyReference: 'unknown' } },
+  });
+  await assert.rejects(generateMobile(payload), { status: 409 });
+  await configContext.writeSummaryConfig({ ...config, provider: 'built-in' });
+  const builtin = await generateMobile({ meeting_id: payload.meeting_id, strategy: 'segmented' });
+  assert.equal(builtin.strategy, 'whole');
+  assert.equal(builtin.model, 'local');
+  assert.equal(builtin.api_key, '');
+}
 await configContext.writeSummaryConfig({ ...storedConfig, language: 'ar' });
 assert.deepEqual(await readConfig(), { ...storedConfig, enabled: true, language: 'ar' });
 await writeConfig({ ...storedConfig, enabled: false });
@@ -1257,6 +1392,7 @@ await writeConfig({
   providers: {
     'custom-claude': {
       model: 'x',
+      strategy: 'segmented',
       endpoint: 'https://example.com/v1',
       keyReference: 'summary-1',
       keyLength: 8,
@@ -1944,9 +2080,8 @@ assert.equal(unavailableLocations.recordingsManaged, true);
       }),
       desktop: { mainWindow: { webContents: sender } },
       endpointUrl: require('../macos/backend/llm-client.cjs').endpointUrl,
-      summaryProviderIds: ['custom-openai', 'built-in'],
-      configuredSummaryProvider: require('../frontend/summary-providers.js')
-        .configuredSummaryProvider,
+      summaryProviderIds: configContext.summaryProviderIds,
+      configuredProviderConnection: configContext.configuredProviderConnection,
       readSummaryConfig: async () => null,
       readPolishConfig: async () => ({
         provider: 'custom-openai',

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { Worker } = require('./worker.cjs');
 const { SentenceVAD } = require('./sentence-vad.cjs');
+const { createRecognitionPlan } = require('./speech-recognition.cjs');
 const { EMBEDDING_MODEL } = require('./worker-speakers.cjs');
 
 async function setup(t) {
@@ -134,14 +135,20 @@ test('Pending tails use the language VAD cap and wait at least six seconds', asy
       language: 'zh',
       refined_model_id: worker.models.defaultModel('zh'),
     });
-    assert.equal(recognition.maximum, cap);
-    assert.equal(recognition.tailHoldMs, hold);
+    assert.equal(recognition.live.maximumMs, cap * 1000);
+    assert.equal(recognition.live.tailHoldMs, hold);
     recognition.recognizer.close();
   }
 });
+function recognitionPlan(worker) {
+  return createRecognitionPlan(worker, {
+    language: 'zh',
+    refined_model_id: worker.models.defaultModel('zh'),
+  });
+}
 test('Preview excludes initial silence and bounds snapshots without consuming VAD state', async (t) => {
   const { worker } = await setup(t),
-    vad = new SentenceVAD(worker, { language: 'zh' }, 20, 10000);
+    vad = new SentenceVAD(worker, recognitionPlan(worker).live(20), 10000);
   vad.remember(Buffer.alloc(32000 * 5));
   vad.samples = 16000 * 5;
   assert.equal(vad.preview(), null);
@@ -157,7 +164,7 @@ test('Preview excludes initial silence and bounds snapshots without consuming VA
 
 test('VAD preserves separate speech spans while retaining merged ASR audio and lookback', async (t) => {
   const { worker } = await setup(t),
-    vad = new SentenceVAD(worker, { language: 'zh' }, 20, 10000);
+    vad = new SentenceVAD(worker, recognitionPlan(worker).live(20), 10000);
   const audio = Buffer.alloc(8 * 32000, 1);
   vad.remember(audio);
   vad.samples = audio.length / 2;
@@ -174,6 +181,40 @@ test('VAD preserves separate speech spans while retaining merged ASR audio and l
     { start: 13400, end: 16000 },
   ]);
   vad.close();
+});
+
+test('实时和精修对同一低能量片段使用相同裁边且不借用相邻句', async (t) => {
+  const { worker } = await setup(t);
+  const plan = recognitionPlan(worker);
+  const pcm = Buffer.alloc(7000 * 32);
+  const read = (start, end) => pcm.subarray(start * 32, end * 32);
+  read(0, 2000).fill(20);
+  read(2500, 3800).fill(5);
+  read(5000, 7000).fill(20);
+  const vad = new SentenceVAD(worker, plan.live(20), 0);
+  const live = [];
+  vad.samples = 2000 * 16;
+  vad.trackQuiet(read(0, 2000), true, live);
+  vad.samples = 5000 * 16;
+  vad.trackQuiet(read(2000, 5000), false, live);
+  vad.speechStart = vad.samples;
+  vad.samples += 512;
+  vad.trackQuiet(read(5000, 5032), true, live);
+  vad.close();
+  assert.deepEqual(live, [
+    { start_ms: 2400, end_ms: 3900, audio: read(2400, 3900), boundary: 'cut' },
+  ]);
+  const { turns } = plan.speakers(
+    [
+      { start_ms: 0, end_ms: 2000, speaker: 'a' },
+      { start_ms: 5000, end_ms: 7000, speaker: 'a' },
+    ],
+    read,
+  );
+  const windows = plan.refinement(20).windows(turns, 7000);
+  assert.equal(windows.length, 3);
+  assert.equal(windows[1].turn._quiet, true);
+  assert.deepEqual([windows[1].startMs, windows[1].endMs], [live[0].start_ms, live[0].end_ms]);
 });
 
 test('Voiceprint captions repair hard-cut seams across ASR units', async (t) => {
@@ -347,3 +388,195 @@ test('Cancelling speaker analysis releases the shared engine and preserves the l
   assert.equal(worker.engines.size, 0);
   assert.deepEqual(worker.store.getMeeting('early', true).segments, previous);
 });
+
+test(
+  'Desktop capture accepts opening frames during cold start and drains the final frame before stop',
+  { timeout: 5000 },
+  async (t) => {
+    const { worker, events } = await setup(t);
+    const load = worker.loadRecognition;
+    let release;
+    const wait = new Promise((resolve) => {
+      release = resolve;
+    });
+    worker.loadRecognition = async (...args) => {
+      await wait;
+      return load(...args);
+    };
+    await start(worker);
+    for (let i = 0; i < 100; i++)
+      await worker.handlers['meeting.audio']({
+        meeting_id: 'early',
+        track: 'mic',
+        sample_rate: 16000,
+        start_ms: i * 20,
+        pcm: Buffer.alloc(640, 12).toString('base64'),
+      });
+    assert.equal(worker.store.recordedDurationMs('early'), 2000);
+    assert.equal(worker.session.recognition, null);
+    assert.equal(worker.session.overloaded, false);
+    const stopping = worker.handlers['meeting.stop']({ meeting_id: 'early' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(
+      events.some((event) => event.type === 'meeting.stopped'),
+      false,
+    );
+    release();
+    const meeting = await stopping;
+    assert.equal(meeting.duration_ms, 2000);
+    assert.deepEqual(
+      meeting.segments.map((s) => [s.start_ms, s.end_ms]),
+      [[0, 2000]],
+    );
+  },
+);
+
+test(
+  'Stopping an empty meeting releases a pending ASR engine without affecting the next meeting',
+  { timeout: 3000 },
+  async (t) => {
+    const { worker, events } = await setup(t);
+    const load = worker.loadRecognition;
+    let release,
+      closed = false;
+    worker.loadRecognition = (_, pending) =>
+      new Promise((resolve, reject) => {
+        pending.engine = {
+          close() {
+            closed = true;
+          },
+        };
+        release = () => reject(new Error('old load'));
+      });
+    await start(worker);
+    await worker.handlers['meeting.stop']({ meeting_id: 'early' });
+    assert.equal(closed, true);
+    worker.loadRecognition = load;
+    await worker.handlers['meeting.start']({
+      meeting_id: 'next',
+      title: 'Next',
+      language: 'zh',
+      audio_tracks: ['mic'],
+    });
+    release();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(worker.session.recognition);
+    assert.equal(
+      events.some((e) => e.payload?.message === 'old load'),
+      false,
+    );
+  },
+);
+
+test('Pre-mix stays byte-identical across chunk boundaries, gaps and uneven tails', async (t) => {
+  const { worker } = await setup(t);
+  worker.loadRecognition = async () => {
+    throw new Error('No live recognizer');
+  };
+  worker.store.settings.audio.chunk_seconds = 2;
+  await worker.handlers['meeting.start']({
+    meeting_id: 'dual',
+    title: 'Dual',
+    language: 'zh',
+    audio_tracks: ['mic', 'system'],
+  });
+  const store = worker.store;
+  const send = async (track, start_ms, ms) => {
+    const pcm = Buffer.alloc(ms * 32);
+    for (let i = 0; i < pcm.length; i += 2)
+      pcm.writeInt16LE(7000 * Math.sin(i / (track === 'mic' ? 59 : 71)), i);
+    await worker.handlers['meeting.audio']({
+      meeting_id: 'dual',
+      track,
+      sample_rate: 16000,
+      start_ms,
+      pcm: pcm.toString('base64'),
+    });
+  };
+  await send('system', 0, 4500);
+  await send('mic', 100, 4200);
+  const target = store.checkedAudioPath('dual', 'playback-mix.wav');
+  const deadline = performance.now() + 3000;
+  while (
+    (!fs.existsSync(target + '.tmp') || fs.statSync(target + '.tmp').size <= 44) &&
+    performance.now() < deadline
+  )
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(fs.statSync(target + '.tmp').size > 44);
+  assert.equal(fs.existsSync(target), false);
+  await send('mic', 4550, 780);
+  const meeting = await worker.handlers['meeting.stop']({ meeting_id: 'dual' });
+  assert.equal(meeting.duration_ms, 5330);
+  assert.equal(store.audioJobs.size, 0);
+  const live = fs.readFileSync(target);
+  fs.unlinkSync(target);
+  await store.buildMix('dual');
+  assert.deepEqual(live, fs.readFileSync(target));
+});
+
+test('A failed pre-mix falls back to original tracks; a failed save remains retryable', async (t) => {
+  const { worker, events } = await setup(t);
+  const store = worker.store;
+  const build = store.buildAudio.bind(store);
+  let attempts = 0;
+  store.buildAudio = (id, options) => {
+    attempts++;
+    if (options?.live) throw new Error('Thread unavailable');
+    if (attempts === 2) throw new Error('Disk full');
+    return build(id, options);
+  };
+  await worker.handlers['meeting.start']({
+    meeting_id: 'retry',
+    title: 'Retry',
+    language: 'zh',
+    audio_tracks: ['mic', 'system'],
+  });
+  for (const track of ['mic', 'system'])
+    await worker.handlers['meeting.audio']({
+      meeting_id: 'retry',
+      track,
+      sample_rate: 16000,
+      start_ms: 0,
+      pcm: Buffer.alloc(32000, 2).toString('base64'),
+    });
+  const stop = () => worker.handlers['meeting.stop']({ meeting_id: 'retry' });
+  await assert.rejects(stop(), /Disk full/);
+  assert.equal(store.readManifest('retry').closed, false);
+  assert.equal(
+    events.some((e) => e.type === 'meeting.stopped'),
+    false,
+  );
+  assert.equal((await stop()).duration_ms, 1000);
+  assert.equal(attempts, 3);
+  assert.ok(store.audioFiles('retry').playback.mix);
+});
+
+test(
+  'Loading a replacement model leaves the current recorder free to write and stop',
+  { timeout: 4000 },
+  async (t) => {
+    const { worker } = await setup(t);
+    await start(worker);
+    const { promise, resolve } = Promise.withResolvers();
+    worker.loadRecognition = (_, pending) =>
+      new Promise((_, reject) => {
+        pending.engine = {
+          close() {
+            reject(new Error('switch cancelled'));
+          },
+        };
+        resolve();
+      });
+    const switching = worker.handlers['meeting.reconfigure']({
+      meeting_id: 'early',
+      language: 'zh',
+    });
+    const rejected = assert.rejects(switching, /switch cancelled/);
+    await promise;
+    await audio(worker, 0, 1000);
+    assert.equal(worker.store.recordedDurationMs('early'), 1000);
+    const meeting = await worker.handlers['meeting.stop']({ meeting_id: 'early' });
+    await rejected;
+    assert.equal(meeting.duration_ms, 1000);
+  },
+);

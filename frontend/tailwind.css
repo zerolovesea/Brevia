@@ -1378,31 +1378,6 @@
   .transcript-scroll {
     @apply min-h-0 flex-1 overflow-y-auto py-0 pr-2;
   }
-  /* All native scroll regions use the same transparent, scroll-triggered scrollbar. */
-  :where(html, body, *) {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  :where(html, body, *)::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  :where(html, body, *)::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  :where(html, body, *)::-webkit-scrollbar-thumb {
-    background-color: rgb(170 170 170 / 0);
-    background-clip: padding-box;
-    border: 3px solid transparent;
-    border-radius: 999px;
-    transition: background-color 220ms ease;
-  }
-  :where(html, body, *)[data-scrolling] {
-    scrollbar-color: #aaa transparent;
-  }
-  :where(html, body, *)[data-scrolling]::-webkit-scrollbar-thumb {
-    background-color: #aaa;
-  }
   .segment {
     @apply relative pl-24;
   }
@@ -2369,9 +2344,6 @@
     max-width: 960px;
     margin: 0 auto;
   }
-  .onboarding-page-content > div.onboarding-page-copy {
-    @apply grid gap-7;
-  }
   .onboarding-page h1 {
     @apply m-0 text-[32px] font-bold leading-tight tracking-[-.02em] text-black;
   }
@@ -2402,18 +2374,9 @@
   .onboarding-language-page {
     @apply content-center justify-items-stretch text-left;
   }
-  .onboarding-language-page .onboarding-page-copy {
-    @apply justify-items-start gap-3 text-left;
-  }
 
   .onboarding-setup-page header {
     @apply grid justify-items-start gap-3 text-left;
-  }
-  .onboarding-intro {
-    @apply grid w-full justify-items-start gap-3 text-left;
-  }
-  .onboarding-intro small {
-    @apply whitespace-pre-line text-[11px] leading-5 text-[#666666];
   }
   .performance-weak-note {
     @apply w-full max-w-lg rounded-lg border border-[#f0e2bd] bg-[var(--color-navigation)] px-4 py-2.5 text-center text-[12.5px] leading-5 text-[#8a6d1a];
@@ -2521,39 +2484,6 @@
   .onboarding-ai-frame.is-disabled {
     opacity: 0.45;
   }
-  .onboarding-ai-switch {
-    margin-left: auto;
-    flex: none;
-    cursor: pointer;
-  }
-  .onboarding-ai-switch input {
-    appearance: none;
-    display: block;
-    width: 40px;
-    height: 24px;
-    margin: 0;
-    border: 1px solid var(--color-line);
-    border-radius: 999px;
-    background: #eaeaea;
-    transition: background 0.2s ease;
-  }
-  .onboarding-ai-switch input::after {
-    content: "";
-    display: block;
-    width: 16px;
-    height: 16px;
-    margin: 3px;
-    border-radius: 50%;
-    background: #fff;
-    transition: transform 0.2s ease;
-  }
-  .onboarding-ai-switch input:checked {
-    border-color: #222222;
-    background: #222222;
-  }
-  .onboarding-ai-switch input:checked::after {
-    transform: translateX(16px);
-  }
   .onboarding-ai-levels .flow-select-toggle {
     min-height: 44px;
     padding: 10px 14px;
@@ -2582,12 +2512,6 @@
   .onboarding-ai-setup-page header {
     gap: 14px;
     margin-bottom: 8px;
-  }
-  .onboarding-ai-setup-page .onboarding-intro p {
-    max-width: 46rem;
-    font-size: 15px;
-    line-height: 1.6;
-    color: #666666;
   }
   .onboarding-ai-setup-page .onboarding-actions {
     margin-top: 8px;
@@ -2651,11 +2575,9 @@
   @keyframes onboarding-demo-card-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
     }
     to {
       opacity: 1;
-      transform: none;
     }
   }
   .onboarding-model-summary {
@@ -3507,20 +3429,13 @@ html[data-theme="dark"] .selection-marquee {
   border-color: #fff;
   background: #ffffff0d;
 }
-html[data-theme="dark"] input[type="checkbox"] {
+html[data-theme="dark"] input[type="checkbox"]:not([role="switch"]) {
   border-color: #eee;
   background-color: #191919;
 }
-html[data-theme="dark"] input[type="checkbox"]:checked {
+html[data-theme="dark"] input[type="checkbox"]:not([role="switch"]):checked {
   background-color: #eee;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8 2.7 2.7L12.5 4.5' fill='none' stroke='%23111' stroke-width='1.75' stroke-linecap='square'/%3E%3C/svg%3E");
-}
-/* 开关只用圆钮表达状态，避免继承普通勾选框的对勾；深色圆钮与浅色轨道保持对比。 */
-html[data-theme="dark"] .onboarding-ai-switch input[type="checkbox"]:checked {
-  background-image: none;
-}
-html[data-theme="dark"] .onboarding-ai-switch input[type="checkbox"]:checked::after {
-  background: var(--color-text-inverse);
 }
 html[data-theme="dark"] .new-meeting {
   background: transparent;
@@ -3871,7 +3786,6 @@ html[data-theme="dark"] .markdown-content code {
   background: #363636;
   color: #eee;
 }
-html[data-theme="dark"] .onboarding-intro small,
 html[data-theme="dark"] .onboarding-model-summary p,
 html[data-theme="dark"] .model-source-switch small {
   color: #767676;
@@ -4577,13 +4491,7 @@ body:has(#desktop-app) {
   & :is(button, input, textarea, select, progress) {
     appearance: none;
   }
-  &
-    input[type="checkbox"]:not(
-      .summary-enabled-control *,
-      .onboarding-ai-switch *,
-      #mobile-service-toggle,
-      [role="switch"]
-    ) {
+  & input[type="checkbox"]:not(.summary-enabled-control *, [role="switch"]) {
     @apply bv-checkbox bv-checkbox-xs;
     background-image: none;
     border: 1px solid var(--color-text-muted);

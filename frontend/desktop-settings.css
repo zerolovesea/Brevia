@@ -1,25 +1,29 @@
-/* 设置以窄导航、连续分组和紧凑表单构成；内容与导航分别滚动。 */
+/* 设置目录占用会议树的位置。配置页复用浮层控制器，只覆盖标签栏下方的正文。 */
 #desktop-app #settings-view.active,
 body .settings-page {
-  display: grid;
-  grid-template-columns: 244px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: 0;
+  display: block;
   min-height: 0;
   padding: 0;
   overflow: hidden;
-  background: var(--color-navigation);
+  background: var(--color-surface);
 }
-#desktop-app #settings-view.active {
-  height: 100%;
+/* 保留通用页的滚动位置，避免 Tab 键进入被子页遮住的导航与表单。 */
+body:has(> .settings-page:not([hidden])) #settings-view.active {
+  visibility: hidden;
 }
 body .settings-page {
+  inset: calc(var(--workspace-top) + var(--window-bar-height)) var(--workspace-end)
+    calc(var(--statusbar-height) + var(--workspace-bottom))
+    calc(var(--tool-width) + var(--desktop-sidebar) + var(--workspace-start));
   height: auto;
-  right: 0;
-  align-items: stretch;
+  border-radius: 0 0 10px 10px;
   backdrop-filter: none;
 }
 .preferences-navigation {
+  position: fixed;
+  inset: 0 auto var(--statusbar-height) var(--tool-width);
+  width: var(--desktop-sidebar);
+  gap: 0;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -34,8 +38,9 @@ body .settings-page {
   align-items: center;
   flex: none;
   gap: 8px;
-  height: 44px;
-  padding: 4px 14px;
+  height: calc(var(--workspace-top) + var(--window-bar-height));
+  padding: 0 10px 0 32px;
+  -webkit-app-region: drag;
 }
 .preferences-navigation-heading h2 {
   margin: 0;
@@ -61,7 +66,7 @@ body .settings-page {
 }
 .preferences-navigation-search {
   flex: none;
-  padding: 4px 12px 14px;
+  padding: 0 10px 14px;
 }
 .preferences-navigation .settings-search {
   display: flex;
@@ -100,11 +105,6 @@ body .settings-page {
   min-height: 0;
   overflow-y: auto;
   padding: 0 10px 24px;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-.preferences-navigation .settings-nav-sections[data-scrolling] {
-  scrollbar-color: color-mix(in srgb, var(--color-text) 18%, transparent) transparent;
 }
 .preferences-navigation .settings-nav-group {
   margin: 0 0 14px;
@@ -160,7 +160,7 @@ body .settings-page {
   display: flex;
   flex-direction: column;
   gap: 0;
-  width: calc(100% - 6px);
+  width: 100%;
   max-width: none;
   height: 100%;
   max-height: none;
@@ -168,8 +168,8 @@ body .settings-page {
   min-height: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--color-line);
-  border-radius: 12px;
+  border: 0;
+  border-radius: 0;
   box-shadow: none;
   overflow: hidden;
   background: var(--color-surface);
@@ -224,13 +224,7 @@ body .settings-page {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
   scroll-padding-top: 16px;
-}
-#settings-view .preferences-scroll[data-scrolling],
-.settings-page .preferences-scroll[data-scrolling] {
-  scrollbar-color: color-mix(in srgb, var(--color-text) 20%, transparent) transparent;
 }
 .preferences-content,
 .preferences-page-content {
@@ -1079,10 +1073,6 @@ body .settings-page {
   height: 20px;
 }
 @media (max-width: 1050px) {
-  #desktop-app #settings-view.active,
-  body .settings-page {
-    grid-template-columns: 200px minmax(0, 1fr);
-  }
   #settings-view .preferences-titlebar,
   .settings-page .preferences-titlebar {
     padding-inline: 24px;
@@ -1475,7 +1465,7 @@ body:has(
     .onboarding-page,
     #startup-splash,
     dialog[open],
-    .modal-backdrop:not(.settings-page, [hidden])
+    > .modal-backdrop:not(.settings-page, [hidden])
   )
   .release-notice {
   display: none;
@@ -1552,12 +1542,6 @@ body:has(
 html[data-theme] .settings-page > .preferences-workspace,
 html[data-theme] .settings-page .preferences-scroll {
   background: var(--color-surface);
-}
-.settings-page .preferences-workspace > .preferences-titlebar {
-  min-height: 64px;
-  padding: 18px max(32px, calc((100% - 760px) / 2)) 12px;
-  margin: 0;
-  border: 0;
 }
 .settings-page .preferences-workspace > .preferences-titlebar .modal-title h2 {
   font-size: 23px;
@@ -1721,9 +1705,6 @@ body
   display: inline;
 }
 @media (max-width: 1050px) {
-  .settings-page .preferences-workspace > .preferences-titlebar {
-    padding-inline: 24px;
-  }
   .settings-page .preference-row.summary-enabled-control {
     grid-template-columns: minmax(0, 1fr) 192px;
     gap: 20px;
@@ -1874,9 +1855,6 @@ body
   color: var(--color-text);
   font-size: 12px;
   font-weight: 550;
-}
-.ai-settings-example > header h3 span {
-  opacity: 0.55;
 }
 .ai-settings-example button {
   min-height: 26px;
@@ -2136,9 +2114,7 @@ body
   initial-value: 36;
 }
 @media (prefers-reduced-motion: no-preference) {
-  body:not(:has(.settings-page:not([hidden])))
-    #settings-view.active
-    .pref-capsule[data-enabled="true"] {
+  body:not(.modal-open) #settings-view.active .pref-capsule[data-enabled="true"] {
     .pref-capsule-wave i {
       animation: pref-meter 720ms ease-in-out infinite alternate;
     }
@@ -2764,7 +2740,6 @@ html[data-theme] .modal-body .prompt-settings {
     margin-bottom: 18px;
     max-height: 30vh;
     overflow: auto;
-    scrollbar-width: thin;
   }
   & .prompt-sheet:not(:has(button)) .prompt-text {
     margin-bottom: 0;
@@ -2896,7 +2871,6 @@ html[data-theme] .modal-body .prompt-settings {
     padding: 0 10px;
     overflow: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
   }
   & .prompt-choices button {
     text-decoration: none;
@@ -3047,12 +3021,6 @@ body button.scenario-picker,
   }
 }
 
-#desktop-app.is-settings-view .window-bar {
-  background: var(--color-navigation);
-}
-#desktop-app.is-settings-view .document-tabs {
-  display: none;
-}
 .preferences-navigation [data-settings-page][aria-current="page"] {
   font-weight: 600;
 }
@@ -3335,16 +3303,16 @@ body button.scenario-picker,
   min-width: 0;
 }
 [data-model-browser]:popover-open {
-  border-radius: 12px;
+  border-radius: var(--ui-popover-radius);
   padding: 8px;
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(390px, calc(100vw - 16px));
-  border: 1px solid var(--library-edge);
+  width: var(--ui-popover-width);
+  border: 1px solid var(--color-line);
   background: var(--color-overlay);
   color: var(--color-text);
-  box-shadow: var(--desktop-shadow);
+  box-shadow: var(--ui-menu-shadow);
 }
 [data-model-browser] input {
   width: 100%;
@@ -3353,7 +3321,6 @@ body button.scenario-picker,
   max-height: min(27vh, 240px);
   overflow: auto;
   padding-top: 4px;
-  scrollbar-width: thin;
 }
 [data-model-browser] button {
   display: flex;
@@ -3391,14 +3358,13 @@ body .modal-backdrop.model-editor-host .modal-head {
   position: fixed;
   inset: auto;
   margin: 0;
-  width: min(408px, calc(100vw - 16px));
+  width: var(--ui-popover-width);
   max-height: calc(100dvh - 16px);
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
-  padding: 13px 15px 14px;
+  border-radius: var(--ui-popover-radius);
+  padding: var(--ui-popover-padding);
   color: var(--color-text);
   background: var(--color-overlay);
   box-shadow: var(--ui-menu-shadow);
@@ -3479,9 +3445,8 @@ body .modal-backdrop.model-editor-host .modal-head {
 .model-editor[data-editor] .preferences-form-footer {
   display: flex;
   flex-wrap: wrap;
-  margin: 9px 0 0;
-  padding: 12px 0 0;
-  border-top: 1px solid var(--color-line);
+  margin: 11px 0 0;
+  padding: 0;
   gap: 6px;
 }
 .model-editor .preferences-form-footer .save-state {
@@ -3513,16 +3478,15 @@ body .modal-backdrop.model-editor-host .modal-head {
 .model-editor .secret-field input {
   padding-right: 34px;
 }
+.model-editor[data-editor] .preference-row:not(.summary-enabled-control) {
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+}
 @media (max-width: 400px) {
   .model-editor[data-editor] .preference-row:not(.summary-enabled-control) {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
-}
-
-.model-editor[data-inline] .preference-row:not(.summary-enabled-control) {
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: 8px;
 }
 .model-editor[data-inline] .preferences-form-footer .save-state {
   flex: 1 1 46px;

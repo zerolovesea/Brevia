@@ -78,6 +78,31 @@ for (const platform of ['darwin', 'win32', 'linux']) {
       refined_model_id: 'fireredasr2-aed-mlx',
     });
     assert.equal(models.get(retired.refined_model_id).retired, undefined);
+
+    models.missing = () => [];
+    worker.settings = { vad: { default: { max_speech_duration: 20 } }, live_asr: {} };
+    worker.store = { asrTermOptions: () => ({}) };
+    for (const [kind, language, expected] of [
+      ['funasr-nano', 'zh', 'zh'],
+      ...(platform === 'win32' ? [] : [['whisper', 'zh', 'zh']]),
+      ['qwen3', 'zh', 'Chinese'],
+      ['qwen3', 'ar', 'Arabic'],
+      ['qwen3', 'auto', 'auto'],
+    ]) {
+      const model = asr.find((m) => m.kind === kind);
+      const loads = [];
+      worker.newEngine = (runtime) => ({
+        async request(type, payload) {
+          loads.push([runtime, type, payload.kind, payload.language]);
+          if (platform === 'linux') assert.equal(payload.device, 'cpu');
+          return {};
+        },
+      });
+      await worker.loadRecognition(
+        worker.sentencePayload({ language, refined_model_id: model.id }),
+      );
+      assert.deepEqual(loads, [[model.runtime, 'asr.load', kind, expected]]);
+    }
   });
 }
 

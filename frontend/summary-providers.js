@@ -62,10 +62,20 @@ const summaryProviderPresets = {
     model: '',
   },
 };
-function configuredSummaryProvider(config, fallbackModel = '') {
+const summaryProviderIds = Object.freeze(Object.keys(summaryProviderPresets));
+const summaryStrategyLabels = Object.freeze({ whole: '整场优先', segmented: '分段整理' });
+const summaryStrategies = Object.freeze(Object.keys(summaryStrategyLabels));
+const defaultSummaryStrategy = 'whole';
+
+// 旧连接和常用配置没有生成方式。只在使用时补默认值，读取时不修改原配置。
+function resolveSummaryStrategy(value) {
+  return summaryStrategies.includes(value) ? value : defaultSummaryStrategy;
+}
+
+function configuredProviderConnection(config, fallbackModel = '') {
   const provider = config.provider;
+  if (!summaryProviderIds.includes(provider)) return null;
   const preset = summaryProviderPresets[provider];
-  if (!preset) return null;
   const entry = config.providers?.[provider] || {};
   // 内置模型：未显式选择时自动回退到第一个已安装的 llama-chat 模型，
   // 避免“首次点击就要求配置”的摩擦（本地模型与 API Key 无关）。
@@ -74,7 +84,63 @@ function configuredSummaryProvider(config, fallbackModel = '') {
   const endpoint = preset.needsEndpoint ? entry.endpoint : preset.endpoint;
   if (preset.needsEndpoint && !endpoint) return null;
   if (preset.needsKey && !entry.keyReference) return null;
-  return { provider, endpoint, model, format: preset.format, keyReference: entry.keyReference };
+  return {
+    provider,
+    endpoint,
+    model,
+    format: preset.format,
+    keyReference: preset.needsKey ? entry.keyReference : undefined,
+  };
 }
 
-if (typeof module !== 'undefined') module.exports = { configuredSummaryProvider };
+function configuredSummaryProvider(config, fallbackModel) {
+  const connection = configuredProviderConnection(config, fallbackModel);
+  if (!connection) return null;
+  return {
+    ...connection,
+    strategy: resolveSummaryStrategy(config.providers?.[connection.provider]?.strategy),
+  };
+}
+
+// 请求只携带模型连接和密钥引用，其他表单字段（尤其是明文密钥）不能随请求传递。
+function providerRequestFields({ provider, endpoint, model, format, keyReference }) {
+  return {
+    provider,
+    ...(endpoint ? { endpoint } : {}),
+    model,
+    format,
+    key_reference: keyReference,
+  };
+}
+
+function summaryGenerationRequest(service, { meeting_id, language, consent, selection = {} }) {
+  return {
+    ...providerRequestFields(service),
+    meeting_id,
+    language,
+    consent,
+    strategy: service.strategy,
+    ...(selection.summary_template ? { template: selection.summary_template } : {}),
+    ...(selection.summary_snapshot ? { summary_snapshot: selection.summary_snapshot } : {}),
+    ...(selection.skip_background ? { skip_background: true } : {}),
+  };
+}
+
+// 首启与旧版笔记只继承连接，纪要的整理方式留在原配置。
+function sharedProviderConnections(providers) {
+  const connections = structuredClone(providers);
+  for (const entry of Object.values(connections)) delete entry.strategy;
+  return connections;
+}
+
+if (typeof module !== 'undefined')
+  module.exports = {
+    summaryProviderIds,
+    summaryStrategies,
+    defaultSummaryStrategy,
+    resolveSummaryStrategy,
+    configuredProviderConnection,
+    configuredSummaryProvider,
+    summaryGenerationRequest,
+    sharedProviderConnections,
+  };

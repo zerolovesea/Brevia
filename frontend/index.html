@@ -82,7 +82,7 @@
             id="all-meetings"
             data-view="home"
             aria-label="Brevia 首页"
-            title="会议库"
+            data-tooltip
             ><span class="brand-mark"><img src="./assets/brevia-mark.svg" alt="" /></span
           ></button>
           <div class="sidebar-primary navigation-actions">
@@ -154,7 +154,7 @@
             type="button"
             aria-pressed="false"
             aria-label="选择会议"
-            title="选择会议"
+            data-tooltip
             ><span data-interface-icon="checkbox-checked"></span></button
         ></div>
         <section class="meeting-list" aria-label="最近会议"></section>
@@ -239,46 +239,59 @@
             class="icon-button"
             id="library-toggle"
             type="button"
-            aria-label="会议库"
-            title="会议库"
+            aria-label="收起侧边栏"
+            data-tooltip
             aria-controls="library-panel"
             aria-expanded="true"
             ><span data-interface-icon="sidebar"></span></button
-          ><div class="document-tabs"
+          ><button
+            type="button"
+            class="icon-button document-scroll"
+            data-tab-scroll="-1"
+            data-tooltip
+            aria-label="向左滚动标签"
+            hidden
+            ><span data-interface-icon="back"></span
+          ></button>
+          <div class="document-tabs"
             ><div class="document-tab"
               ><span data-interface-icon="waveform"></span><span id="crumb">所有会议</span
               ><button
                 type="button"
                 class="icon-button"
                 data-close-document
-                title="关闭"
+                data-tooltip
                 aria-label="关闭"
                 ><span data-interface-icon="close"></span></button></div
           ></div>
+          <button
+            type="button"
+            class="icon-button document-scroll"
+            data-tab-scroll="1"
+            data-tooltip
+            aria-label="向右滚动标签"
+            hidden
+            ><span data-interface-icon="chevron-right"></span
+          ></button>
           <button
             class="icon-button document-new"
             type="button"
             data-view="prepare"
             data-prepare-mode="record"
-            title="新建会议"
+            data-tooltip
             aria-label="新建会议"
             ><span data-interface-icon="plus"></span
           ></button>
-          <button
-            type="button"
-            class="icon-button cause-toggle"
-            aria-label="原因分析"
-            title="原因分析"
-            aria-expanded="true"
-            aria-controls="cause-rail"
-            ><span data-interface-icon="split-view"></span></button
-          ><div class="window-actions"
+          <button id="return-live" type="button" aria-controls="live-view" data-tooltip hidden>
+            <i aria-hidden="true"></i><span>返回会议</span><time aria-hidden="true"></time>
+          </button>
+          <div class="window-actions"
             ><a
               class="icon-button"
               href="https://github.com/zerolovesea/Brevia"
               target="_blank"
               rel="noopener"
-              title="GitHub"
+              data-tooltip
               aria-label="在 GitHub 上查看 Brevia"
               ><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
                 <path
@@ -289,7 +302,7 @@
               class="home-tool"
               data-home-library
               type="button"
-              title="会议库"
+              data-tooltip
               aria-label="会议库"
               ><span data-interface-icon="headphones"></span
             ></button>
@@ -297,7 +310,7 @@
               class="home-tool"
               data-home-minutes
               type="button"
-              title="会议纪要"
+              data-tooltip
               aria-label="会议纪要"
               ><span data-interface-icon="bookmark"></span
             ></button>
@@ -305,20 +318,16 @@
               class="home-tool"
               data-home-device
               type="button"
-              title="设备连接"
+              data-tooltip
               aria-label="设备连接"
               ><span data-interface-icon="phone"></span
             ></button>
-            <button
-              type="button"
-              id="open-glossary"
-              aria-label="术语库"
-              title="术语库 · 自动识别需要配置 AI"
+            <button type="button" id="open-glossary" aria-label="术语库" data-tooltip
               ><span>术语库</span><span class="home-tool" data-interface-icon="book"></span></button
-            ><button class="window-settings" data-view="settings" title="设置" aria-label="设置"
+            ><button class="window-settings" data-view="settings" data-tooltip aria-label="设置"
               ><span data-interface-icon="settings" aria-hidden="true"></span
               ><span>设置</span></button
-            ><button class="icon-button" id="theme-toggle" title="切换主题" aria-label="切换主题"
+            ><button class="icon-button" id="theme-toggle" data-tooltip aria-label="切换主题"
               ><span data-interface-icon="appearance" aria-hidden="true"></span></button></div
         ></header>
 
@@ -664,12 +673,16 @@
             ><button
               class="primary-action"
               data-share-detail
+              data-tooltip
+              aria-label="分享"
               aria-haspopup="dialog"
               aria-expanded="false"
               ><span data-interface-icon="share" aria-hidden="true"></span>分享</button
             ><button
               class="primary-action"
               data-export-detail
+              data-tooltip
+              aria-label="导出"
               aria-haspopup="dialog"
               aria-expanded="false"
               ><span data-interface-icon="download" aria-hidden="true"></span>导出</button
@@ -685,6 +698,7 @@
                 ><h2>搜索结果</h2
                 ><button
                   class="icon-button"
+                  data-tooltip
                   data-close-transcript-search
                   type="button"
                   aria-label="关闭"
@@ -724,13 +738,13 @@
               ><span class="player-duration" id="player-duration">00:00</span></div
             >
             <div class="player-actions">
-              <button class="skip" type="button" aria-label="后退 15 秒" title="后退 15 秒"
+              <button class="skip" type="button" aria-label="后退 15 秒" data-tooltip
                 ><span data-interface-icon="skip-back"></span
               ></button>
-              <button class="play" id="play" aria-label="播放录音"
+              <button class="play" id="play" data-tooltip aria-label="播放录音"
                 ><span data-interface-icon="play" aria-hidden="true"></span
               ></button>
-              <button class="skip" type="button" aria-label="前进 15 秒" title="前进 15 秒"
+              <button class="skip" type="button" aria-label="前进 15 秒" data-tooltip
                 ><span data-interface-icon="skip-forward"></span
               ></button> </div
             ><div class="player-meta"
@@ -760,6 +774,7 @@
               ><button
                 class="player-icon-button"
                 id="player-mute"
+                data-tooltip
                 type="button"
                 aria-label="静音"
                 aria-pressed="false"
@@ -767,6 +782,7 @@
               ><button
                 class="player-icon-button"
                 id="player-fullscreen"
+                data-tooltip
                 type="button"
                 aria-label="全屏"
                 aria-pressed="false"
@@ -777,8 +793,11 @@
                 type="range"
                 min="0"
                 max="1"
+                step="0.001"
                 value="0"
-                aria-label="播放进度" /></div
+                aria-label="播放进度" /><span class="player-markers"></span
+              ><div class="playback-preview marker-menu" popover="manual" role="menu"
+                ><div role="none"></div></div></div
           ></section>
         </section>
 
@@ -847,41 +866,41 @@
       </footer>
     </main>
     <div class="toast" id="toast" popover="manual" role="status" aria-atomic="true"></div>
-    <script src="./app-state.js"></script>
-    <script src="./motion.js"></script>
-    <script src="./app-utils.js"></script>
-    <script src="./backend-client.js"></script>
-    <script src="./ui-data.js"></script>
-    <script src="./i18n-data.js"></script>
-    <script src="./changelog.js"></script>
-    <script src="./i18n.js"></script>
-    <script src="./i18n-runtime.js"></script>
-    <script src="./model-selection.js"></script>
-    <script src="./asr-copy.js"></script>
-    <script src="./meeting-evidence.js"></script>
-    <script src="./assets/vendor/workspace.min.js"></script>
-    <script src="./ui-components.js"></script>
-    <script src="./assets/vendor/gsap.min.js"></script>
-    <script src="./assets/vendor/CustomEase.min.js"></script>
-    <script src="./onboarding-motion.js"></script>
-    <script src="./workspaces.js"></script>
-    <script src="./app-meetings.js"></script>
-    <script src="./app-meeting-detail.js"></script>
-    <script src="./onboarding.js"></script>
-    <script src="./transcript-corrections.js"></script>
-    <script src="./summary-providers.js"></script>
-    <script src="./prompt-library.js"></script>
-    <script src="./prompt-settings.js"></script>
-    <script src="./hold-action.js"></script>
-    <script src="./transcript-polish.js"></script>
-    <script src="./app.js"></script>
+    <script defer src="./app-state.js"></script>
+    <script defer src="./motion.js"></script>
+    <script defer src="./app-utils.js"></script>
+    <script defer src="./backend-client.js"></script>
+    <script defer src="./ui-data.js"></script>
+    <script defer src="./i18n-data.js"></script>
+    <script defer src="./changelog.js"></script>
+    <script defer src="./i18n.js"></script>
+    <script defer src="./i18n-runtime.js"></script>
+    <script defer src="./model-selection.js"></script>
+    <script defer src="./asr-copy.js"></script>
+    <script defer src="./summary-rules.js"></script>
+    <script defer src="./meeting-evidence.js"></script>
+    <script defer src="./assets/vendor/workspace.min.js"></script>
+    <script defer src="./ui-components.js"></script>
+    <script defer src="./assets/vendor/gsap.min.js"></script>
+    <script defer src="./assets/vendor/CustomEase.min.js"></script>
+    <script defer src="./onboarding-motion.js"></script>
+    <script defer src="./workspaces.js"></script>
+    <script defer src="./app-meetings.js"></script>
+    <script defer src="./app-meeting-detail.js"></script>
+    <script defer src="./onboarding.js"></script>
+    <script defer src="./transcript-corrections.js"></script>
+    <script defer src="./summary-providers.js"></script>
+    <script defer src="./prompt-library.js"></script>
+    <script defer src="./prompt-settings.js"></script>
+    <script defer src="./hold-action.js"></script>
+    <script defer src="./transcript-polish.js"></script>
+    <script defer src="./app.js"></script>
     <div id="mobile-dialog" data-mobile-page-state="intro" hidden>
       <div class="mobile-page-content">
         <div class="mobile-page-main">
           <header class="mobile-page-intro">
             <p class="mobile-page-eyebrow">Brevia 手机端</p>
             <h1>让手机与电脑一起工作</h1>
-            <p>手机录音，电脑转写。也可以离线录音，稍后确认上传。</p>
           </header>
           <div class="mobile-platforms">
             <span><span data-interface-icon="apple" aria-hidden="true"></span>iOS</span>
@@ -937,9 +956,15 @@
               <div><h3>手机连接服务</h3></div>
               <span class="mobile-service-state" id="mobile-service-state"></span>
               <span id="mobile-service-enabled"></span>
-              <label class="onboarding-ai-switch"
-                ><input id="mobile-service-toggle" type="checkbox" aria-label="手机连接服务"
-              /></label>
+              <label class="preference-toggle">
+                <input
+                  id="mobile-service-toggle"
+                  type="checkbox"
+                  role="switch"
+                  aria-label="手机连接服务"
+                />
+                <span></span>
+              </label>
             </div>
             <p id="mobile-dialog-status" role="status"></p>
           </section>
@@ -1153,11 +1178,11 @@
       >
     </dialog>
     <aside id="glossary-prompt" popover="manual" aria-labelledby="glossary-question"></aside>
-    <script src="./glossary-markdown.js"></script>
-    <script src="./glossary.js"></script>
-    <script src="./mobile-connection.js"></script>
-    <script src="./mobile-note-review.js"></script>
-    <script src="./desktop-controls.js"></script>
-    <script src="./desktop-mobile-preview.js"></script>
+    <script defer src="./glossary-markdown.js"></script>
+    <script defer src="./glossary.js"></script>
+    <script defer src="./mobile-connection.js"></script>
+    <script defer src="./mobile-note-review.js"></script>
+    <script defer src="./desktop-controls.js"></script>
+    <script defer src="./desktop-mobile-preview.js"></script>
   </body>
 </html>

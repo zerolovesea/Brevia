@@ -5,6 +5,11 @@ module.exports = {
   schema:
     schema +
     `
+CREATE TABLE IF NOT EXISTS transcript_version_times(
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  version TEXT NOT NULL, created_at TEXT NOT NULL,
+  PRIMARY KEY(meeting_id,version)
+);
 CREATE TABLE IF NOT EXISTS transcript_polish(
   meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
   segment_id TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -29,6 +34,13 @@ CREATE TABLE IF NOT EXISTS summary_glossary_terms(
   meeting_id TEXT PRIMARY KEY REFERENCES summaries(meeting_id) ON DELETE CASCADE,
   names TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS summary_versions (
+  version INTEGER PRIMARY KEY AUTOINCREMENT,
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  data TEXT NOT NULL, created_at TEXT NOT NULL, template TEXT, snapshot TEXT,
+  glossary TEXT, revision INTEGER NOT NULL, stale INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS summary_versions_by_meeting ON summary_versions(meeting_id,version);
 CREATE TABLE IF NOT EXISTS summary_chunks (
   meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
   position INTEGER NOT NULL, fingerprint TEXT NOT NULL, facts TEXT NOT NULL,

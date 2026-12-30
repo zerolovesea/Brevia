@@ -4,6 +4,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { test } = require('node:test');
 const { SentenceVAD } = require('./sentence-vad.cjs');
+const { createRecognitionPlan } = require('./speech-recognition.cjs');
 const { EngineClient } = require('./engine.cjs');
 const { readWindow } = require('./worker-speakers.cjs');
 const binary = path.resolve(__dirname, '../../dist/native/engines/brevia-inference');
@@ -20,9 +21,10 @@ test(
         models: { get: () => ({ files: ['silero_vad.onnx'] }), path: () => model },
         newEngine: () => new EngineClient(binary),
       },
-      source = readWindow(path.join(__dirname, '../../backend/fixtures/example-zh.wav'));
+      source = readWindow(path.join(__dirname, '../../backend/fixtures/example-zh.wav')),
+      plan = createRecognitionPlan(worker, { language: 'zh' });
     for (const expected of require('./test-vad-golden.json')) {
-      const vad = await new SentenceVAD(worker, { language: 'zh' }, expected.maximum, 0).load(),
+      const vad = await new SentenceVAD(worker, plan.live(expected.maximum), 0).load(),
         pcm = Buffer.concat(Array(expected.repeats).fill(source)),
         parts = [];
       try {

@@ -2,7 +2,6 @@
 (() => {
   const onboardingMotionCopy = {
     'zh': {
-      'tagline': '让每一次对话，都有记录。',
       'meeting': '产品周会',
       'recordHeading': '录制会议',
       'recordCaption': '专注对话，保留原始录音。',
@@ -18,7 +17,6 @@
       'transcriptSecond': '周五前准备试点材料。',
     },
     'en': {
-      'tagline': 'Every conversation, remembered.',
       'meeting': 'Product weekly',
       'recordHeading': 'Record meetings',
       'recordCaption': 'Focus on the conversation. Keep the original audio.',
@@ -34,7 +32,6 @@
       'transcriptSecond': 'Prepare pilot materials by Friday.',
     },
     'es': {
-      'tagline': 'Cada conversación, recordada.',
       'meeting': 'Reunión de producto',
       'recordHeading': 'Grabar reuniones',
       'recordCaption': 'Concéntrate en la conversación y conserva el audio.',
@@ -50,7 +47,6 @@
       'transcriptSecond': 'Preparar el material del piloto para el viernes.',
     },
     'ja': {
-      'tagline': 'すべての会話を、記録に。',
       'meeting': '製品チーム定例',
       'recordHeading': '会議を録音',
       'recordCaption': '会話に集中し、元の音声を残します。',
@@ -66,7 +62,6 @@
       'transcriptSecond': '金曜日までに試行の資料を用意する。',
     },
     'ko': {
-      'tagline': '모든 대화를 기록으로.',
       'meeting': '제품 주간 회의',
       'recordHeading': '회의 녹음',
       'recordCaption': '대화에 집중하고 원본 음성을 보관하세요.',
@@ -82,7 +77,6 @@
       'transcriptSecond': '금요일까지 시범 운영 자료를 준비한다.',
     },
     'fr': {
-      'tagline': 'Chaque conversation, mémorisée.',
       'meeting': 'Réunion produit',
       'recordHeading': 'Enregistrer les réunions',
       'recordCaption': 'Concentrez-vous sur la conversation et conservez le son.',
@@ -98,7 +92,6 @@
       'transcriptSecond': 'Préparer le matériel du pilote avant vendredi.',
     },
     'de': {
-      'tagline': 'Jedes Gespräch bleibt in Erinnerung.',
       'meeting': 'Produktbesprechung',
       'recordHeading': 'Besprechungen aufnehmen',
       'recordCaption': 'Konzentrieren Sie sich auf das Gespräch. Bewahren Sie die Aufnahme.',
@@ -114,7 +107,6 @@
       'transcriptSecond': 'Pilotmaterial bis Freitag vorbereiten.',
     },
     'ru': {
-      'tagline': 'Каждый разговор остаётся в памяти.',
       'meeting': 'Встреча продуктовой команды',
       'recordHeading': 'Запись встреч',
       'recordCaption': 'Сосредоточьтесь на разговоре и сохраните исходную запись.',
@@ -471,8 +463,17 @@
         '其余显示原文': '其余显示原文',
         '整理稿已保存': '整理稿已保存',
         '润色失败，已保留原稿': '润色失败，已保留原稿',
+        'error.polish.rejected': '服务拒绝了润色请求，请检查模型设置或换个模型。原稿已保留。',
+        'error.polish.model': '该服务不支持所选模型，请核对模型 ID。',
+        'error.polish.filtered': '服务的内容审核拦截了本次润色，原稿已保留。',
+        'error.polish.limit': '分段后仍超出模型长度限制，请缩短提示词或更换模型。',
+        'error.polish.rate': '润色请求过于频繁，请稍后重试。',
+        'error.polish.transport': '润色服务暂时无响应，原稿已保留，请稍后重试。',
+        'error.polish.response': '模型返回的整理稿不完整或格式有误，请重试或换个模型。',
+        'polish.liveFiltered': '部分字幕未通过内容审核，已保留原文。后续字幕会继续润色。',
+        'polish.skipped': '整理稿已保存。受服务内容审核影响，{count} 段保留原有文字。',
         '不使用术语库': '不使用术语库',
-        '仅校正本场后续定稿字幕的错字、标点和术语。': '仅校正本场后续定稿字幕的错字、标点和术语。',
+        '将会前背景发送给润色模型': '将会前背景发送给润色模型',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。',
         '自定义提示词': '自定义提示词',
@@ -579,6 +580,16 @@
         '导入本地音频': '导入本地音频',
         '还没有会议记录': '还没有会议记录',
         '开始录制一场会议，或导入本地音频。': '开始录制一场会议，或导入本地音频。',
+        '版本历史': '版本历史',
+        '只读': '只读',
+        '搜索逐字稿': '搜索逐字稿',
+        '展开侧边栏': '展开侧边栏',
+        '收起侧边栏': '收起侧边栏',
+        '上个月': '上个月',
+        '下个月': '下个月',
+        '向左滚动标签': '向左滚动标签',
+        '向右滚动标签': '向右滚动标签',
+        '生成会议纪要': '生成会议纪要',
         '今天': '今天',
         '昨天': '昨天',
         '基本': '基本',
@@ -591,18 +602,14 @@
         '适度': '适度',
         '主动': '主动',
         '准备好记录对话': '准备好记录对话',
-        '按需授权，可随时在系统设置中更改。': '按需授权，可随时在系统设置中更改。',
         '用于录制会议音频。': '用于录制会议音频。',
         '用于录制电脑播放的声音。': '用于录制电脑播放的声音。',
-        '仅使用麦克风时，可以稍后设置系统音频。': '仅使用麦克风时，可以稍后设置系统音频。',
         '加载中': '加载中',
         '不可用': '不可用',
         '可选': '可选',
         '未授权': '未授权',
         '手机连接': '手机连接',
         '连接你的手机': '连接你的手机',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          '把手机变成随身录音助手，让每一次对话都能带回电脑整理。',
         '已安装手机端？': '已安装手机端？',
         '进入功能演示': '进入功能演示',
         '手机采集与保存': '手机采集与保存',
@@ -615,7 +622,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': '支持 WAV、MP3、M4A、FLAC、AAC、OGG',
         'Unsupported audio file': '请选择 WAV、MP3、M4A、FLAC、AAC 或 OGG 音频文件。',
         'Invalid audio file': '文件为空或无法读取，请重新选择。',
-        '让每一次对话，都有记录。': '让每一次对话，都有记录。',
         '录制会议，转写内容，生成要点。': '录制会议，转写内容，生成要点。',
         '录制会议': '录制会议',
         '转写文字': '转写文字',
@@ -782,6 +788,7 @@
         '返回': '返回',
         '播放此段': '播放',
         '开始录制': '开始录制',
+        '返回会议': '返回会议',
         '继续会议': '继续会议',
         '识别模型': '识别模型',
         '可用': '可用',
@@ -1292,6 +1299,11 @@
         '原文': '原文',
         '全部发言': '全部发言',
         '纪要语言': '纪要语言',
+        '生成方式': '生成方式',
+        '整场优先': '整场优先',
+        '分段整理': '分段整理',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。',
         '跟随界面语言': '跟随界面语言',
         '请先下载所需模型。': '请先下载所需模型。',
         '浏览 {n} 次': '浏览 {n} 次',
@@ -1332,7 +1344,10 @@
         '结论': '结论',
         '将分别保存两个文件': '将分别保存两个文件',
         '文件含鱼骨图': '文件含鱼骨图',
+        '原因探讨': '原因探讨',
         '原因分析': '原因分析',
+        '{n} 个议题': '{n} 个议题',
+        '跳转到议题': '跳转到议题',
         '原文已变化': '原文已变化',
         '依据较少': '依据较少',
         '缺少原文依据': '缺少原文依据',
@@ -1675,9 +1690,23 @@
         '其余显示原文': 'Original elsewhere',
         '整理稿已保存': 'Polished transcript saved',
         '润色失败，已保留原稿': 'Polishing failed. Original retained.',
+        'error.polish.rejected':
+          'Service rejected the request. Check the model settings or switch models. Original retained.',
+        'error.polish.model': 'Model unavailable on this service. Check the model ID.',
+        'error.polish.filtered': 'The service’s content filter blocked editing. Original retained.',
+        'error.polish.limit':
+          'Text still exceeds the model limit after splitting. Shorten the prompt or switch models.',
+        'error.polish.rate': 'Too many editing requests. Try again later.',
+        'error.polish.transport':
+          'Editing service unavailable. Original retained. Try again later.',
+        'error.polish.response':
+          'The edited transcript is incomplete or invalid. Retry or switch models.',
+        'polish.liveFiltered':
+          'Some captions were filtered and left unchanged. Editing will continue.',
+        'polish.skipped':
+          'Edits saved. The service’s content filter left {count} segments unchanged.',
         '不使用术语库': 'No glossary',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          'Correct spelling, punctuation and terms in new finalized captions for this meeting only.',
+        '将会前背景发送给润色模型': 'Send meeting background to the polishing model',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           'Polish the latest transcript in sections using context. Preserve meaning and timestamps.',
         '自定义提示词': 'Custom instructions',
@@ -1787,6 +1816,16 @@
         '导入本地音频': 'Import local audio',
         '还没有会议记录': 'No meetings yet',
         '开始录制一场会议，或导入本地音频。': 'Record a meeting or import local audio.',
+        '版本历史': 'Version history',
+        '只读': 'Read-only',
+        '搜索逐字稿': 'Search transcript',
+        '展开侧边栏': 'Expand sidebar',
+        '收起侧边栏': 'Collapse sidebar',
+        '上个月': 'Previous month',
+        '下个月': 'Next month',
+        '向左滚动标签': 'Scroll tabs left',
+        '向右滚动标签': 'Scroll tabs right',
+        '生成会议纪要': 'Generate minutes',
         '今天': 'Today',
         '昨天': 'Yesterday',
         '基本': 'General',
@@ -1799,20 +1838,14 @@
         '适度': 'Moderate',
         '主动': 'Proactive',
         '准备好记录对话': 'Get ready to record',
-        '按需授权，可随时在系统设置中更改。':
-          'Grant permissions as needed. You can change them in system settings.',
         '用于录制会议音频。': 'Records meeting audio.',
         '用于录制电脑播放的声音。': 'Records sound played on your computer.',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          'System audio can be set up later when using only the microphone.',
         '加载中': 'Loading',
         '不可用': 'Unavailable',
         '可选': 'Optional',
         '未授权': 'Not granted',
         '手机连接': 'Phone connection',
         '连接你的手机': 'Connect your phone',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          'Turn your phone into a pocket recorder, and bring every conversation back to your computer.',
         '已安装手机端？': 'Already installed?',
         '进入功能演示': 'Explore features',
         '手机采集与保存': 'Phone records and saves',
@@ -1825,7 +1858,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV, MP3, M4A, FLAC, AAC and OGG',
         'Unsupported audio file': 'Choose a WAV, MP3, M4A, FLAC, AAC or OGG audio file.',
         'Invalid audio file': 'The file is empty or unreadable. Choose another file.',
-        '让每一次对话，都有记录。': 'Every conversation, recorded.',
         '录制会议，转写内容，生成要点。':
           'Record meetings, transcribe speech, capture what matters.',
         '录制会议': 'Record meetings',
@@ -2027,6 +2059,7 @@
         '取消': 'Cancel',
         '返回': 'Back',
         '开始录制': 'Start recording',
+        '返回会议': 'Back to meeting',
         '继续会议': 'Resume meeting',
         '我 · 麦克风': 'Me · Microphone',
         '计算设备': 'Compute device',
@@ -2676,6 +2709,11 @@
         '原文': 'Original',
         '全部发言': 'All speakers',
         '纪要语言': 'Meeting notes language',
+        '生成方式': 'Generation mode',
+        '整场优先': 'Full transcript first',
+        '分段整理': 'Section by section',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '“Full transcript first” reads the transcript in one pass if it fits the model’s context window. Otherwise it splits the transcript automatically. “Section by section” checks each part before combining the notes, which helps with long meetings or smaller context windows.',
         '跟随界面语言': 'Use interface language',
         '请先下载所需模型。': 'Download the required model first.',
         '浏览 {n} 次': '{n} views',
@@ -2717,7 +2755,10 @@
         '结论': 'Conclusions',
         '将分别保存两个文件': 'Save as two separate files',
         '文件含鱼骨图': 'File includes the cause diagram',
+        '原因探讨': 'Discussion of reasons',
         '原因分析': 'Cause analysis',
+        '{n} 个议题': '{n} topics',
+        '跳转到议题': 'Jump to topic',
         '原文已变化': 'Transcript changed',
         '依据较少': 'Limited evidence',
         '缺少原文依据': 'No source cited',
@@ -3070,9 +3111,24 @@
         '其余显示原文': 'Resto sin cambios',
         '整理稿已保存': 'Revisión guardada',
         '润色失败，已保留原稿': 'No se pudo revisar. Se conservó el original.',
+        'error.polish.rejected':
+          'El servicio rechazó la solicitud. Revisa el modelo o elige otro. Se conservó el original.',
+        'error.polish.model': 'Modelo no disponible en este servicio. Comprueba el ID del modelo.',
+        'error.polish.filtered':
+          'El filtro de contenido del servicio bloqueó la revisión. Se conservó el original.',
+        'error.polish.limit':
+          'El texto dividido aún supera el límite. Acorta las instrucciones o cambia de modelo.',
+        'error.polish.rate': 'Demasiadas solicitudes de revisión. Inténtalo más tarde.',
+        'error.polish.transport':
+          'Servicio de revisión no disponible. Se conservó el original. Inténtalo más tarde.',
+        'error.polish.response':
+          'El texto revisado está incompleto o mal formado. Reintenta o cambia de modelo.',
+        'polish.liveFiltered':
+          'Algunos subtítulos se filtraron y no se modificaron. La revisión continuará.',
+        'polish.skipped':
+          'Revisión guardada. El filtro de contenido dejó {count} segmentos sin cambios.',
         '不使用术语库': 'Sin glosario',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          'Corrige ortografía, puntuación y términos solo en los próximos subtítulos definitivos de esta reunión.',
+        '将会前背景发送给润色模型': 'Enviar el contexto previo al modelo de revisión',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           'Revisa la última transcripción por partes según el contexto, preservando el sentido y los tiempos.',
         '自定义提示词': 'Instrucciones propias',
@@ -3182,6 +3238,16 @@
         '导入本地音频': 'Importar audio local',
         '还没有会议记录': 'Aún no hay reuniones',
         '开始录制一场会议，或导入本地音频。': 'Graba una reunión o importa audio local.',
+        '版本历史': 'Historial de versiones',
+        '只读': 'Solo lectura',
+        '搜索逐字稿': 'Buscar en la transcripción',
+        '展开侧边栏': 'Mostrar barra lateral',
+        '收起侧边栏': 'Ocultar barra lateral',
+        '上个月': 'Mes anterior',
+        '下个月': 'Mes siguiente',
+        '向左滚动标签': 'Desplazar pestañas a la izquierda',
+        '向右滚动标签': 'Desplazar pestañas a la derecha',
+        '生成会议纪要': 'Generar acta',
         '今天': 'Hoy',
         '昨天': 'Ayer',
         '基本': 'General',
@@ -3194,20 +3260,14 @@
         '适度': 'Moderado',
         '主动': 'Proactivo',
         '准备好记录对话': 'Prepárate para grabar',
-        '按需授权，可随时在系统设置中更改。':
-          'Autoriza según lo necesites. Puedes cambiar los permisos en los ajustes del sistema.',
         '用于录制会议音频。': 'Graba el audio de la reunión.',
         '用于录制电脑播放的声音。': 'Graba el sonido reproducido en el ordenador.',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          'Puedes configurar el audio del sistema más tarde si solo usas el micrófono.',
         '加载中': 'Cargando',
         '不可用': 'No disponible',
         '可选': 'Opcional',
         '未授权': 'Sin autorización',
         '手机连接': 'Conexión móvil',
         '连接你的手机': 'Conecta tu teléfono',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          'Convierte tu móvil en una grabadora de bolsillo y lleva cada conversación al ordenador.',
         '已安装手机端？': '¿Ya está instalado?',
         '进入功能演示': 'Ver funciones',
         '手机采集与保存': 'El teléfono graba y guarda',
@@ -3220,7 +3280,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV, MP3, M4A, FLAC, AAC y OGG',
         'Unsupported audio file': 'Selecciona un archivo de audio WAV, MP3, M4A, FLAC, AAC u OGG.',
         'Invalid audio file': 'El archivo está vacío o no se puede leer. Elige otro.',
-        '让每一次对话，都有记录。': 'Cada conversación, registrada.',
         '录制会议，转写内容，生成要点。': 'Graba reuniones, transcribe y guarda lo importante.',
         '录制会议': 'Grabar reuniones',
         '转写文字': 'Transcribir voz',
@@ -3424,6 +3483,7 @@
         '取消': 'Cancelar',
         '返回': 'Atrás',
         '开始录制': 'Iniciar grabación',
+        '返回会议': 'Volver a la reunión',
         '继续会议': 'Reanudar reunión',
         '我 · 麦克风': 'Yo · Micrófono',
         '计算设备': 'Dispositivo de cálculo',
@@ -4079,6 +4139,11 @@
         '原文': 'Original',
         '全部发言': 'Todos',
         '纪要语言': 'Idioma del acta',
+        '生成方式': 'Modo de generación',
+        '整场优先': 'Priorizar el texto completo',
+        '分段整理': 'Por secciones',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '«Priorizar el texto completo» lee toda la transcripción de una vez si cabe en el contexto del modelo. Si es demasiado larga, la divide automáticamente. «Por secciones» revisa cada parte antes de redactar el acta. Resulta útil para reuniones largas o modelos con poco contexto.',
         '跟随界面语言': 'Usar el idioma de la interfaz',
         '请先下载所需模型。': 'Descarga primero el modelo necesario.',
         '浏览 {n} 次': '{n} visitas',
@@ -4122,7 +4187,10 @@
         '结论': 'Conclusiones',
         '将分别保存两个文件': 'Guardar como dos archivos independientes',
         '文件含鱼骨图': 'Archivo con diagrama de causas',
+        '原因探讨': 'Posibles motivos',
         '原因分析': 'Análisis de causas',
+        '{n} 个议题': '{n} temas',
+        '跳转到议题': 'Ir al tema',
         '原文已变化': 'La transcripción ha cambiado',
         '依据较少': 'Poco respaldo',
         '缺少原文依据': 'Sin cita original',
@@ -4473,9 +4541,24 @@
         '其余显示原文': '残りは原文',
         '整理稿已保存': '校正稿を保存しました',
         '润色失败，已保留原稿': '校正に失敗しました。原文は保持されます。',
+        'error.polish.rejected':
+          'リクエストが拒否されました。モデルの設定を確認するか、別のモデルを選んでください。原文は保持されています。',
+        'error.polish.model':
+          'このサービスではモデルを利用できません。モデル ID を確認してください。',
+        'error.polish.filtered':
+          'サービスのコンテンツフィルターで校正がブロックされました。原文は保持されています。',
+        'error.polish.limit':
+          '分割後も長さの上限を超えます。指示を短くするか、モデルを変更してください。',
+        'error.polish.rate': '校正のリクエストが多すぎます。しばらくしてから再試行してください。',
+        'error.polish.transport':
+          '校正サービスから応答がありません。原文は保持されています。しばらくしてから再試行してください。',
+        'error.polish.response':
+          '校正結果が不完全か形式が不正です。再試行するか、モデルを変更してください。',
+        'polish.liveFiltered': 'フィルターで除外された字幕は原文のままです。以降の校正を続けます。',
+        'polish.skipped':
+          '校正結果を保存しました。コンテンツフィルターにより {count} 件は変更されていません。',
         '不使用术语库': '用語集を使わない',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          'この会議で今後確定する字幕の誤字、句読点、用語を校正します。',
+        '将会前背景发送给润色模型': '会議の背景を校正モデルに送信',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           '最新の文字起こしを文脈に沿って段落ごとに整え、原意とタイムスタンプを保ちます。',
         '自定义提示词': 'カスタム指示',
@@ -4584,6 +4667,16 @@
         '导入本地音频': 'ローカル音声をインポート',
         '还没有会议记录': '会議はまだありません',
         '开始录制一场会议，或导入本地音频。': '会議を録音するか、ローカル音声をインポートします。',
+        '版本历史': 'バージョン履歴',
+        '只读': '読み取り専用',
+        '搜索逐字稿': '文字起こしを検索',
+        '展开侧边栏': 'サイドバーを開く',
+        '收起侧边栏': 'サイドバーを閉じる',
+        '上个月': '前の月',
+        '下个月': '次の月',
+        '向左滚动标签': 'タブを左にスクロール',
+        '向右滚动标签': 'タブを右にスクロール',
+        '生成会议纪要': '議事録を生成',
         '今天': '今日',
         '昨天': '昨日',
         '基本': '基本',
@@ -4596,20 +4689,14 @@
         '适度': '適度',
         '主动': '積極的',
         '准备好记录对话': '会話を記録する準備',
-        '按需授权，可随时在系统设置中更改。':
-          '必要なときに許可します。システム設定で変更できます。',
         '用于录制会议音频。': '会議の音声を録音します。',
         '用于录制电脑播放的声音。': 'コンピューターで再生される音を録音します。',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          'マイクのみを使用する場合、システム音声は後で設定できます。',
         '加载中': '読み込み中',
         '不可用': '利用不可',
         '可选': '任意',
         '未授权': '未許可',
         '手机连接': 'スマートフォン接続',
         '连接你的手机': 'スマートフォンを接続',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          'スマートフォンをいつでも使える録音ツールに。大切な会話をパソコンで振り返れます。',
         '已安装手机端？': 'インストール済みですか？',
         '进入功能演示': '機能を見る',
         '手机采集与保存': 'スマートフォンで録音・保存',
@@ -4622,7 +4709,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV、MP3、M4A、FLAC、AAC、OGG対応',
         'Unsupported audio file': '対応する音声ファイルを選択してください。',
         'Invalid audio file': 'ファイルが空か読み取れません。選び直してください。',
-        '让每一次对话，都有记录。': 'すべての会話を記録に。',
         '录制会议，转写内容，生成要点。': '会議を録音し、文字起こしし、要点を残します。',
         '录制会议': '会議を録音',
         '转写文字': '文字起こし',
@@ -4829,6 +4915,7 @@
         '取消': 'キャンセル',
         '返回': '戻る',
         '开始录制': '録音を開始',
+        '返回会议': '会議に戻る',
         '继续会议': '会議を再開',
         '我 · 麦克风': '自分 · マイク',
         '计算设备': '演算デバイス',
@@ -5478,6 +5565,11 @@
         '原文': '原文',
         '全部发言': 'すべての発言',
         '纪要语言': '議事録の言語',
+        '生成方式': '作成方法',
+        '整场优先': '全文を優先',
+        '分段整理': '区切って整理',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '「全文を優先」は文字起こしを一度に読み込み、モデルの上限を超える場合は自動で分割します。「区切って整理」は各部分を確認してから全体をまとめます。長い会議や一度に読める量が少ないモデルに適しています。',
         '跟随界面语言': '表示言語に合わせる',
         '请先下载所需模型。': '先に必要なモデルをダウンロードしてください。',
         '浏览 {n} 次': '{n} 回閲覧',
@@ -5520,7 +5612,10 @@
         '结论': '結論',
         '将分别保存两个文件': '2つのファイルに分けて保存',
         '文件含鱼骨图': 'ファイルに原因図を含む',
+        '原因探讨': '理由の検討',
         '原因分析': '原因分析',
+        '{n} 个议题': '{n} 件の議題',
+        '跳转到议题': '議題に移動',
         '原文已变化': '原文変更あり',
         '依据较少': '根拠が少ない',
         '缺少原文依据': '出典なし',
@@ -5858,9 +5953,24 @@
         '其余显示原文': '나머지는 원문',
         '整理稿已保存': '교정본 저장됨',
         '润色失败，已保留原稿': '교정에 실패했습니다. 원문은 유지됩니다.',
+        'error.polish.rejected':
+          '서비스에서 요청을 거부했습니다. 모델 설정을 확인하거나 다른 모델을 선택하세요. 원문은 유지됩니다.',
+        'error.polish.model':
+          '이 서비스에서는 선택한 모델을 사용할 수 없습니다. 모델 ID를 확인하세요.',
+        'error.polish.filtered': '서비스의 콘텐츠 필터가 교정을 차단했습니다. 원문은 유지됩니다.',
+        'error.polish.limit':
+          '나눠도 모델의 길이 제한을 초과합니다. 지침을 줄이거나 모델을 변경하세요.',
+        'error.polish.rate': '교정 요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
+        'error.polish.transport':
+          '교정 서비스가 응답하지 않습니다. 원문은 유지됩니다. 잠시 후 다시 시도하세요.',
+        'error.polish.response':
+          '교정 결과가 불완전하거나 형식이 잘못되었습니다. 다시 시도하거나 모델을 바꾸세요.',
+        'polish.liveFiltered':
+          '일부 자막은 콘텐츠 필터로 인해 원문을 유지합니다. 다음 자막부터 계속 교정합니다.',
+        'polish.skipped':
+          '교정본을 저장했습니다. 콘텐츠 필터로 인해 {count}개 구간은 변경되지 않았습니다.',
         '不使用术语库': '용어집 사용 안 함',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          '이 회의에서 앞으로 확정되는 자막의 오타, 문장 부호, 용어를 교정합니다.',
+        '将会前背景发送给润色模型': '교정 모델에 회의 배경 전송',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           '최신 전사본을 문맥에 맞게 나누어 다듬고 의미와 타임스탬프를 유지합니다.',
         '自定义提示词': '사용자 지침',
@@ -5968,6 +6078,16 @@
         '导入本地音频': '로컬 오디오 가져오기',
         '还没有会议记录': '아직 회의가 없습니다',
         '开始录制一场会议，或导入本地音频。': '회의를 녹음하거나 로컬 오디오를 가져오세요.',
+        '版本历史': '버전 기록',
+        '只读': '읽기 전용',
+        '搜索逐字稿': '녹취록 검색',
+        '展开侧边栏': '사이드바 펼치기',
+        '收起侧边栏': '사이드바 접기',
+        '上个月': '이전 달',
+        '下个月': '다음 달',
+        '向左滚动标签': '탭을 왼쪽으로 스크롤',
+        '向右滚动标签': '탭을 오른쪽으로 스크롤',
+        '生成会议纪要': '회의록 생성',
         '今天': '오늘',
         '昨天': '어제',
         '基本': '기본',
@@ -5980,20 +6100,14 @@
         '适度': '적당히',
         '主动': '적극적으로',
         '准备好记录对话': '대화 기록 준비',
-        '按需授权，可随时在系统设置中更改。':
-          '필요할 때 권한을 허용하세요. 시스템 설정에서 변경할 수 있습니다.',
         '用于录制会议音频。': '회의 오디오를 녹음합니다.',
         '用于录制电脑播放的声音。': '컴퓨터에서 재생되는 소리를 녹음합니다.',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          '마이크만 사용할 경우 시스템 오디오는 나중에 설정할 수 있습니다.',
         '加载中': '불러오는 중',
         '不可用': '사용 불가',
         '可选': '선택 사항',
         '未授权': '미허용',
         '手机连接': '휴대폰 연결',
         '连接你的手机': '휴대폰 연결하기',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          '휴대폰을 휴대용 녹음 도우미로 활용하고 모든 대화를 컴퓨터에서 정리하세요.',
         '已安装手机端？': '이미 설치했나요?',
         '进入功能演示': '기능 살펴보기',
         '手机采集与保存': '휴대폰 녹음 및 저장',
@@ -6006,7 +6120,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV, MP3, M4A, FLAC, AAC, OGG 지원',
         'Unsupported audio file': '지원되는 오디오 파일을 선택하세요.',
         'Invalid audio file': '파일이 비어 있거나 읽을 수 없습니다. 다시 선택하세요.',
-        '让每一次对话，都有记录。': '모든 대화를 기록으로.',
         '录制会议，转写内容，生成要点。': '회의 녹음, 음성 전사, 핵심 내용 정리.',
         '录制会议': '회의 녹음',
         '转写文字': '음성 전사',
@@ -6209,6 +6322,7 @@
         '取消': '취소',
         '返回': '뒤로',
         '开始录制': '녹음 시작',
+        '返回会议': '회의로 돌아가기',
         '继续会议': '회의 재개',
         '我 · 麦克风': '나 · 마이크',
         '计算设备': '연산 장치',
@@ -6854,6 +6968,11 @@
         '原文': '원문',
         '全部发言': '전체 발언',
         '纪要语言': '회의록 언어',
+        '生成方式': '생성 방식',
+        '整场优先': '전체 내용 우선',
+        '分段整理': '구간별 정리',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '‘전체 내용 우선’은 전사문을 한 번에 읽고, 모델의 입력 한도를 넘으면 자동으로 나눕니다. ‘구간별 정리’는 각 구간을 확인한 뒤 회의록으로 종합합니다. 회의가 길거나 모델의 입력 한도가 작을 때 유용합니다.',
         '跟随界面语言': '인터페이스 언어 사용',
         '请先下载所需模型。': '먼저 필요한 모델을 다운로드하세요.',
         '浏览 {n} 次': '조회 {n}회',
@@ -6896,7 +7015,10 @@
         '结论': '결론',
         '将分别保存两个文件': '두 개의 파일로 따로 저장',
         '文件含鱼骨图': '파일에 원인 분석도 포함',
+        '原因探讨': '원인 논의',
         '原因分析': '원인 분석',
+        '{n} 个议题': '안건 {n}개',
+        '跳转到议题': '안건으로 이동',
         '原文已变化': '원문 변경됨',
         '依据较少': '근거 부족',
         '缺少原文依据': '인용 없음',
@@ -7252,9 +7374,24 @@
         '其余显示原文': 'Reste inchangé',
         '整理稿已保存': 'Révision enregistrée',
         '润色失败，已保留原稿': 'Échec de la révision. Original conservé.',
+        'error.polish.rejected':
+          'Demande refusée. Vérifiez les réglages du modèle ou changez de modèle. Original conservé.',
+        'error.polish.model': 'Modèle indisponible sur ce service. Vérifiez son identifiant.',
+        'error.polish.filtered':
+          'Révision bloquée par le filtre de contenu du service. Original conservé.',
+        'error.polish.limit':
+          'Même découpé, le texte dépasse la limite. Raccourcissez les consignes ou changez de modèle.',
+        'error.polish.rate': 'Trop de demandes de révision. Réessayez plus tard.',
+        'error.polish.transport':
+          'Service de révision indisponible. Original conservé. Réessayez plus tard.',
+        'error.polish.response':
+          'Révision incomplète ou mal formatée. Réessayez ou changez de modèle.',
+        'polish.liveFiltered':
+          'Certains sous-titres filtrés restent inchangés. La révision continue.',
+        'polish.skipped':
+          'Révision enregistrée. Le filtre de contenu a laissé {count} passages inchangés.',
         '不使用术语库': 'Sans glossaire',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          'Corrige l’orthographe, la ponctuation et les termes des prochains sous-titres définitifs de cette réunion.',
+        '将会前背景发送给润色模型': 'Envoyer le contexte au modèle de révision',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           'Révise la transcription par sections selon le contexte, en conservant le sens et les horodatages.',
         '自定义提示词': 'Consignes personnalisées',
@@ -7365,6 +7502,16 @@
         '还没有会议记录': 'Aucune réunion pour le moment',
         '开始录制一场会议，或导入本地音频。':
           'Enregistrez une réunion ou importez un fichier audio local.',
+        '版本历史': 'Historique des versions',
+        '只读': 'Lecture seule',
+        '搜索逐字稿': 'Rechercher dans la transcription',
+        '展开侧边栏': 'Afficher la barre latérale',
+        '收起侧边栏': 'Masquer la barre latérale',
+        '上个月': 'Mois précédent',
+        '下个月': 'Mois suivant',
+        '向左滚动标签': 'Faire défiler les onglets vers la gauche',
+        '向右滚动标签': 'Faire défiler les onglets vers la droite',
+        '生成会议纪要': 'Générer le compte rendu',
         '今天': 'Aujourd’hui',
         '昨天': 'Hier',
         '基本': 'Général',
@@ -7377,20 +7524,14 @@
         '适度': 'Modéré',
         '主动': 'Proactif',
         '准备好记录对话': 'Préparez l’enregistrement',
-        '按需授权，可随时在系统设置中更改。':
-          'Autorisez selon vos besoins. Vous pouvez modifier les permissions dans les réglages du système.',
         '用于录制会议音频。': 'Enregistre le son de la réunion.',
         '用于录制电脑播放的声音。': 'Enregistre le son diffusé sur l’ordinateur.',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          'Vous pouvez configurer le son système plus tard si vous utilisez uniquement le microphone.',
         '加载中': 'Chargement',
         '不可用': 'Indisponible',
         '可选': 'Facultatif',
         '未授权': 'Non autorisé',
         '手机连接': 'Connexion du téléphone',
         '连接你的手机': 'Connectez votre téléphone',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          'Transformez votre téléphone en enregistreur de poche et retrouvez vos conversations sur ordinateur.',
         '已安装手机端？': 'Déjà installé ?',
         '进入功能演示': 'Découvrir les fonctions',
         '手机采集与保存': 'Le téléphone enregistre et conserve',
@@ -7403,7 +7544,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV, MP3, M4A, FLAC, AAC et OGG',
         'Unsupported audio file': 'Choisissez un fichier audio pris en charge.',
         'Invalid audio file': 'Le fichier est vide ou illisible. Choisissez-en un autre.',
-        '让每一次对话，都有记录。': 'Chaque conversation, consignée.',
         '录制会议，转写内容，生成要点。':
           'Enregistrez, transcrivez et conservez les points essentiels.',
         '录制会议': 'Enregistrer',
@@ -7614,6 +7754,7 @@
         '取消': 'Annuler',
         '返回': 'Retour',
         '开始录制': 'Démarrer l’enregistrement',
+        '返回会议': 'Retour à la réunion',
         '继续会议': 'Reprendre la réunion',
         '我 · 麦克风': 'Moi · Microphone',
         '计算设备': 'Appareil de calcul',
@@ -8274,6 +8415,11 @@
         '原文': 'Original',
         '全部发言': 'Tous les intervenants',
         '纪要语言': 'Langue du compte rendu',
+        '生成方式': 'Mode de rédaction',
+        '整场优先': 'Privilégier le texte intégral',
+        '分段整理': 'Par sections',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '« Privilégier le texte intégral » traite la transcription en une fois et la découpe automatiquement si elle dépasse la capacité du modèle. « Par sections » vérifie chaque partie avant de rédiger le compte rendu. Ce mode convient aux longues réunions et aux modèles à contexte limité.',
         '跟随界面语言': 'Utiliser la langue de l’interface',
         '请先下载所需模型。': 'Téléchargez d’abord le modèle requis.',
         '浏览 {n} 次': '{n} vues',
@@ -8317,7 +8463,10 @@
         '结论': 'Conclusions',
         '将分别保存两个文件': 'Enregistrer deux fichiers distincts',
         '文件含鱼骨图': 'Fichier avec diagramme des causes',
+        '原因探讨': 'Discussion des raisons',
         '原因分析': 'Analyse des causes',
+        '{n} 个议题': '{n} sujets',
+        '跳转到议题': 'Accéder au sujet',
         '原文已变化': 'Transcription modifiée',
         '依据较少': 'Peu de sources',
         '缺少原文依据': 'Aucune source citée',
@@ -8678,9 +8827,24 @@
         '其余显示原文': 'Rest im Original',
         '整理稿已保存': 'Korrektur gespeichert',
         '润色失败，已保留原稿': 'Korrektur fehlgeschlagen. Original beibehalten.',
+        'error.polish.rejected':
+          'Anfrage abgelehnt. Modelleinstellungen prüfen oder das Modell wechseln. Original beibehalten.',
+        'error.polish.model': 'Modell bei diesem Dienst nicht verfügbar. Modell-ID prüfen.',
+        'error.polish.filtered':
+          'Inhaltsfilter des Dienstes hat die Korrektur blockiert. Original beibehalten.',
+        'error.polish.limit':
+          'Auch aufgeteilt ist der Text zu lang. Anweisung kürzen oder Modell wechseln.',
+        'error.polish.rate': 'Zu viele Korrekturanfragen. Später erneut versuchen.',
+        'error.polish.transport':
+          'Korrekturdienst nicht erreichbar. Original beibehalten. Später erneut versuchen.',
+        'error.polish.response':
+          'Korrektur unvollständig oder ungültig. Erneut versuchen oder Modell wechseln.',
+        'polish.liveFiltered':
+          'Gefilterte Untertitel bleiben unverändert. Die Korrektur wird fortgesetzt.',
+        'polish.skipped':
+          'Korrektur gespeichert. Wegen des Inhaltsfilters blieben {count} Abschnitte unverändert.',
         '不使用术语库': 'Kein Glossar',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          'Korrigiert Schreibweise, Satzzeichen und Begriffe in neuen bestätigten Untertiteln dieses Meetings.',
+        '将会前背景发送给润色模型': 'Kontext an das Korrekturmodell senden',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           'Überarbeitet das aktuelle Transkript abschnittsweise im Kontext. Sinn und Zeitstempel bleiben erhalten.',
         '自定义提示词': 'Eigene Anweisungen',
@@ -8790,6 +8954,16 @@
         '还没有会议记录': 'Noch keine Besprechungen',
         '开始录制一场会议，或导入本地音频。':
           'Nehmen Sie eine Besprechung auf oder importieren Sie lokales Audio.',
+        '版本历史': 'Versionsverlauf',
+        '只读': 'Schreibgeschützt',
+        '搜索逐字稿': 'Transkript durchsuchen',
+        '展开侧边栏': 'Seitenleiste einblenden',
+        '收起侧边栏': 'Seitenleiste ausblenden',
+        '上个月': 'Vorheriger Monat',
+        '下个月': 'Nächster Monat',
+        '向左滚动标签': 'Tabs nach links scrollen',
+        '向右滚动标签': 'Tabs nach rechts scrollen',
+        '生成会议纪要': 'Protokoll erstellen',
         '今天': 'Heute',
         '昨天': 'Gestern',
         '基本': 'Allgemein',
@@ -8802,20 +8976,14 @@
         '适度': 'Moderat',
         '主动': 'Aktiv',
         '准备好记录对话': 'Bereit zum Aufnehmen',
-        '按需授权，可随时在系统设置中更改。':
-          'Erteilen Sie Berechtigungen bei Bedarf. Sie können sie in den Systemeinstellungen ändern.',
         '用于录制会议音频。': 'Nimmt Besprechungsaudio auf.',
         '用于录制电脑播放的声音。': 'Nimmt den am Computer abgespielten Ton auf.',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          'Systemaudio kann später eingerichtet werden, wenn Sie nur das Mikrofon verwenden.',
         '加载中': 'Wird geladen',
         '不可用': 'Nicht verfügbar',
         '可选': 'Optional',
         '未授权': 'Nicht erlaubt',
         '手机连接': 'Telefonverbindung',
         '连接你的手机': 'Telefon verbinden',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          'Machen Sie Ihr Handy zum Aufnahmebegleiter und halten Sie jedes Gespräch am Computer fest.',
         '已安装手机端？': 'Bereits installiert?',
         '进入功能演示': 'Funktionen ansehen',
         '手机采集与保存': 'Telefon nimmt auf und speichert',
@@ -8828,7 +8996,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV, MP3, M4A, FLAC, AAC und OGG',
         'Unsupported audio file': 'Wählen Sie eine unterstützte Audiodatei.',
         'Invalid audio file': 'Die Datei ist leer oder nicht lesbar. Wählen Sie eine andere.',
-        '让每一次对话，都有记录。': 'Jedes Gespräch festgehalten.',
         '录制会议，转写内容，生成要点。':
           'Besprechungen aufnehmen, transkribieren und Wichtiges festhalten.',
         '录制会议': 'Aufnehmen',
@@ -9037,6 +9204,7 @@
         '取消': 'Abbrechen',
         '返回': 'Zurück',
         '开始录制': 'Aufnahme starten',
+        '返回会议': 'Zurück zum Meeting',
         '继续会议': 'Besprechung fortsetzen',
         '我 · 麦克风': 'Ich · Mikrofon',
         '计算设备': 'Rechengerät',
@@ -9705,6 +9873,11 @@
         '原文': 'Original',
         '全部发言': 'Alle Sprecher',
         '纪要语言': 'Protokollsprache',
+        '生成方式': 'Erstellungsmodus',
+        '整场优先': 'Gesamttext bevorzugen',
+        '分段整理': 'Abschnittsweise',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          '„Gesamttext bevorzugen“ liest das gesamte Transkript auf einmal und teilt es bei Bedarf automatisch auf. „Abschnittsweise“ prüft jeden Teil vor dem Zusammenfassen. Das eignet sich für lange Besprechungen oder Modelle mit kleinem Kontextfenster.',
         '跟随界面语言': 'Anzeigesprache verwenden',
         '请先下载所需模型。': 'Laden Sie zuerst das benötigte Modell herunter.',
         '浏览 {n} 次': '{n} Aufrufe',
@@ -9748,7 +9921,10 @@
         '结论': 'Ergebnisse',
         '将分别保存两个文件': 'Als zwei separate Dateien speichern',
         '文件含鱼骨图': 'Datei mit Ursachendiagramm',
+        '原因探讨': 'Diskussion der Gründe',
         '原因分析': 'Ursachenanalyse',
+        '{n} 个议题': '{n} Themen',
+        '跳转到议题': 'Zum Thema springen',
         '原文已变化': 'Transkript geändert',
         '依据较少': 'Wenig Belegtext',
         '缺少原文依据': 'Kein Beleg',
@@ -10095,9 +10271,21 @@
         '其余显示原文': 'Остальное без изменений',
         '整理稿已保存': 'Правка сохранена',
         '润色失败，已保留原稿': 'Не удалось исправить текст. Оригинал сохранён.',
+        'error.polish.rejected':
+          'Сервис отклонил запрос. Проверьте настройки модели или выберите другую. Оригинал сохранён.',
+        'error.polish.model': 'Модель недоступна в этом сервисе. Проверьте её идентификатор.',
+        'error.polish.filtered': 'Фильтр сервиса заблокировал правку. Оригинал сохранён.',
+        'error.polish.limit':
+          'Даже после разбиения превышен лимит. Сократите инструкцию или смените модель.',
+        'error.polish.rate': 'Слишком много запросов на правку. Повторите позже.',
+        'error.polish.transport': 'Сервис правки недоступен. Оригинал сохранён. Повторите позже.',
+        'error.polish.response': 'Неполный или некорректный ответ. Повторите или смените модель.',
+        'polish.liveFiltered':
+          'Часть субтитров отфильтрована и оставлена без изменений. Правка продолжится.',
+        'polish.skipped':
+          'Правка сохранена. Из-за фильтра содержимого без изменений осталось сегментов — {count}.',
         '不使用术语库': 'Без глоссария',
-        '仅校正本场后续定稿字幕的错字、标点和术语。':
-          'Исправляет опечатки, пунктуацию и термины в новых подтверждённых субтитрах этой встречи.',
+        '将会前背景发送给润色模型': 'Отправлять контекст модели редактирования',
         '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。':
           'Правка последней расшифровки по частям с учётом контекста и сохранением смысла и меток времени.',
         '自定义提示词': 'Свои инструкции',
@@ -10206,6 +10394,16 @@
         '导入本地音频': 'Импортировать локальное аудио',
         '还没有会议记录': 'Пока нет встреч',
         '开始录制一场会议，或导入本地音频。': 'Запишите встречу или импортируйте локальное аудио.',
+        '版本历史': 'История версий',
+        '只读': 'Только чтение',
+        '搜索逐字稿': 'Поиск по расшифровке',
+        '展开侧边栏': 'Развернуть боковую панель',
+        '收起侧边栏': 'Свернуть боковую панель',
+        '上个月': 'Предыдущий месяц',
+        '下个月': 'Следующий месяц',
+        '向左滚动标签': 'Прокрутить вкладки влево',
+        '向右滚动标签': 'Прокрутить вкладки вправо',
+        '生成会议纪要': 'Создать протокол',
         '今天': 'Сегодня',
         '昨天': 'Вчера',
         '基本': 'Основное',
@@ -10218,20 +10416,14 @@
         '适度': 'Умеренно',
         '主动': 'Активно',
         '准备好记录对话': 'Подготовьтесь к записи',
-        '按需授权，可随时在系统设置中更改。':
-          'Разрешайте доступ по мере необходимости. Его можно изменить в настройках системы.',
         '用于录制会议音频。': 'Записывает аудио встречи.',
         '用于录制电脑播放的声音。': 'Записывает звук, воспроизводимый компьютером.',
-        '仅使用麦克风时，可以稍后设置系统音频。':
-          'При использовании только микрофона системный звук можно настроить позже.',
         '加载中': 'Загрузка',
         '不可用': 'Недоступно',
         '可选': 'Необязательно',
         '未授权': 'Не разрешено',
         '手机连接': 'Подключение телефона',
         '连接你的手机': 'Подключите телефон',
-        '手机录音，电脑转写。也可以离线录音，稍后确认上传。':
-          'Превратите телефон в карманный диктофон и сохраняйте каждую беседу для работы на компьютере.',
         '已安装手机端？': 'Уже установлено?',
         '进入功能演示': 'Посмотреть функции',
         '手机采集与保存': 'Телефон записывает и сохраняет',
@@ -10244,7 +10436,6 @@
         '支持 WAV、MP3、M4A、FLAC、AAC、OGG': 'WAV, MP3, M4A, FLAC, AAC и OGG',
         'Unsupported audio file': 'Выберите поддерживаемый аудиофайл.',
         'Invalid audio file': 'Файл пуст или недоступен для чтения. Выберите другой.',
-        '让每一次对话，都有记录。': 'Каждый разговор записан.',
         '录制会议，转写内容，生成要点。':
           'Записывайте встречи, расшифровывайте речь и сохраняйте главное.',
         '录制会议': 'Запись встреч',
@@ -10447,6 +10638,7 @@
         '取消': 'Отмена',
         '返回': 'Назад',
         '开始录制': 'Начать запись',
+        '返回会议': 'Вернуться к встрече',
         '继续会议': 'Продолжить встречу',
         '我 · 麦克风': 'Я · Микрофон',
         '计算设备': 'Вычислительное устройство',
@@ -11100,6 +11292,11 @@
         '原文': 'Оригинал',
         '全部发言': 'Все выступающие',
         '纪要语言': 'Язык протокола',
+        '生成方式': 'Режим создания',
+        '整场优先': 'По возможности целиком',
+        '分段整理': 'По частям',
+        '“整场优先”尽量一次读完逐字稿，超出模型容量时自动分段。“分段整理”先逐段核对再汇总，适合长会或上下文较小的模型。':
+          'В режиме «По возможности целиком» модель читает всю расшифровку за один раз. Если текст не помещается в контекст, он автоматически делится на части. Режим «По частям» проверяет каждую часть перед составлением протокола. Он подходит для долгих встреч и моделей с небольшим контекстом.',
         '跟随界面语言': 'Использовать язык интерфейса',
         '请先下载所需模型。': 'Сначала скачайте нужную модель.',
         '浏览 {n} 次': 'Просмотров: {n}',
@@ -11142,7 +11339,10 @@
         '结论': 'Выводы',
         '将分别保存两个文件': 'Сохранить двумя отдельными файлами',
         '文件含鱼骨图': 'Файл с диаграммой причин',
+        '原因探讨': 'Обсуждение причин',
         '原因分析': 'Анализ причин',
+        '{n} 个议题': 'Темы · {n}',
+        '跳转到议题': 'Перейти к теме',
         '原文已变化': 'Текст изменился',
         '依据较少': 'Мало подтверждений',
         '缺少原文依据': 'Нет источника',
@@ -11227,6 +11427,26 @@
         'fr': 'Les {count} premières occurrences sont affichées. Remplacez par lots ou affinez la recherche.',
         'de': 'Die ersten {count} Treffer werden angezeigt. In Gruppen ersetzen oder die Suche eingrenzen.',
         'ru': 'Показаны первые {count} совпадений. Заменяйте частями или уточните поиск.',
+      },
+      'error.asr.diarization_skipped': {
+        'zh': '音频较长，本次未区分说话人。指定说话人数后重新精修可区分多人。',
+        'en': 'Speakers were not separated in this long recording. Set the speaker count and refine again to separate them.',
+        'es': 'Por la duración del audio no se identificaron los hablantes. Indica cuántos hay y vuelve a refinar la transcripción.',
+        'ja': '録音が長いため、話者を区別しませんでした。話者数を指定してもう一度校正してください。',
+        'ko': '녹음이 길어 화자를 구분하지 않았습니다. 화자 수를 지정하고 다시 정밀 인식하세요.',
+        'fr': 'Les voix n’ont pas été distinguées dans ce long enregistrement. Indiquez le nombre de personnes et relancez l’affinage.',
+        'de': 'Bei dieser langen Aufnahme wurden die Stimmen nicht getrennt. Gib die Anzahl der Sprechenden an und starte die Verfeinerung erneut.',
+        'ru': 'Из-за длительности записи голоса не разделены. Укажите число говорящих и повторите уточнение расшифровки.',
+      },
+      'error.asr.language_mismatch': {
+        'zh': '部分片段可能与会议语言不符，已保留识别原文，请回听核对。',
+        'en': 'Some passages may differ from the meeting language. We kept the original transcript. Play the audio to check.',
+        'es': 'Algunos fragmentos podrían estar en otro idioma. Se conservó la transcripción original. Escucha el audio para comprobarlo.',
+        'ja': '会議の言語と異なる可能性がある箇所は、元の認識結果を残しました。録音を再生してご確認ください。',
+        'ko': '일부 구간의 언어가 회의 언어와 다를 수 있어 원래 인식 결과를 유지했습니다. 녹음을 재생하여 확인하세요.',
+        'fr': 'Certains passages semblent être dans une autre langue. La transcription initiale a été conservée. Réécoutez ces passages pour vérifier.',
+        'de': 'Einige Passagen könnten in einer anderen Sprache sein. Das ursprüngliche Transkript wurde beibehalten. Hören Sie zur Kontrolle die Aufnahme an.',
+        'ru': 'Язык некоторых фрагментов может отличаться от языка встречи. Исходная расшифровка сохранена. Прослушайте запись для проверки.',
       },
       'error.transcript_rule_limit': {
         'zh': '后续字幕替换超过 4000 字，已停用本场规则并保留识别原文',
@@ -11858,6 +12078,26 @@
         'de': 'Zusammenfassung konnte nicht erstellt werden',
         'ru': 'Не удалось создать итоги',
       },
+      '重新生成纪要': {
+        'zh': '重新生成纪要',
+        'en': 'Regenerate summary',
+        'es': 'Volver a generar el resumen',
+        'ja': '議事録を再生成',
+        'ko': '회의록 다시 생성',
+        'fr': 'Régénérer le compte rendu',
+        'de': 'Zusammenfassung neu erstellen',
+        'ru': 'Создать итоги заново',
+      },
+      '模型 ID': {
+        'zh': '模型 ID',
+        'en': 'Model ID',
+        'es': 'ID del modelo',
+        'ja': 'モデル ID',
+        'ko': '모델 ID',
+        'fr': 'ID du modèle',
+        'de': 'Modell-ID',
+        'ru': 'ID модели',
+      },
       '选择模型': {
         'zh': '选择模型',
         'en': 'Choose models',
@@ -11867,26 +12107,6 @@
         'fr': 'Choisir les modèles',
         'de': 'Modelle auswählen',
         'ru': 'Выбрать модели',
-      },
-      '保存语音识别模型文件': {
-        'zh': '保存语音识别模型文件',
-        'en': 'Store speech recognition models',
-        'es': 'Guardar modelos de reconocimiento de voz',
-        'ja': '音声認識モデルを保存',
-        'ko': '음성 인식 모델 저장',
-        'fr': 'Stocker les modèles de reconnaissance vocale',
-        'de': 'Spracherkennungsmodelle speichern',
-        'ru': 'Хранить модели распознавания речи',
-      },
-      '保存会议的原始录音文件': {
-        'zh': '保存会议的原始录音文件',
-        'en': 'Store original meeting recordings',
-        'es': 'Guardar grabaciones originales',
-        'ja': '会議の元の録音を保存',
-        'ko': '회의 원본 녹음 저장',
-        'fr': 'Stocker les enregistrements originaux',
-        'de': 'Originalaufnahmen von Meetings speichern',
-        'ru': 'Хранить исходные записи встреч',
       },
       '连接后你可以': {
         'zh': '连接后你可以',
@@ -14813,59 +15033,32 @@
       'ru': 'Модели получены из надёжных источников и проходят проверку целостности.\nВаши аудиоданные никогда не загружаются в облако.',
     },
     'onboardingLanguageCopy': {
-      'zh': [
-        '选择界面语言',
-        '你可以在设置中随时更改语言。系统会根据你的系统语言自动选择。',
-        '下一步',
-      ],
-      'en': [
-        'Choose your language',
-        'You can change the language anytime in Settings. Your system language is selected automatically.',
-        'Next',
-      ],
-      'es': [
-        'Elige tu idioma',
-        'Puedes cambiar el idioma en Ajustes. Se selecciona automáticamente según el idioma del sistema.',
-        'Siguiente',
-      ],
-      'ja': [
-        '言語を選択',
-        '言語は設定でいつでも変更できます。システムの言語を自動で選択します。',
-        '次へ',
-      ],
-      'ko': [
-        '언어를 선택하세요',
-        '언어는 설정에서 언제든 변경할 수 있습니다. 시스템 언어에 따라 자동 선택됩니다.',
-        '다음',
-      ],
-      'fr': [
-        'Choisissez votre langue',
-        'Vous pouvez changer la langue dans les réglages. La langue du système est sélectionnée automatiquement.',
-        'Suivant',
-      ],
-      'de': [
-        'Sprache auswählen',
-        'Die Sprache kann jederzeit in den Einstellungen geändert werden. Die Systemsprache wird automatisch ausgewählt.',
-        'Weiter',
-      ],
-      'ru': [
-        'Выберите язык',
-        'Язык можно изменить в настройках. Язык системы выбирается автоматически.',
-        'Далее',
-      ],
+      'zh': ['选择界面语言', '下一步'],
+      'en': ['Choose your language', 'Next'],
+      'es': ['Elige tu idioma', 'Siguiente'],
+      'ja': ['言語を選択', '次へ'],
+      'ko': ['언어를 선택하세요', '다음'],
+      'fr': ['Choisissez votre langue', 'Suivant'],
+      'de': ['Sprache auswählen', 'Weiter'],
+      'ru': ['Выберите язык', 'Далее'],
     },
     'aiOnboardingCopy': {
       'zh': {
         'title': '设置 AI 功能',
-        'intro': '会中帮你记重点，会后帮你理清全局。',
         'during': '会中',
         'after': '会后',
         'serviceTitle': 'AI 服务',
         'serviceHint': '选择 AI 功能使用的模型或在线服务。',
-        'demoOff': '未开启 · 功能示例',
+        'demoOff': '未开启',
         'replay': '重播',
+        'polish': {
+          'description': '新会议中，根据术语库和上下文自动润色实时字幕。',
+          'auto': '新会议自动开启',
+          'before': '嗯，咱们周五前把内侧做完，然后周一上线。',
+          'live': '嗯，咱们周五前把内测做完，然后周一上线。',
+        },
         'meetingNotesTitle': '会议纪要',
-        'meetingNotesDesc': '会议结束后，把整场对话整理成要点、决定与待办，方便回顾和跟进。',
+        'meetingNotesDesc': '会后自动整理讨论要点、决定和待办，方便回顾和跟进。',
         'meetingNotesConsequence':
           '不生成纪要也能正常录制与出字幕；之后可在「AI 会议总结」设置里随时开启。',
         'wayTitle': '会议纪要使用哪种 AI？',
@@ -14874,7 +15067,7 @@
         'online': '在线服务',
         'onlineHint': '将相关文字发送至所选服务商。',
         'configureOnline': '配置在线服务',
-        'liveNotesDesc': '发现讨论中的决定与待办，按你选择的方式记录。',
+        'liveNotesDesc': '主动发现讨论中的决定与待办并记录。',
         'liveNotesConsequence': '不开 AI 笔记，仍会得到 AI 会议纪要；只是会中没有实时建议。',
         'enableLiveNotes': '启用 AI 笔记',
         'proactivityTitle': 'AI 笔记如何协助记录笔记？',
@@ -14892,13 +15085,19 @@
       },
       'en': {
         'title': 'Set up AI features',
-        'intro': 'Capture key points during meetings. Review the full picture afterwards.',
         'during': 'During',
         'after': 'After',
         'serviceTitle': 'AI service',
         'serviceHint': 'Choose a model or online service for AI features.',
-        'demoOff': 'Off · Feature example',
+        'demoOff': 'Off',
         'replay': 'Replay',
+        'polish': {
+          'description':
+            'In new meetings, use the glossary and context to correct live captions and punctuation.',
+          'auto': 'Start automatically in new meetings',
+          'before': 'Um, finish the internal text by Friday, then ship on Monday.',
+          'live': 'Um, finish the internal test by Friday, then ship on Monday.',
+        },
         'meetingNotesTitle': 'Meeting summary',
         'meetingNotesDesc':
           'After the meeting, organize the whole conversation into key points, decisions and actions.',
@@ -14910,7 +15109,7 @@
         'online': 'Online AI',
         'onlineHint': 'Send relevant text to your chosen provider.',
         'configureOnline': 'Configure online service',
-        'liveNotesDesc': 'Capture decisions and actions in the way you choose.',
+        'liveNotesDesc': 'Identify and record decisions and action items as they come up.',
         'liveNotesConsequence':
           'Without AI notes you still get the AI meeting summary; you just won’t get in-meeting suggestions.',
         'enableLiveNotes': 'Enable AI notes',
@@ -14938,13 +15137,19 @@
       },
       'es': {
         'title': 'Activar funciones de IA',
-        'intro': 'Captura lo esencial durante la reunión y revísalo todo al terminar.',
         'during': 'Durante',
         'after': 'Después',
         'serviceTitle': 'Servicio de IA',
         'serviceHint': 'Elige un modelo o servicio en línea para las funciones de IA.',
-        'demoOff': 'Desactivado · Ejemplo',
+        'demoOff': 'Desactivado',
         'replay': 'Repetir',
+        'polish': {
+          'description':
+            'En cada reunión nueva, usa el glosario y el contexto para corregir los subtítulos y la puntuación en directo.',
+          'auto': 'Activar al iniciar una reunión',
+          'before': 'Eh, hay que terminar la prueba interna el viernes y lansar el lunes.',
+          'live': 'Eh, hay que terminar la prueba interna el viernes y lanzar el lunes.',
+        },
         'meetingNotesTitle': 'Resumen de reunión',
         'meetingNotesDesc':
           'Al terminar, organiza toda la conversación en puntos clave, decisiones y tareas.',
@@ -14956,7 +15161,8 @@
         'online': 'IA en línea',
         'onlineHint': 'Envía el texto pertinente al proveedor elegido.',
         'configureOnline': 'Configurar servicio en línea',
-        'liveNotesDesc': 'Registra decisiones y tareas de la forma que elijas.',
+        'liveNotesDesc':
+          'Detecta y registra las decisiones y tareas que surgen en la conversación.',
         'liveNotesConsequence':
           'Sin notas IA sigues teniendo el resumen de la reunión; solo pierdes las sugerencias en directo.',
         'enableLiveNotes': 'Activar notas IA',
@@ -14988,13 +15194,19 @@
       },
       'ja': {
         'title': 'AI 機能を有効にする',
-        'intro': '会議中は要点を記録し、会議後は全体を整理。',
         'during': '会議中',
         'after': '会議後',
         'serviceTitle': 'AI サービス',
         'serviceHint': 'AI 機能で使うモデルやオンラインサービスを選びます。',
-        'demoOff': 'オフ · 機能の例',
+        'demoOff': 'オフ',
         'replay': '再生',
+        'polish': {
+          'description':
+            '新しい会議では、用語集と文脈をもとに字幕の誤字や句読点をリアルタイムで修正します。',
+          'auto': '新しい会議で自動的に開始',
+          'before': 'ええと、金曜までに車内テストを終えて、月曜に公開します。',
+          'live': 'ええと、金曜までに社内テストを終えて、月曜に公開します。',
+        },
         'meetingNotesTitle': '会議の要約',
         'meetingNotesDesc': '会議後に会話全体を要点・決定・タスクに整理し、振り返りを助けます。',
         'meetingNotesConsequence':
@@ -15005,7 +15217,7 @@
         'online': 'オンライン AI',
         'onlineHint': '関連テキストを選択したサービスに送信します。',
         'configureOnline': 'オンラインサービスを設定',
-        'liveNotesDesc': '議論の決定やタスクを、選んだ方法で記録します。',
+        'liveNotesDesc': '話し合いの中から決定事項とタスクを見つけて記録します。',
         'liveNotesConsequence':
           'AI メモをオフにしても AI 会議要約は得られます。会議中のリアルタイム提案だけがなくなります。',
         'enableLiveNotes': 'AI メモを有効にする',
@@ -15029,13 +15241,19 @@
       },
       'ko': {
         'title': 'AI 기능 사용',
-        'intro': '회의 중에는 핵심을 기록하고, 회의 후에는 전체를 정리하세요.',
         'during': '회의 중',
         'after': '회의 후',
         'serviceTitle': 'AI 서비스',
         'serviceHint': 'AI 기능에 사용할 모델이나 온라인 서비스를 선택하세요.',
-        'demoOff': '꺼짐 · 기능 예시',
+        'demoOff': '꺼짐',
         'replay': '다시 보기',
+        'polish': {
+          'description':
+            '새 회의에서는 용어집과 문맥을 바탕으로 실시간 자막의 오타와 문장 부호를 교정합니다.',
+          'auto': '새 회의에서 자동으로 시작',
+          'before': '음, 금요일까지 사내 태스트를 끝내고 월요일에 출시해요.',
+          'live': '음, 금요일까지 사내 테스트를 끝내고 월요일에 출시해요.',
+        },
         'meetingNotesTitle': '회의 요약',
         'meetingNotesDesc': '회의가 끝나면 전체 대화를 핵심, 결정, 할 일로 정리해 검토를 돕습니다.',
         'meetingNotesConsequence':
@@ -15046,7 +15264,7 @@
         'online': '온라인 AI',
         'onlineHint': '선택한 제공업체에 관련 텍스트를 보냅니다.',
         'configureOnline': '온라인 서비스 구성',
-        'liveNotesDesc': '논의 중 결정과 할 일을 선택한 방식으로 기록합니다.',
+        'liveNotesDesc': '논의 중 결정 사항과 할 일을 찾아 기록합니다.',
         'liveNotesConsequence':
           'AI 메모를 꺼도 AI 회의 요약은 받습니다. 회의 중 실시간 제안만 사라집니다.',
         'enableLiveNotes': 'AI 메모 사용',
@@ -15070,13 +15288,19 @@
       },
       'fr': {
         'title': 'Activer les fonctions IA',
-        'intro': 'Retenez les points clés en réunion, puis retrouvez une vue d’ensemble.',
         'during': 'Pendant',
         'after': 'Après',
         'serviceTitle': 'Service IA',
         'serviceHint': 'Choisissez un modèle ou service en ligne pour les fonctions IA.',
-        'demoOff': 'Désactivé · Exemple',
+        'demoOff': 'Désactivé',
         'replay': 'Rejouer',
+        'polish': {
+          'description':
+            'À chaque nouvelle réunion, le glossaire et le contexte aident à corriger les sous-titres et la ponctuation en direct.',
+          'auto': 'Activer pour les nouvelles réunions',
+          'before': 'Euh, on finit les textes internes vendredi et on lance lundi.',
+          'live': 'Euh, on finit les tests internes vendredi et on lance lundi.',
+        },
         'meetingNotesTitle': 'Compte rendu',
         'meetingNotesDesc':
           'Après la réunion, organisez toute la discussion en points clés, décisions et actions.',
@@ -15088,7 +15312,8 @@
         'online': 'IA en ligne',
         'onlineHint': 'Envoyez le texte pertinent au fournisseur choisi.',
         'configureOnline': 'Configurer le service en ligne',
-        'liveNotesDesc': 'Consignez décisions et actions de la manière choisie.',
+        'liveNotesDesc':
+          'Repérez et consignez les décisions et les actions au fil de la discussion.',
         'liveNotesConsequence':
           'Sans notes IA, vous avez toujours le résumé de réunion ; seules les suggestions en direct disparaissent.',
         'enableLiveNotes': 'Activer les notes IA',
@@ -15116,13 +15341,19 @@
       },
       'de': {
         'title': 'KI-Funktionen aktivieren',
-        'intro': 'Im Meeting Wichtiges festhalten, danach den Überblick behalten.',
         'during': 'Im Meeting',
         'after': 'Danach',
         'serviceTitle': 'KI-Dienst',
         'serviceHint': 'Modell oder Onlinedienst für die KI-Funktionen wählen.',
-        'demoOff': 'Aus · Funktionsbeispiel',
+        'demoOff': 'Aus',
         'replay': 'Wiederholen',
+        'polish': {
+          'description':
+            'In neuen Meetings werden Live-Untertitel und Satzzeichen anhand von Glossar und Kontext korrigiert.',
+          'auto': 'In neuen Meetings automatisch starten',
+          'before': 'Äh, die internen Texte bis Freitag abschließen und dann am Montag starten.',
+          'live': 'Äh, die internen Tests bis Freitag abschließen und dann am Montag starten.',
+        },
         'meetingNotesTitle': 'Zusammenfassung',
         'meetingNotesDesc':
           'Nach dem Meeting das ganze Gespräch in Kernpunkte, Entscheidungen und Aufgaben gliedern.',
@@ -15134,7 +15365,7 @@
         'online': 'Online-KI',
         'onlineHint': 'Relevanten Text an den gewählten Anbieter senden.',
         'configureOnline': 'Onlinedienst konfigurieren',
-        'liveNotesDesc': 'Entscheidungen und Aufgaben auf die gewählte Weise festhalten.',
+        'liveNotesDesc': 'Erkennt Beschlüsse und Aufgaben im Gespräch und hält sie fest.',
         'liveNotesConsequence':
           'Ohne KI-Notizen erhalten Sie weiterhin die Zusammenfassung; nur die Echtzeit-Vorschläge entfallen.',
         'enableLiveNotes': 'KI-Notizen aktivieren',
@@ -15158,13 +15389,19 @@
       },
       'ru': {
         'title': 'Включить функции ИИ',
-        'intro': 'Фиксируйте главное во время встречи, затем получайте общую картину.',
         'during': 'Во время',
         'after': 'После',
         'serviceTitle': 'Сервис ИИ',
         'serviceHint': 'Выберите модель или онлайн-сервис для функций ИИ.',
-        'demoOff': 'Выключено · Пример',
+        'demoOff': 'Выключено',
         'replay': 'Повторить',
+        'polish': {
+          'description':
+            'В новых встречах исправляйте ошибки и пунктуацию в субтитрах в реальном времени с учётом глоссария и контекста.',
+          'auto': 'Включать для новых встреч',
+          'before': 'Ну, внутренний текст закончим к пятнице, а запуск в понедельник.',
+          'live': 'Ну, внутренний тест закончим к пятнице, а запуск в понедельник.',
+        },
         'meetingNotesTitle': 'Сводка встречи',
         'meetingNotesDesc':
           'После встречи вся беседа превращается в ключевые пункты, решения и задачи.',
@@ -15176,7 +15413,7 @@
         'online': 'Онлайн-ИИ',
         'onlineHint': 'Отправляет нужный текст выбранному поставщику.',
         'configureOnline': 'Настроить онлайн-сервис',
-        'liveNotesDesc': 'Записывайте решения и задачи выбранным способом.',
+        'liveNotesDesc': 'Выявляет и записывает решения и задачи по ходу обсуждения.',
         'liveNotesConsequence':
           'Без ИИ-заметок вы всё равно получите ИИ-сводку встречи; пропадут лишь подсказки во время встречи.',
         'enableLiveNotes': 'Включить ИИ-заметки',
@@ -16486,7 +16723,6 @@
     const setup = {
       zh: {
         title: '选择语音识别模型',
-        pickHint: '选择适合你需求的语音识别模型，并确认文件保存位置。',
         bundledTitle: '已随应用安装',
         bundledDetail: '语音活动检测 · 说话人分段',
         atLeastOne: '请至少选择一个转写模型来生成字幕。',
@@ -16497,7 +16733,6 @@
       },
       en: {
         title: 'Choose speech recognition models',
-        pickHint: 'Pick the models you need',
         bundledTitle: 'Included with the app',
         bundledDetail: 'Voice activity detection · Speaker segmentation',
         atLeastOne: 'Select at least one transcription model to generate captions.',
@@ -16508,7 +16743,6 @@
       },
       es: {
         title: 'Elige modelos de reconocimiento de voz',
-        pickHint: 'Elige los modelos que necesites',
         bundledTitle: 'Incluido con la aplicación',
         bundledDetail: 'Detección de voz · Segmentación de hablantes',
         atLeastOne: 'Elige al menos un modelo de transcripción para generar subtítulos.',
@@ -16519,7 +16753,6 @@
       },
       ja: {
         title: '音声認識モデルを選択',
-        pickHint: '必要なモデルを選んでください',
         bundledTitle: 'アプリに同梱済み',
         bundledDetail: '音声活動検出 · 話者区間の分割',
         atLeastOne: '字幕を生成するには、文字起こしモデルを 1 つ以上選んでください。',
@@ -16530,7 +16763,6 @@
       },
       ko: {
         title: '음성 인식 모델 선택',
-        pickHint: '필요한 모델을 선택하세요',
         bundledTitle: '앱에 포함됨',
         bundledDetail: '음성 활동 감지 · 화자 구간 분할',
         atLeastOne: '자막을 생성하려면 전사 모델을 하나 이상 선택하세요.',
@@ -16541,7 +16773,6 @@
       },
       fr: {
         title: 'Choisir les modèles de reconnaissance vocale',
-        pickHint: 'Choisissez les modèles dont vous avez besoin',
         bundledTitle: 'Inclus avec l’application',
         bundledDetail: 'Détection vocale · Segmentation des locuteurs',
         atLeastOne:
@@ -16553,7 +16784,6 @@
       },
       de: {
         title: 'Spracherkennungsmodelle wählen',
-        pickHint: 'Wählen Sie die Modelle, die Sie brauchen',
         bundledTitle: 'In der App enthalten',
         bundledDetail: 'Sprachaktivitätserkennung · Sprechersegmentierung',
         atLeastOne: 'Wählen Sie mindestens ein Transkriptionsmodell für die Untertitel aus.',
@@ -16564,7 +16794,6 @@
       },
       ru: {
         title: 'Выбор моделей распознавания речи',
-        pickHint: 'Выберите нужные модели',
         bundledTitle: 'Входит в приложение',
         bundledDetail: 'Детекция речи · Сегментация по говорящим',
         atLeastOne: 'Для создания субтитров выберите хотя бы одну модель транскрибации.',

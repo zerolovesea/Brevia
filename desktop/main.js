@@ -120,9 +120,15 @@ function handleIpc(channel, callback) {
 }
 
 const packagedRoot = process.resourcesPath;
-const { configuredSummaryProvider } = require(
-  path.join(packagedRoot, 'frontend', 'summary-providers.js'),
-);
+const {
+  summaryProviderIds,
+  summaryStrategies,
+  defaultSummaryStrategy,
+  configuredProviderConnection,
+  configuredSummaryProvider,
+  summaryGenerationRequest,
+  sharedProviderConnections,
+} = require(path.join(packagedRoot, 'frontend', 'summary-providers.js'));
 const { translate } = require(path.join(packagedRoot, 'frontend', 'i18n-data.js'));
 const { defaultRefinedModelId } = require(
   path.join(packagedRoot, 'frontend', 'model-selection.js'),
@@ -405,27 +411,12 @@ const meetingReconfigure = id.extend({
   target_language: z.string().min(2).max(16).nullable().optional(),
   refined_model_id: z.string().min(1).max(128).optional(),
 });
-// 纪要与笔记共用供应商列表；只有 built-in 在本地运行，因此其余都必须带请求地址。
-const summaryProviderIds = [
-  'built-in',
-  'claude',
-  'openai',
-  'gemini',
-  'deepseek',
-  'qwen',
-  'kimi',
-  'glm',
-  'mistral',
-  'groq',
-  'openrouter',
-  'opencode-go',
-  'custom-openai',
-  'custom-claude',
-];
 const isBuiltInProvider = (provider) => provider.toLowerCase() === 'built-in';
 const requiresEndpoint = (provider) => !isBuiltInProvider(provider);
+const summaryStrategy = z.enum(summaryStrategies);
 const summaryProviderEntry = z.object({
   model: z.string().trim().min(1).max(128),
+  strategy: summaryStrategy.optional(),
   endpoint: z.string().url().optional(),
   keyReference: z
     .string()
@@ -459,6 +450,16 @@ const serviceProfiles = z
   .max(200)
   .optional();
 const summaryLanguage = z.enum(['zh', 'en', 'es', 'ja', 'ko', 'fr', 'de', 'ru', 'ar']);
+const summaryGeneration = llmRequest.safeExtend({
+  ...id.shape,
+  context_size: z.number().int().min(1024).max(65536).optional(),
+  skip_background: z.boolean().optional(),
+  template: summaryTemplate.optional(),
+  summary_snapshot: summarySnapshot.optional(),
+  language: summaryLanguage.default('en'),
+  strategy: summaryStrategy.default(defaultSummaryStrategy),
+  consent: z.literal(true),
+});
 function mobileSummaryLanguage(config, language) {
   const fallback = desktop.state?.locale || app.getLocale().split('-')[0];
   return config.language || summaryLanguage.safeParse(language || fallback).data || 'en';
@@ -1310,6 +1311,38 @@ async function writeSummaryConfig(config, file = summaryConfigPath()) {
 }
 const readPolishConfig = () => readSummaryConfig(polishConfigPath());
 
+async function requestSummaryGeneration(payload, source) {
+  const { key_reference, ...options } = summaryGeneration.parse(payload);
+  const local = isBuiltInProvider(options.provider);
+  const api_key = local ? '' : await getSecret(key_reference);
+  if (!local && !api_key) return { configuration_required: true };
+  return worker.request('summary.generate', {
+    ...options,
+    api_key,
+    ...(source === 'desktop' ? { analyze_terms: true, report_budget: true } : {}),
+  });
+}
+
+async function generateMobileSummary(payload) {
+  const config = (await readSummaryConfig()) || { provider: 'built-in', providers: {} };
+  const local = config.provider === 'built-in';
+  const models = local ? await worker.request('models.list', {}) : [];
+  const ready = models.filter((m) => m.status === 'ready' && m.path && m.kind === 'llama-chat');
+  const service = configuredSummaryProvider(config, ready[0]?.id);
+  if (!service || (local && !ready.some((m) => m.id === service.model)))
+    throw Object.assign(new Error('请先在电脑配置纪要模型'), { status: 409 });
+  if (local || payload.consent === true) {
+    const request = summaryGenerationRequest(service, {
+      meeting_id: payload.meeting_id,
+      language: mobileSummaryLanguage(config, payload.language),
+      consent: true,
+    });
+    const result = await requestSummaryGeneration(request, 'mobile');
+    if (!result?.configuration_required) return result;
+  }
+  throw Object.assign(new Error('请先在电脑配置纪要模型和在线服务密钥'), { status: 409 });
+}
+
 const aiAssistConfig = z.object({
   version: z.literal(2),
   enabled: z.boolean(),
@@ -1347,8 +1380,7 @@ async function readAiAssistConfig() {
       version: 2,
       provider:
         summary && summaryProviderIds.includes(summary.provider) ? summary.provider : 'built-in',
-      providers:
-        summary?.providers && typeof summary.providers === 'object' ? summary.providers : {},
+      providers: sharedProviderConnections(summary?.providers || {}),
     };
   } catch {
     return null;
@@ -1883,6 +1915,16 @@ function registerIpc() {
   handle('meeting.search', z.object({ query: z.string().max(120) }), 'meeting.search');
   handle('meeting.get', id, 'meeting.get');
   handle(
+    'meeting.transcript-history',
+    id.extend({ revision: z.number().int().nonnegative().optional() }),
+    'meeting.transcript-history',
+  );
+  handle(
+    'meeting.delete-transcript-version',
+    id.extend({ revision: z.number().int().nonnegative() }),
+    'meeting.delete-transcript-version',
+  );
+  handle(
     'meeting.update',
     id.extend({
       updates: meetingUpdates,
@@ -2193,7 +2235,7 @@ function registerIpc() {
       .parse(payload);
     // 只使用已保存的纪要服务。确认后若地址或模型已变，不能把草稿发送到新地址。
     const config = (await readSummaryConfig()) || { provider: 'built-in', providers: {} };
-    const service = configuredSummaryProvider(config, model);
+    const service = configuredProviderConnection(config, model);
     if (
       !service ||
       service.provider !== provider ||
@@ -2385,7 +2427,7 @@ function registerIpc() {
       ]);
       const trusted = configs.some((config) => {
         if (!config) return false;
-        const saved = configuredSummaryProvider({ ...config, provider: value.provider });
+        const saved = configuredProviderConnection({ ...config, provider: value.provider });
         return (
           value.key_reference &&
           saved?.keyReference === value.key_reference &&
@@ -2445,31 +2487,25 @@ function registerIpc() {
     });
     return { elapsed_ms: Date.now() - started };
   });
-  handleIpc('summary.generate', async (_, payload) => {
-    const value = id
-      .extend({
-        ...llmRequest.shape,
-        context_size: z.number().int().min(1024).max(65536).optional(),
-        skip_background: z.boolean().optional(),
-        template: summaryTemplate.optional(),
-        summary_snapshot: summarySnapshot.optional(),
-        language: summaryLanguage.default('en'),
-        consent: z.literal(true),
-      })
-      .refine(({ provider, endpoint }) => !requiresEndpoint(provider) || Boolean(endpoint), {
-        message: 'Endpoint is required for remote providers',
-        path: ['endpoint'],
-      })
-      .parse(payload);
-    const api_key = await getSecret(value.key_reference);
-    if (!api_key && !isBuiltInProvider(value.provider)) return { configuration_required: true };
-    return worker.request('summary.generate', {
-      ...value,
-      api_key,
-      analyze_terms: true,
-      report_budget: true,
-    });
-  });
+  handleIpc('summary.generate', (_, payload) => requestSummaryGeneration(payload, 'desktop'));
+  handleIpc('summary.history', (_, payload) =>
+    worker.request(
+      'summary.history',
+      id.extend({ version: z.number().int().positive().optional() }).parse(payload),
+    ),
+  );
+  handleIpc('summary.restore', (_, payload) =>
+    worker.request(
+      'summary.restore',
+      id
+        .extend({
+          version: z.number().int().positive(),
+          expected_markdown: z.string().max(5 * 1024 * 1024),
+          document_revision: z.string().uuid().optional(),
+        })
+        .parse(payload),
+    ),
+  );
   handleIpc('summary.save', async (_, payload) =>
     worker.request(
       'summary.save',
@@ -2497,6 +2533,8 @@ function registerIpc() {
         glossary: z.enum(['both', 'global', 'workspace', 'none']),
         instructions: z.string().trim().max(1000),
         live_ids: z.array(z.string().min(1).max(256)).min(1).max(8).optional(),
+        live_context_ids: z.array(z.string().min(1).max(256)).max(8).optional(),
+        use_meeting_context: z.boolean().optional(),
       })
       .parse(payload);
     const api_key = await getSecret(value.key_reference);
@@ -3339,34 +3377,7 @@ async function startDesktop() {
         );
         return { mime_type, base64: image.toString('base64') };
       }
-      if (type === 'mobile.summary') {
-        const config = (await readSummaryConfig()) || { provider: 'built-in', providers: {} };
-        const models =
-          config.provider === 'built-in' ? await worker.request('models.list', {}) : [];
-        const ready = models.filter(
-          (m) => m.status === 'ready' && m.path && m.kind === 'llama-chat',
-        );
-        const service = configuredSummaryProvider(config, ready[0]?.id);
-        if (
-          !service ||
-          (service.provider === 'built-in' && !ready.some((m) => m.id === service.model))
-        )
-          throw Object.assign(new Error('请先在电脑配置纪要模型'), { status: 409 });
-        const { provider, model, endpoint, format, keyReference } = service;
-        const api_key = await getSecret(keyReference);
-        if (provider !== 'built-in' && (!api_key || payload.consent !== true))
-          throw Object.assign(new Error('请先在电脑配置纪要模型和在线服务密钥'), { status: 409 });
-        return worker.request('summary.generate', {
-          meeting_id: payload.meeting_id,
-          provider,
-          model,
-          endpoint,
-          format,
-          api_key,
-          language: mobileSummaryLanguage(config, payload.language),
-          consent: true,
-        });
-      }
+      if (type === 'mobile.summary') return generateMobileSummary(payload);
       if (type === 'meeting.refine') return handleRefinement(payload);
       const result = await worker.request(type, payload);
       if (type === 'mobile.apply') {

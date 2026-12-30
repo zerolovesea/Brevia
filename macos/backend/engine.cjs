@@ -1,6 +1,9 @@
 const { spawn } = require('node:child_process');
 const { createInterface } = require('node:readline');
 
+// 只有引擎明确拒绝本次请求才可继续使用同一进程。协议损坏、超时和退出会关闭通道。
+class EngineRequestError extends Error {}
+
 class EngineClient {
   constructor(binary, args = []) {
     this.binary = binary;
@@ -50,7 +53,7 @@ class EngineClient {
       this.pending.delete(id);
       entry.cleanup();
       if (value.ok) entry.resolve(value.result);
-      else entry.reject(new Error(value.error || 'Inference failed'));
+      else entry.reject(new EngineRequestError(value.error || 'Inference failed'));
     });
   }
   request(type, payload, { signal, onEvent, timeout = 300000 } = {}) {
@@ -86,4 +89,4 @@ class EngineClient {
     if (child && child.exitCode === null && !child.signalCode) child.kill();
   }
 }
-module.exports = { EngineClient };
+module.exports = { EngineClient, EngineRequestError };

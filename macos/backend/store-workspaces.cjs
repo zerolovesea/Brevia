@@ -172,8 +172,21 @@ module.exports = {
       },
     };
   },
+  sameWorkspace(meeting) {
+    const current = this.one(
+      'SELECT workspace_id FROM meetings WHERE id=? AND deleted_at IS NULL',
+      meeting.id,
+    );
+    return !!current && (current.workspace_id || 'public') === (meeting.workspace_id || 'public');
+  },
   glossaryContext(meeting, transcript, selection = 'both') {
-    if (selection === 'none') return [];
+    return this.glossaryVocabulary(meeting, selection).terms.filter((t) =>
+      containsTerm(transcript, t.original),
+    );
+  },
+  // 润色会在本机按发言检索近音候选，其他入口仍只接受精确命中。
+  glossaryVocabulary(meeting, selection = 'both') {
+    if (selection === 'none') return { terms: [], ignored: new Set() };
     const scope = meeting.workspace_id || 'public';
     const scopes = [selection === 'global' ? '' : scope, selection === 'workspace' ? scope : ''];
     const definitions = new Map();
@@ -196,23 +209,24 @@ module.exports = {
         meeting.id,
       ).map((m) => m.original),
     );
-    return [
+    const excluded = new Set([...ignored].map(termIdentity));
+    const vocabulary = [
       ...[...definitions.values()]
-        .filter((t) => containsTerm(transcript, t.name))
-        .map((t) => ({ original: t.name, name: t.name, meaning: t.meaning })),
+        .filter((t) => !excluded.has(termIdentity(t.name)))
+        .map((t) => ({
+          original: t.name,
+          name: t.name,
+          meaning: t.meaning,
+        })),
       ...[...terms.values()]
-        .filter(
-          (a) =>
-            !ignored.has(a.original) &&
-            containsTerm(transcript, a.original) &&
-            definitions.has(a.name),
-        )
+        .filter((a) => !excluded.has(termIdentity(a.original)) && definitions.has(a.name))
         .map((a) => ({
           original: a.original,
           name: a.name,
           meaning: definitions.get(a.name).meaning,
         })),
     ];
+    return { terms: vocabulary, ignored };
   },
   glossarySource({ meeting_id, original }) {
     const mention = this.one(

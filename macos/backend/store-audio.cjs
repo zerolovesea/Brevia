@@ -372,10 +372,9 @@ const methods = {
   },
 };
 module.exports = { ...methods, wavInfo, wavHeader, streamCopyWav };
-module.exports.buildMixSync = function (mid, progress, checkpoint = () => {}) {
-  const playback = this.audioFiles(mid).playback;
+function playbackSources(store, mid) {
+  const playback = store.audioFiles(mid).playback;
   if (!playback.mic || !playback.system) return;
-  const { AlignedAudioMixer, pcmFloats, floatPCM } = require('./audio-mixer.cjs');
   const sources = ['mic', 'system'].map((track) => ({
     track,
     file: playback[track],
@@ -385,19 +384,28 @@ module.exports.buildMixSync = function (mid, progress, checkpoint = () => {}) {
     sources.some((s) => s.info.channels !== 1 || s.info.sampleRate !== sources[0].info.sampleRate)
   )
     throw new Error('Expected matching mono PCM16 tracks');
+  return sources;
+}
+module.exports.buildMixSync = function (mid, progress, checkpoint = () => {}, live) {
+  const { AlignedAudioMixer, pcmFloats, floatPCM } = require('./audio-mixer.cjs');
+  let sources = live ? [] : playbackSources(this, mid);
+  if (!sources) return;
   const target = this.checkedAudioPath(mid, 'playback-mix.wav');
-  try {
-    const info = wavInfo(target);
-    if (
-      fs.statSync(target).mtimeMs >= Math.max(...sources.map((s) => fs.statSync(s.file).mtimeMs)) &&
-      info.frames === Math.max(...sources.map((s) => s.info.frames)) &&
-      info.sampleRate === sources[0].info.sampleRate
-    )
-      return;
-  } catch {}
+  const rate = live ? 16000 : sources[0].info.sampleRate;
+  if (!live) {
+    try {
+      const info = wavInfo(target);
+      if (
+        fs.statSync(target).mtimeMs >=
+          Math.max(...sources.map((s) => fs.statSync(s.file).mtimeMs)) &&
+        info.frames === Math.max(...sources.map((s) => s.info.frames)) &&
+        info.sampleRate === rate
+      )
+        return;
+    } catch {}
+  }
   const temp = target + '.tmp',
-    output = fs.openSync(temp, 'w', 0o600),
-    rate = sources[0].info.sampleRate;
+    output = fs.openSync(temp, 'w', 0o600);
   const mixer = new AlignedAudioMixer(rate, this.settings.live_asr.mix_max_delay_ms);
   let samplesWritten = 0;
   const write = (frames) => {
@@ -414,28 +422,56 @@ module.exports.buildMixSync = function (mid, progress, checkpoint = () => {}) {
   };
   try {
     writeAll(output, wavHeader(0, rate));
-    for (const source of sources) source.fd = fs.openSync(source.file, 'r');
     const buffer = Buffer.alloc(rate * 2);
-    const max = Math.max(...sources.map((s) => s.info.bytes));
-    for (let offset = 0; offset < max; offset += buffer.length) {
-      checkpoint();
-      for (const source of sources) {
-        const n = fs.readSync(
-          source.fd,
-          buffer,
-          0,
-          Math.max(0, Math.min(buffer.length, source.info.bytes - offset)),
-          source.info.offset + offset,
-        );
-        if (n)
-          write(
-            mixer.accept(
-              source.track,
-              pcmFloats(buffer.subarray(0, n)),
-              ((offset / 2) * 1000) / rate,
-            ),
-          );
+    let offset = 0;
+    const feed = (track, fd, position, bytes) => {
+      if (!bytes) return;
+      if (fs.readSync(fd, buffer, 0, bytes, position) !== bytes)
+        throw new Error('Incomplete audio while mixing');
+      write(mixer.accept(track, pcmFloats(buffer.subarray(0, bytes)), (offset * 500) / rate));
+    };
+    if (live) {
+      // 只在混音线程等待。沿用离线的一秒窗口及同一混音器，保留跨分片回声状态。
+      const chunkBytes = this.settings.audio.chunk_seconds * buffer.length;
+      for (;;) {
+        checkpoint();
+        const through = Atomics.load(live, 0);
+        if (through === -2) throw new Error('Recording did not flush');
+        if (through === -1) break;
+        if (offset >= through * buffer.length) {
+          Atomics.wait(live, 0, through);
+          continue;
+        }
+        const suffix = String(Math.floor(offset / chunkBytes)).padStart(5, '0') + '.wav';
+        for (const track of ['mic', 'system']) {
+          const fd = fs.openSync(this.checkedAudioPath(mid, track + '-' + suffix), 'r');
+          try {
+            feed(track, fd, 44 + (offset % chunkBytes), buffer.length);
+          } finally {
+            fs.closeSync(fd);
+          }
+        }
+        offset += buffer.length;
       }
+      for (const track of ['mic', 'system']) this.buildPlayback(mid, track, checkpoint);
+      sources = playbackSources(this, mid) || [];
+      if (
+        !sources.length ||
+        sources.some((s) => s.info.sampleRate !== rate || s.info.bytes < offset)
+      )
+        throw new Error('Recording changed while mixing');
+    }
+    for (const source of sources) source.fd = fs.openSync(source.file, 'r');
+    const max = Math.max(...sources.map((s) => s.info.bytes));
+    for (; offset < max; offset += buffer.length) {
+      checkpoint();
+      for (const source of sources)
+        feed(
+          source.track,
+          source.fd,
+          source.info.offset + offset,
+          Math.max(0, Math.min(buffer.length, source.info.bytes - offset)),
+        );
       progress?.(Math.min(1, (offset + buffer.length) / max));
     }
     write(mixer.flush());

@@ -64,14 +64,14 @@ class LiveSpeakers {
     if (this.closed || this.paused || this.disabled || !voiceSpans.length || !this.hasModel())
       return;
     // 采用 VAD 原始语音范围；不足一秒或证据过多的识别单元保持未知。
-    // 每轮只计算一个至多四秒的窗口，后续证据仍受八秒预算和任务时效约束。
+    // 每轮只计算一个至多四秒的窗口，后续证据仍受推理预算和任务时效约束。
     const windows = [];
     let learn = true;
     for (const span of voiceSpans) {
       const start = Math.max(event.start_ms, span.start),
         end = Math.min(event.end_ms, span.end);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < 1000) return;
-      learn &&= end - start >= 2000;
+      learn &&= !span.partial && end - start >= 2000;
       windows.push([start, Math.min(start + 4000, end)]);
       if (end - start > 4000) windows.push([end - 4000, end]);
       if (windows.length > 4) return;
@@ -115,7 +115,8 @@ class LiveSpeakers {
       this.session.preprocessingQueued ||
       this.session.decoding ||
       this.session.overloaded ||
-      this.worker.tasks.hasAny() ||
+      // 网络润色等待期间允许本地识别。实际使用本机引擎的请求仍会在下一项让行。
+      [...this.worker.tasks.controls.values()].some(({ task }) => task !== 'transcript.polish') ||
       [...this.worker.engines].some((engine) => engine !== this.engine && engine.pending?.size)
     );
   }
@@ -163,6 +164,7 @@ class LiveSpeakers {
         }
       }
       const vector = await embedding;
+      this.failures = 0;
       if (!vector) return;
       item.vectors.push(normalized(vector));
       if (
@@ -223,11 +225,17 @@ class LiveSpeakers {
         worker.emit('transcript.refined', changed.event);
       }
     } catch (error) {
-      if (!this.controller.signal.aborted) this.disabled = true;
+      // 单次读分片失败或超时不应让整场会议从此无法识别人。
+      if (!this.controller.signal.aborted) {
+        this.engine?.close();
+        this.engine = null;
+        this.failures = (this.failures || 0) + 1;
+        if (this.failures >= 3) this.disabled = true;
+      }
     } finally {
       this.running = false;
-      // 至少间隔八秒，并把实际计算时间限制在约 10% 的占空比内。
-      this.nextAt = performance.now() + Math.max(8000, (performance.now() - started) * 9);
+      // 仍把推理限制在约 10% 的占空比内，轻负载时及时完成同一句的后续窗口。
+      this.nextAt = performance.now() + Math.max(300, (performance.now() - started) * 9);
       clearTimeout(this.idleTimer);
       this.idleTimer = setTimeout(() => {
         this.engine?.close();

@@ -303,11 +303,26 @@ function animatePolishChanges(root, previous) {
   }
 }
 
-// 每场录音单独开启，校对和翻译继续使用识别原文。
+// 只翻译已知错误码。服务错误详情可能包含逐字稿或凭据，不能直接放进提示。
+function polishErrorMessage(error) {
+  const code = error?.code;
+  if (code === 'error.transcript_conflict') return t('部分内容已变化，请更新预览');
+  if (error?.message === 'configuration_required') return t('配置润色模型');
+  if (['error.summary.authentication', 'error.llm_https', 'error.timeout'].includes(code))
+    return t(code);
+  if (typeof code === 'string' && code.startsWith('error.polish.') && t(code) !== code) {
+    const status = String(error.detail || '').match(/^error\.polish\.\w+ (HTTP [45]\d{2}) /)?.[1];
+    return status ? `${t(code)} (${status})` : t(code);
+  }
+  return t('润色失败，已保留原稿');
+}
+
+// 自动开启只影响新会议。校对和翻译继续使用识别原文。
 const transcriptPolish = (() => {
   const toggle = document.querySelector('[data-live-polish]');
   const jobs = new Map();
   let live;
+  let sessionRevision = 0;
   const cancel = (meeting_id) =>
     window.brevia.task.cancel({ task: 'transcript.polish', meeting_id });
   const e = escapeHtml;
@@ -324,7 +339,7 @@ const transcriptPolish = (() => {
     const job = jobs.get(currentMeetingDetail?.id);
     return job
       ? `<button type="button" class="detail-icon-action" data-polish-cancel ${job.cancelled ? 'disabled' : ''}><i class="loading-spinner"></i><span role="status">${job.percent}%</span>${t('取消')}</button>`
-      : `<button type="button" class="detail-icon-action" data-polish-start aria-haspopup="dialog" aria-expanded="false">${interfaceIcon('ai')}${t('AI 润色')}</button>`;
+      : `<button type="button" class="detail-icon-action" data-polish-start aria-haspopup="dialog" aria-expanded="false" data-tooltip aria-label="${t('AI 润色')}">${interfaceIcon('ai')}</button>`;
   }
   function progress({ meeting_id, completed, total }) {
     const job = jobs.get(meeting_id);
@@ -364,23 +379,15 @@ const transcriptPolish = (() => {
           animatePolishChanges(finalTranscript.querySelector('.transcript-body'), previous);
         }
       }
-      if (
+      if (result.skipped) showToast(t('polish.skipped').replace('{count}', result.skipped));
+      else if (
         activeView !== 'detail' ||
         currentMeetingDetail?.id !== mid ||
         detailActiveTab !== 'transcript'
       )
         showToast(t('整理稿已保存'), undefined, 'success');
     } catch (error) {
-      if (!job.cancelled)
-        showToast(
-          t(
-            error.code === 'error.transcript_conflict'
-              ? '部分内容已变化，请更新预览'
-              : '润色失败，已保留原稿',
-          ),
-          undefined,
-          'error',
-        );
+      if (!job.cancelled) showToast(polishErrorMessage(error), undefined, 'error');
     } finally {
       jobs.delete(mid);
       refreshHeader(mid);
@@ -404,6 +411,7 @@ const transcriptPolish = (() => {
       });
   }
   function stopLive() {
+    sessionRevision += 1;
     document.querySelector('#live-polish-panel:popover-open')?.hidePopover();
     if (live) {
       clearTimeout(live.timer);
@@ -421,11 +429,26 @@ const transcriptPolish = (() => {
     session.busy = true;
     renderToggle();
     const ids = [...session.queue].slice(0, 8);
+    const payload = session.payload;
     for (const id of ids) session.queue.delete(id);
     try {
-      const result = await window.brevia.polish.generate({ ...session.payload, live_ids: ids });
-      if (session !== live) return;
+      const result = await window.brevia.polish.generate({
+        ...payload,
+        live_ids: ids,
+        live_context_ids: session.history,
+      });
+      if (session !== live || payload !== session.payload) return;
       if (result.configuration_required) throw new Error('configuration_required');
+      if (result.skipped) {
+        if (!session.warned) showToast(t('polish.liveFiltered'));
+        session.warned = true;
+        session.history = [];
+      } else {
+        // 只沿用本次开启后已成功提交的段落。服务端再次核对时间和原稿。
+        session.history = [
+          ...new Set([...session.history, ...result.rows.map((row) => row.id)]),
+        ].slice(-8);
+      }
       const scroll = document.querySelector('#transcript-scroll');
       const previous = capturePolishRows(
         scroll,
@@ -446,11 +469,11 @@ const transcriptPolish = (() => {
         scroll.scrollTop = scroll.scrollHeight;
       }
       animatePolishChanges(scroll, previous);
-    } catch {
-      if (session === live) {
+    } catch (error) {
+      if (session === live && payload === session.payload) {
         session.busy = false;
         stopLive();
-        showToast(t('润色失败，已保留原稿'), undefined, 'error');
+        showToast(polishErrorMessage(error), undefined, 'error');
       }
     } finally {
       if (session === live) {
@@ -473,6 +496,58 @@ const transcriptPolish = (() => {
     if (live.queue.size > 32) live.queue.delete(live.queue.values().next().value);
     schedule(live);
   }
+  const autoKey = 'polish.live.auto';
+  function autoEnabled() {
+    try {
+      return localStorage.getItem(autoKey) === 'true';
+    } catch {
+      return false;
+    }
+  }
+  function setAutoEnabled(enabled) {
+    if (autoEnabled() !== enabled) localStorage.setItem(autoKey, String(enabled));
+  }
+  function preferences(key) {
+    return {
+      glossary: localStorage.getItem('polish.glossary.' + key) || 'both',
+      instructions: localStorage.getItem('polish.instructions.' + key) || '',
+    };
+  }
+  function modelReady(config) {
+    return config && (config.provider !== 'built-in' || modelPaths.has(config.model));
+  }
+  function polishPayload(meeting, config, { glossary, instructions }) {
+    return {
+      meeting_id: meeting.id,
+      workspace_id: meeting.workspace_id || '',
+      glossary,
+      instructions,
+      provider: config.provider,
+      model: config.model,
+      format: config.format,
+      key_reference: config.keyReference,
+      ...(config.endpoint ? { endpoint: config.endpoint } : {}),
+      consent: true,
+    };
+  }
+  async function startIfEnabled(meeting) {
+    if (!meeting.id || !autoEnabled()) return;
+    const revision = sessionRevision;
+    if (
+      !(await polishConfigReady) ||
+      revision !== sessionRevision ||
+      live ||
+      !meetingActive ||
+      breviaClient?.state.meeting?.id !== meeting.id ||
+      !autoEnabled()
+    )
+      return;
+    const config = requestConfig(polishConfig || summaryConfig);
+    if (!modelReady(config)) return;
+    const prefs = preferences('live.' + (meeting.workspace_id || 'public'));
+    live = { payload: polishPayload(meeting, config, prefs), queue: new Set(), history: [] };
+    renderToggle();
+  }
   function open(realtime) {
     const meeting = realtime ? breviaClient?.state.meeting : currentMeetingDetail;
     if (!meeting) return;
@@ -482,10 +557,11 @@ const transcriptPolish = (() => {
     if (existing) return existing.hidePopover();
     const panel = document.createElement('section');
     const form = document.createElement('form');
-    form.className = 'polish-form ui-dialog-form';
+    form.className = 'polish-form';
+    form.dataset.generationForm = '';
     panel.append(form);
     panel.id = id;
-    panel.className = 'polish-panel';
+    panel.className = 'polish-panel ui-form-popover';
     panel.popover = 'auto';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', t(realtime ? '实时润色' : '全文润色'));
@@ -501,44 +577,58 @@ const transcriptPolish = (() => {
       ['none', t('不使用术语库')],
     ];
     const key = (realtime ? 'live.' : 'full.') + (meeting.workspace_id || 'public');
-    const prefs =
-      live && realtime
-        ? live.payload
-        : {
-            glossary: localStorage.getItem('polish.glossary.' + key) || 'both',
-            instructions: localStorage.getItem('polish.instructions.' + key) || '',
-          };
+    const prefs = live && realtime ? live.payload : preferences(key);
     const active = realtime && live;
     form.innerHTML = `
-      <div class="polish-description">
-        <strong>${t(realtime ? '实时润色' : '全文润色')}</strong>
-        <button type="button" class="icon-button" data-dismiss aria-label="${t('关闭')}">${interfaceIcon('close')}</button>
-      </div>
-      <p>${t(realtime ? '仅校正本场后续定稿字幕的错字、标点和术语。' : '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。')}</p>
-      <div class="polish-options">
-        <label class="polish-scope">${interfaceIcon('book')}${t('术语库')}${desktopSelect('glossary', prefs.glossary, options)}</label>
-        <button type="button" class="text-button" data-polish-prompt aria-expanded="${!!prefs.instructions}" aria-controls="${id}-prompt">${t('自定义提示词')}${interfaceIcon('chevron-down')}</button>
-      </div>
-      <textarea id="${id}-prompt" aria-label="${t('自定义提示词')}" name="instructions" maxlength="1000" placeholder="${e(t('例如，保留英文缩写和说话人的语气。'))}"${prefs.instructions ? '' : ' hidden'}>${e(prefs.instructions)}</textarea>
-      <div class="polish-model"><button class="text-button" type="button" data-configure></button></div>
-      <div class="polish-footer">
-        ${active ? `<button type="button" data-stop-polish class="secondary">${t('关闭润色')}</button>` : ''}
+      ${popoverHeading(realtime ? '实时润色' : '全文润色', realtime ? null : '按上下文分段校对最新逐字稿，理顺语句，保留原意和时间戳。')}
+      ${
+        realtime
+          ? `<label class="polish-auto">${e((aiOnboardingCopy[locale] || aiOnboardingCopy.en).polish.auto)}
+        <span class="preference-toggle"><input role="switch" type="checkbox" name="autoPolish"${autoEnabled() ? ' checked' : ''}><span></span></span>
+      </label>`
+          : ''
+      }
+      ${
+        meeting.has_meeting_context
+          ? `<label class="polish-auto">${e(t('将会前背景发送给润色模型'))}
+          <span class="preference-toggle"><input role="switch" type="checkbox" name="useMeetingContext"${active && live.payload.use_meeting_context ? ' checked' : ''}><span></span></span>
+        </label>`
+          : ''
+      }
+      <label class="ui-popover-field"><span>${t('术语库')}</span>${desktopSelect('glossary', prefs.glossary, options)}</label>
+      ${popoverPrompt(prefs.instructions)}
+      <div class="polish-model"></div>
+      <div class="ui-popover-actions">
+        ${active ? `<button type="button" data-stop-polish class="secondary">${t('关闭润色')}</button>` : `<button type="button" data-dismiss class="secondary">${t('取消')}</button>`}
         <button class="modal-action" type="submit"></button>
       </div>`;
-    const service = form.querySelector('[data-configure]');
-    let config, ready;
-    // 保留当前表单、选区及展开状态，只刷新模型相关的控件和提交参数。
-    const refreshModel = () => {
-      config = requestConfig(polishConfig || summaryConfig);
-      const local = config?.provider === 'built-in';
-      ready = config && (!local || modelPaths.has(config.model));
-      const model = ready
-        ? (local ? t('本地模型') : summaryProviderLabel(config.provider)) + ' · ' + config.model
-        : t('选择模型');
-      service.title = model + ' · ' + t('设置');
-      service.innerHTML = `${interfaceIcon(local ? 'laptop' : 'ai')}<span>${e(model)}</span>${interfaceIcon('chevron-right')}`;
-      form.querySelector('[type=submit]').textContent = t(
-        !ready
+    if (realtime) {
+      const auto = form.elements.autoPolish;
+      auto.onchange = () => {
+        try {
+          setAutoEnabled(auto.checked);
+        } catch (error) {
+          auto.checked = autoEnabled();
+          showToast(error.message, undefined, 'error');
+        }
+      };
+    }
+    const picker = mountGenerationModelPicker(form.querySelector('.polish-model'), {
+      active: active && {
+        provider: live.payload.provider,
+        endpoint: live.payload.endpoint || '',
+        model: live.payload.model,
+        format: live.payload.format,
+        keyReference: live.payload.key_reference,
+      },
+      onChange: refreshModel,
+    });
+    function refreshModel() {
+      form.querySelector('.polish-model .save-state')?.remove();
+      const submit = form.querySelector('[type=submit]');
+      submit.disabled = !picker.valid;
+      submit.textContent = t(
+        !modelReady(picker.value)
           ? '配置润色模型'
           : active
             ? '保存'
@@ -548,23 +638,11 @@ const transcriptPolish = (() => {
                 ? '重新生成整理稿'
                 : '生成整理稿',
       );
-    };
-    panel.addEventListener('brevia:polish-model-saved', () => {
-      refreshModel();
-      service.insertAdjacentHTML('afterend', renderSaveState('saved'));
+    }
+    picker.settings.addEventListener('brevia:model-saved', () => {
+      picker.settings.insertAdjacentHTML('afterend', renderSaveState('saved'));
     });
-    const configure = () => {
-      form.querySelector('.save-state')?.remove();
-      openModal('summary-model', service);
-    };
-    service.onclick = configure;
-    form.querySelector('[data-dismiss]').onclick = close;
-    const prompt = form.querySelector('textarea');
-    form.querySelector('[data-polish-prompt]').onclick = (event) => {
-      prompt.hidden = !prompt.hidden;
-      event.currentTarget.setAttribute('aria-expanded', String(!prompt.hidden));
-      if (!prompt.hidden) prompt.focus();
-    };
+    form.querySelectorAll('[data-dismiss]').forEach((button) => (button.onclick = close));
     if (active)
       form.querySelector('[data-stop-polish]').onclick = () => {
         close();
@@ -573,7 +651,7 @@ const transcriptPolish = (() => {
     form.onkeydown = (event) => {
       if (
         event.key === 'Escape' &&
-        form.querySelector('.ui-select-list').hidden &&
+        !form.querySelector('.ui-select-list:not([hidden])') &&
         !event.isComposing
       ) {
         event.preventDefault();
@@ -583,7 +661,9 @@ const transcriptPolish = (() => {
     };
     form.onsubmit = (event) => {
       event.preventDefault();
-      if (!ready) return configure();
+      if (!picker.valid) return;
+      const config = picker.value;
+      if (!modelReady(config)) return picker.configure();
       close();
       if (
         meeting.id !== (realtime ? breviaClient?.state.meeting : currentMeetingDetail)?.id ||
@@ -595,33 +675,16 @@ const transcriptPolish = (() => {
       const instructions = data.get('instructions').trim();
       localStorage.setItem('polish.glossary.' + key, glossary);
       localStorage.setItem('polish.instructions.' + key, instructions);
-      const payload = {
-        meeting_id: meeting.id,
-        workspace_id: meeting.workspace_id || '',
-        glossary,
-        instructions,
-        provider: config.provider,
-        model: config.model,
-        format: config.format,
-        key_reference: config.keyReference,
-        ...(config.endpoint ? { endpoint: config.endpoint } : {}),
-        consent: true,
-      };
+      const payload = polishPayload(meeting, config, { glossary, instructions });
+      if (data.has('useMeetingContext')) payload.use_meeting_context = true;
       if (!realtime) return void generate(payload);
       if (live) {
         live.queue.clear();
+        live.history = [];
+        live.warned = false;
         live.payload = payload;
-      } else live = { payload, queue: new Set() };
+      } else live = { payload, queue: new Set(), history: [] };
       renderToggle();
-    };
-    form.onclick = (event) => {
-      const trigger = form.querySelector('[data-flow-select-toggle]');
-      const list = form.querySelector('.ui-select-list');
-      const choice = event.target.closest('[data-flow-select-choice]');
-      if (choice) return chooseDesktopOption(choice);
-      list.hidden = !event.target.closest('[data-flow-select-toggle]') || !list.hidden;
-      trigger.setAttribute('aria-expanded', String(!list.hidden));
-      fitFlowSelectOptions(list, trigger);
     };
     // 浮窗跟随入口和窗口尺寸变化。实时字幕自动滚动不应打断提示词输入。
     const reposition = () => {
@@ -635,10 +698,9 @@ const transcriptPolish = (() => {
         anchor,
         below >= rect.top ? ['bottom-end', 'bottom-start'] : ['top-end', 'top-start'],
       );
-      fitFlowSelectOptions(
-        form.querySelector('.ui-select-list'),
-        form.querySelector('[data-flow-select-toggle]'),
-      );
+      const list = form.querySelector('.ui-select-list:not([hidden])');
+      if (list)
+        fitFlowSelectOptions(list, list.parentElement.querySelector('[data-flow-select-toggle]'));
     };
     const resize = new ResizeObserver(reposition);
     panel.onbeforetoggle = (event) => {
@@ -662,7 +724,7 @@ const transcriptPolish = (() => {
       reposition();
       for (const node of [anchor, panel, document.documentElement]) resize.observe(node);
     };
-    service.addEventListener('brevia:resume-polish', show);
+    picker.settings.addEventListener('brevia:resume-model-picker', show);
     show();
   }
   renderToggle();
@@ -690,5 +752,14 @@ const transcriptPolish = (() => {
       }
     }
   });
-  return { action, progress, enqueue, stopLive, liveText };
+  return {
+    action,
+    progress,
+    enqueue,
+    stopLive,
+    liveText,
+    autoEnabled,
+    setAutoEnabled,
+    startIfEnabled,
+  };
 })();

@@ -14,7 +14,12 @@ const store = {
 };
 try {
   checkpoint();
-  if (workerData.playback)
+  if (workerData.live) {
+    if (!Number.isSafeInteger(workerData.chunkSeconds) || workerData.chunkSeconds <= 0)
+      throw new Error('Recording chunk size unavailable');
+    store.settings.audio.chunk_seconds = workerData.chunkSeconds;
+  }
+  if (workerData.playback && !workerData.live)
     for (const track of ['mic', 'system']) store.buildPlayback(workerData.mid, track, checkpoint);
   store.buildMixSync(
     workerData.mid,
@@ -23,6 +28,7 @@ try {
       parentPort.postMessage({ progress: ratio });
     },
     checkpoint,
+    workerData.live,
   );
   checkpoint();
   parentPort.postMessage({ done: true });

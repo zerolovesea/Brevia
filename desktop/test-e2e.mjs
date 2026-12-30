@@ -70,6 +70,7 @@ const moduleProbes = [
   ['i18n-runtime.js', 't'],
   ['model-selection.js', 'window.BreviaModelSelection'],
   ['asr-copy.js', 'window.BreviaAsrCopy'],
+  ['summary-rules.js', 'window.BreviaSummaryRules'],
   ['meeting-evidence.js', 'transcriptEvidenceLinks'],
   ['assets/vendor/workspace.min.js', 'window.workspaceIcons'],
   ['ui-components.js', 'escapeHtml'],
@@ -722,7 +723,7 @@ try {
     returnByValue: true,
   });
   check(
-    aiOnboarding.result?.value?.cards === 3 &&
+    aiOnboarding.result?.value?.cards === 4 &&
       aiOnboarding.result?.value?.choices === 0 &&
       aiOnboarding.result?.value?.off === 'off' &&
       aiOnboarding.result?.value?.on === 'auto' &&
@@ -798,6 +799,23 @@ try {
         if(guide.querySelectorAll('dt').length!==3||guide.querySelectorAll('dd').length!==3||guide.textContent.includes('undefined'))errors.push(code+': mode descriptions missing');
         const rows=page.querySelectorAll('.onboarding-ai-row');
         if(!rows[0].querySelector('[name=onboarding-ai-enabled]')||!rows[1].querySelector('[name=onboarding-summary-enabled]')||!(page.querySelector('.onboarding-shared-service').compareDocumentPosition(rows[0])&Node.DOCUMENT_POSITION_FOLLOWING))errors.push(code+': feature order incorrect');
+        const knobs=page.querySelectorAll('.onboarding-ai-feature-head [role=switch] + span');
+        if(knobs.length!==4||[...knobs].some(knob=>knob.offsetWidth<12||knob.offsetHeight<12))errors.push(code+': missing switch thumb');
+        const polish=rows[2].querySelector('[data-onboarding-polish-demo]');
+        const autoPolish=rows[2].querySelector('[name=onboarding-polish-enabled]');
+        if(!polish||!autoPolish||rows[2].querySelector('button')||
+           page.querySelectorAll('[data-configure-ai-summary]').length!==1)errors.push(code+': polish should use the shared service');
+        const sample=aiOnboardingCopy[code].polish;
+        if(polish.querySelector('.onboarding-polish-output p')?.textContent!==sample.live||
+           polish.querySelector('blockquote').textContent!==sample.before||
+           autoPolish.checked!==transcriptPolish.autoEnabled())errors.push(code+': live polish example or preference missing');
+        if(page.querySelector('.onboarding-rail h2')||sections.textContent.includes(t('演示')))errors.push(code+': redundant onboarding labels');
+        const glossary=rows[3].querySelector('[name=onboarding-glossary-enabled]');
+        for(let i=0;i<2;i++){
+          glossary.click();
+          const popup=rows[3].querySelector('.glossary-demo-popup');
+          if(!popup?.offsetHeight||getComputedStyle(popup).opacity!=='1')errors.push(code+': glossary example is blank');
+        }
         summary.checked=true;
         summary.dispatchEvent(new Event('change',{bubbles:true}));
         const enabled=page.querySelector('[name=onboarding-ai-enabled]');
@@ -837,6 +855,10 @@ try {
                 (stage === 2 && minutes.dataset.stage !== 'saved'))
               errors.push([code, mode, stage, demo.dataset.mode, demo.dataset.stage, minutes.dataset.stage]);
             if(mode==='auto'&&demo.querySelector('[data-demo-add]'))errors.push(code+': auto mode requires acceptance');
+            for(const preview of sections.querySelectorAll('.onboarding-ai-frame,.onboarding-preview-paper,.onboarding-demo-stack')){
+              if(!preview.clientHeight||preview.scrollHeight>preview.clientHeight+1||preview.scrollWidth>preview.clientWidth+1)
+                errors.push(code+'/'+mode+': clipped preview '+preview.className);
+            }
             const bounds=footer.getBoundingClientRect();
             if(bounds.bottom>innerHeight+1||bounds.top<0||Math.abs(bounds.top-initial.top)>1)errors.push(code+'/'+mode+'/'+stage+': footer moved or clipped');
             if(page.querySelector('.onboarding-page-content').scrollHeight>page.querySelector('.onboarding-page-content').clientHeight+1)errors.push(code+'/'+mode+': outer page overflow');
@@ -1175,13 +1197,14 @@ try {
     '快速连续导航必须到达最后一个目标，且只保留一个活动页面',
   );
   const aiOptions = await client.send('Runtime.evaluate', {
-    expression: `(async () => { const page = document.querySelector('.onboarding-ai-setup-page'); const enabled = page.querySelector('[name="onboarding-ai-enabled"]'); enabled.checked=true; enabled.dispatchEvent(new Event('change',{bubbles:true})); const choices = [...page.querySelectorAll('[data-flow-select-choice="onboarding-ai-proactivity"]')]; const options = choices.map(option => option.dataset.value); choices[0].click(); choices[0].focus(); choices[0].dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true})); const keyboard = page.querySelector('[name="onboarding-ai-proactivity"]').value === 'assist' && choices[1].getAttribute('aria-checked') === 'true'; const icons = page.querySelectorAll('.onboarding-ai-icon svg').length; const toggle = page.querySelector('[name="onboarding-summary-enabled"]'); toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true })); const disabled = [...page.querySelectorAll('[name="onboarding-ai-way"]')].every(option=>!option.disabled) && !page.querySelector('[data-configure-ai-summary]').disabled; await finishAiOnboarding(); const saved = await window.brevia.summary.config.get(); const notes = await window.brevia.aiAssist.config.get(); return { options, icons, keyboard, disabled, saved: saved.enabled, shared: saved.provider===notes.provider && JSON.stringify(saved.providers)===JSON.stringify(notes.providers) }; })()`,
+    expression: `(async () => { const page = document.querySelector('.onboarding-ai-setup-page'); const enabled = page.querySelector('[name="onboarding-ai-enabled"]'); enabled.checked=true; enabled.dispatchEvent(new Event('change',{bubbles:true})); const choices = [...page.querySelectorAll('[data-flow-select-choice="onboarding-ai-proactivity"]')]; const options = choices.map(option => option.dataset.value); choices[0].click(); choices[0].focus(); choices[0].dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight',bubbles:true})); const keyboard = page.querySelector('[name="onboarding-ai-proactivity"]').value === 'assist' && choices[1].getAttribute('aria-checked') === 'true'; const icons = page.querySelectorAll('.onboarding-ai-icon svg').length; const toggle = page.querySelector('[name="onboarding-summary-enabled"]'); toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true })); const disabled = [...page.querySelectorAll('[name="onboarding-ai-way"]')].every(option=>!option.disabled) && !page.querySelector('[data-configure-ai-summary]').disabled; const polish=page.querySelector('[name="onboarding-polish-enabled"]'); const off=!polish.checked; polish.click(); await finishAiOnboarding(); const auto=off && transcriptPolish.autoEnabled(); transcriptPolish.setAutoEnabled(false); const saved = await window.brevia.summary.config.get(); const notes = await window.brevia.aiAssist.config.get(); return { options, icons, keyboard, disabled, auto, saved: saved.enabled, shared: saved.provider===notes.provider && JSON.stringify(saved.providers)===JSON.stringify(notes.providers) }; })()`,
     awaitPromise: true,
     returnByValue: true,
   });
   check(
     JSON.stringify(aiOptions.result?.value?.options) === '["quiet","assist","auto"]' &&
-      aiOptions.result?.value?.icons === 3 &&
+      aiOptions.result?.value?.icons === 4 &&
+      aiOptions.result?.value?.auto &&
       aiOptions.result?.value?.keyboard &&
       aiOptions.result?.value?.disabled &&
       aiOptions.result?.value?.saved === false &&
@@ -1453,10 +1476,14 @@ try {
       let groupToggle=group?.querySelector('.sidebar-workspace-toggle'),groupMeetings=group?.querySelector('.sidebar-workspace-meetings');
       if(!groupToggle||!groupMeetings||groupToggle.getAttribute('aria-expanded')!=='true'||groupMeetings.hidden)errors.push('workspace tree initially collapsed or missing');
       else {
-        groupToggle.click();await new Promise(resolve=>setTimeout(resolve,50));
+        groupToggle.click();
+        if(!groupMeetings.inert||(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!groupMeetings.getAnimations().length))errors.push('workspace collapse did not animate or disable selection');
+        await Promise.all(groupMeetings.getAnimations().map(a=>a.finished));
         groupToggle=meetingList.querySelector('.sidebar-workspace-toggle');groupMeetings=meetingList.querySelector('.sidebar-workspace-meetings');
         if(groupToggle.getAttribute('aria-expanded')!=='false'||!groupMeetings.hidden)errors.push('workspace tree does not collapse');
-        groupToggle.click();await new Promise(resolve=>setTimeout(resolve,50));
+        groupToggle.click();
+        if(groupMeetings.inert||(!matchMedia('(prefers-reduced-motion: reduce)').matches&&!groupMeetings.getAnimations().length))errors.push('workspace expand did not animate');
+        await Promise.all(groupMeetings.getAnimations().map(a=>a.finished));
         groupToggle=meetingList.querySelector('.sidebar-workspace-toggle');groupMeetings=meetingList.querySelector('.sidebar-workspace-meetings');
         if(groupToggle.getAttribute('aria-expanded')!=='true'||groupMeetings.hidden)errors.push('workspace tree does not expand');
       }
@@ -1474,7 +1501,11 @@ try {
       const currentRow=meetingList.querySelector('[data-meeting-id="'+CSS.escape(meeting.id)+'"]');
       if(!currentRow||currentRow.getAttribute('aria-current')!=='page')errors.push('open meeting missing current navigation state');
       const toggle=document.querySelector('#library-toggle'),left=workspace.getBoundingClientRect().left;
-      // 等待网格和侧栏自身的过渡完成。忙碌的渲染进程可能推迟首帧。
+      // 展开和收起各只提交一次工作区宽度。动效不应引发正文逐帧重新排版。
+      const widths=new Set();
+      const observeWidth=new ResizeObserver(([entry])=>widths.add(Math.round(entry.contentRect.width)));
+      observeWidth.observe(workspace);
+      await new Promise(requestAnimationFrame);
       const waitForLibraryLayout=()=>Promise.all(
         [document.querySelector('.app-shell'),library].flatMap(element=>
           element.getAnimations().filter(animation=>animation instanceof CSSTransition).map(animation=>animation.finished)
@@ -1484,6 +1515,9 @@ try {
       if(toggle.getAttribute('aria-expanded')!=='false'||getComputedStyle(library).visibility!=='hidden'||Math.abs(library.getBoundingClientRect().width)>1||workspace.getBoundingClientRect().left>=left||Math.abs(workspace.getBoundingClientRect().left-52)>1||activeView!=='detail')errors.push('library toggle did not expand current workspace');
       shortcut.click();await waitForSearch();await waitForLibraryLayout();
       if(toggle.getAttribute('aria-expanded')!=='true'||getComputedStyle(library).visibility!=='visible'||Math.abs(library.getBoundingClientRect().width-(innerWidth<=1050?240:260))>1||activeView!=='detail')errors.push('search did not restore library beside document');
+      await new Promise(requestAnimationFrame);
+      observeWidth.disconnect();
+      if(widths.size>2)errors.push('sidebar animation repeatedly resized the workspace');
       const wasActive=meetingActive;
       meetingActive=true;await showView('live');
       const notes=currentNotesMarkdown(),liveEditor=liveNotesEditor;
@@ -1833,16 +1867,24 @@ try {
     await openModal('ai-features');
     { const enabled=settingsModal.querySelector('[data-summary-enabled]'); enabled.click(); await settled(()=>!enabled.disabled); }
     const summaryOnly = summaryConfig.enabled && !aiAssistConfig.enabled;
+    const strategy=()=>settingsModal.querySelector('[name=summary-strategy]');
+    const defaultStrategy=strategy().value==='whole';
+    strategy().previousElementSibling.click();
+    settingsModal.querySelector('[data-flow-select-choice=summary-strategy][data-value=segmented]').click();
+    const dirtyStrategy=strategy().value==='segmented' && settingsModal.querySelector('[data-save-state=dirty]');
     const summarySavedInPlace=await saveInPlace('summary-model');
+    await loadSummaryConfig();
     await openModal('ai-assist');
     const restored = !settingsModal.querySelector('[data-ai-settings-enabled]').checked
-      && settingsModal.querySelector('[name="proactivity"][value="auto"]').checked;
+      && settingsModal.querySelector('[name="proactivity"][value="auto"]').checked && !strategy();
     await openModal('ai-features');
+    const strategySaved=defaultStrategy && !!dirtyStrategy && strategy().value==='segmented'
+      && summaryRequestConfig().strategy==='segmented' && !requestConfig(aiAssistConfig)?.strategy;
     { const enabled=settingsModal.querySelector('[data-summary-enabled]'); enabled.click(); await settled(()=>!enabled.disabled); }
     await openModal('ai-assist');
     settingsModal.querySelector('[data-ai-settings-enabled]').click();
     const enabledSavedInPlace=await saveInPlace('ai-assist');
-    const independent = summaryOnly && restored && !(await window.brevia.summary.config.get()).enabled
+    const independent = summaryOnly && strategySaved && restored && !(await window.brevia.summary.config.get()).enabled
       && (await window.brevia.aiAssist.config.get()).enabled;
     let dismissible=true;
     for (const close of ['button','backdrop','escape']) {
@@ -2327,6 +2369,26 @@ try {
       if(Date.now()>mediaDeadline) throw Error('example WAV metadata did not load');
       await new Promise(r=>setTimeout(r,25));
     }
+    const marker = document.querySelector('[data-player-marker="summary"][data-start-ms="5016"]');
+    if (!marker?.checkVisibility()) throw Error('example summary marker missing');
+    marker.focus();
+    marker.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+    if (document.activeElement !== marker.nextElementSibling) throw Error('timeline keyboard navigation failed');
+    marker.click();
+    if (!playerAudio.paused || Math.abs(playerAudio.currentTime - 5.016) > .01)
+      throw Error('timeline marker did not preserve the paused position');
+    appActions.updatePlaybackMarkers([{startMs:5016,summary:'交付测试版'},{startMs:5090,notes:'确认时间'}]);
+    const cluster = document.querySelector('[data-marker-group]');
+    if (!cluster || cluster.dataset.playerMarker !== 'both') throw Error('nearby timeline markers did not merge');
+    cluster.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+    await new Promise(r=>setTimeout(r,150));
+    const menu = document.querySelector('.marker-menu:popover-open');
+    const entries = menu?.querySelectorAll('[data-marker-time]');
+    if (entries?.length !== 2 || !menu.textContent.includes('00:05.090')) throw Error('timeline hover did not reveal precise times');
+    entries[1].click();
+    if (menu.matches(':popover-open') || !playerAudio.paused || Math.abs(playerAudio.currentTime - 5.090) > .01)
+      throw Error('timeline group did not seek to the selected quote');
+    renderMeetingDetail();
     const branches = [...document.querySelectorAll('brevia-cause-tree .evidence-claim')];
     if (branches.length !== 2 || !branches[0].checkVisibility()) throw Error('first-run tree missing');
     branches[0].querySelector('summary').click();
@@ -2518,6 +2580,11 @@ try {
     if(!aiSuggestionRoot().querySelector('.ai-suggestion-card'))throw Error('topic badge did not restore the card');
     await acceptAiSuggestion(latestAiSuggestion.text);
     if(!(await window.brevia.meeting.get({meeting_id:meeting.id})).notes.includes('## 本周试点范围'))throw Error('topic is not saved as a heading');
+    const topic=liveNotesRoot.querySelector('.notes-editor h2[data-ai-note]');
+    if(topic?.textContent!=='本周试点范围'||liveNotesRoot.querySelectorAll('.notes-editor [data-ai-note]').length!==1)
+      throw Error('AI note origin missing or applied to personal notes');
+    if(getComputedStyle(topic,'::before').content==='none'||currentNotesMarkdown().includes('data-ai-note'))
+      throw Error('AI note marker must be visual only');
     const richMode=liveNotesEditor.getMode();
     const multiline='第一行\\n第二行\\n第三行'+'长内容'.repeat(40);
     aiSuggestionQueue=Array.from({length:6},(_,i)=>({...claim,id:'multi-'+i,text:'第'+i+'条'}));
@@ -2596,10 +2663,33 @@ try {
     const extraCauses=['测试环境已经就绪','依赖版本已经锁定','回滚流程已经确认'].map((text,i)=>({...cause,id:'check-extra-'+i,text,line:'- '+text}));
     const newline=String.fromCharCode(10);
     const markdown=['# 试点评审','## 交付准备',cause.line,...extraCauses.map(c=>c.line),...Array(6).fill('开发团队确认设计稿已完成，周四交付测试版本。保留会议原话，便于后续核对交付范围与负责人。'),'## 内部验收',acceptance.line,...Array(6).fill('产品和研发共同核对测试范围，记录未解决的问题；在完成内部验收后，确认是否进入下一步发布。'),'## 发布计划',release.line,...Array(6).fill('先进行小范围验证，再根据反馈调整发布安排。每个结论保留来源，原话发生变化时重新核对。')].join(newline+newline);
-    applyBackendDetail({...meeting,summary:{data:{markdown,claims:[claim,cause,...extraCauses,acceptance,release,orphan]}}});
+    const note = {...claim,id:'check-note',text:'已采纳的笔记',sources:[source,{...source,start_ms:0,seekable:false}]};
+    applyBackendDetail({...meeting,accepted_claims:[note],summary:{data:{markdown,claims:[claim,cause,...extraCauses,acceptance,release,orphan]}}});
     uiData.detail.refinedMode='timestamps';renderMeetingDetail();
     await showView('detail');
     openReviewDocument('summary');
+    // 详情页显示后，ResizeObserver 才能按实际轨道宽度排布刻度。
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const markers = [...document.querySelectorAll('[data-player-marker]')];
+    const marker = markers[0];
+    if (markers.length !== 1 || marker.dataset.playerMarker !== 'both' ||
+        !marker.ariaLabel.includes(note.text) || !marker.ariaLabel.includes(claim.text))
+      throw Error('duplicate or unseekable evidence on timeline');
+    const markerBox = marker.getBoundingClientRect();
+    const track = progress.getBoundingClientRect();
+    const x = markerBox.left + markerBox.width/2;
+    if (document.elementFromPoint(x,track.top+track.height/2) !== marker)
+      throw Error('timeline marker unreachable on track');
+    marker.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+    await new Promise(r=>setTimeout(r,150));
+    const preview = document.querySelector('.page-tooltip.playback-preview:not([hidden])');
+    if(!preview?.querySelector('.marker-summary')?.textContent.includes(claim.text) ||
+       !preview.querySelector('.marker-notes')?.textContent.includes(note.text) ||
+       preview.querySelector('time').textContent !== formatMeetingTime(source.start_ms) ||
+       preview.getBoundingClientRect().bottom > markerBox.top)
+      throw Error('timeline hover lost its source, timestamp or position');
+    marker.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}));
+    if (!preview.hidden) throw Error('timeline preview did not close');
     const find = key => document.querySelector('[data-evidence-id="'+key+'"]');
     const quotes = find(claim.id).closest('.evidence-document');
     if (!quotes || quotes.open || !document.querySelector('.evidence-notebook > .summary-document .summary-reading-section')?.checkVisibility()) throw Error('summary text and citations are not independently readable');
@@ -2636,16 +2726,29 @@ try {
       if(scope==='summary' && Math.abs(b.width-Math.max(290,(a.width+b.width)*0.36))>2)throw Error('cause analysis must use the narrower column');
       if(rail.querySelectorAll('brevia-cause-tree').length!==1||rail.querySelectorAll('.cause-tree-spine').length!==1)throw Error('disconnected cause trees');
     }
-    const toggle=document.querySelector('.cause-toggle'),tree=document.querySelector('.detail-cause-rail');
-    if(!toggle.checkVisibility())throw Error('missing cause toggle');
-    toggle.click();await settle();
-    if(tree.checkVisibility()||toggle.getAttribute('aria-expanded')!=='false')throw Error('cause rail failed to collapse');
-    toggle.click();await settle();
-    if(!tree.checkVisibility()||toggle.getAttribute('aria-expanded')!=='true')throw Error('cause rail failed to reopen');
+    if(document.querySelector('.window-bar .cause-toggle'))throw Error('window chrome still contains cause control');
     const body=document.querySelector('.summary-body');
+    const jump=document.querySelector('.detail-cause-rail [data-cause-jump]');
+    const topics=document.querySelectorAll('.detail-cause-rail .cause-tree-topic');
+    if(!jump||jump.options.length!==topics.length+1)throw Error('missing topic menu');
+    const previousTop=body.scrollTop;
+    jump.selectedIndex=topics.length;
+    jump.dispatchEvent(new Event('change',{bubbles:true}));await settle();
+    if(!topics[topics.length-1].contains(document.activeElement)||jump.selectedIndex!==0||body.scrollTop!==previousTop)
+      throw Error('topic jump must focus its own topic without moving the summary');
+    const scroller=document.querySelector('.detail-cause-scroll');
+    scroller.scrollTop=76;
+    await settle();
+    const heading=jump.closest('.cause-tree-heading').getBoundingClientRect();
+    if(!scroller.scrollTop || Math.abs(heading.top-scroller.getBoundingClientRect().top)>1)
+      throw Error('scrolled causes leak above the sticky topic menu');
+    scroller.scrollTop=0;
     const chapter=body.querySelector('[data-summary-section="2"]');
     body.scrollTop=chapter.offsetTop;chapter.scrollIntoView({block:'start'});await settle();
     if(!document.querySelector('[data-cause-section="2"].is-reading'))throw Error('summary scrolling does not follow chapter');
+    const activeTopic=document.querySelector('[data-cause-section="2"].is-reading');
+    if(activeTopic.getBoundingClientRect().top<jump.closest('.cause-tree-heading').getBoundingClientRect().bottom-1)
+      throw Error('active cause must remain below the sticky topic menu');
     document.querySelector('[data-summary-section-link="1"]').click();await settle();
     if(document.activeElement?.dataset.summarySection!=='1'||!document.querySelector('[data-cause-section="1"].is-reading'))throw Error('cause chapter does not focus summary');
     const find=()=>document.querySelector('[data-evidence-id="check-cause"]');
@@ -2708,7 +2811,7 @@ try {
     const firstRow='| 产品团队 | 核对验收范围 [00:04] |';
     const secondRow='| 研发团队 | 完成测试版本 [00:05] |';
     const claim=(id,line,text)=>({id,kind:'decision',section:'交付安排',line,text,original_text:text,sources:[source],source_chars:source.text.length,status:'supported'});
-    const claims=[claim('inline-list',list,'周四交付测试版本。'),claim('inline-table-first',firstRow,'产品团队核对验收范围'),claim('inline-table-second',secondRow,'研发团队完成测试版本')];
+    const claims=[{...claim('inline-list',list,'周四交付测试版本。'),sources:[source,{...source,text:'确认测试范围。'}]},claim('inline-table-first',firstRow,'产品团队核对验收范围'),claim('inline-table-second',secondRow,'研发团队完成测试版本')];
     const code=String.fromCharCode(96);
     const markdown=['# 交付安排',list,'| 负责人 | 工作 |','| --- | --- |',firstRow,secondRow,'','[待确认] '+code+'[00:06]'+code+' [00:07](https://example.com/recording)'].join(String.fromCharCode(10));
     applyBackendDetail({...meeting,summary:{data:{markdown,claims}}});
@@ -2727,9 +2830,20 @@ try {
     if(!notebook.textContent.includes('[待确认]')||notebook.querySelector('a [data-summary-seek],code [data-summary-seek]'))throw Error('普通正文或链接被播放按钮破坏');
     if(item.querySelector('.evidence-quotes'))throw Error('折叠引用提前挂载了原文');
     const initialTime=playerAudio.currentTime;
+    const body=notebook.closest('.summary-body');
+    const layout=()=>[notebook.offsetHeight,notebook.querySelector('table').offsetTop,body.scrollHeight,body.scrollTop].join();
+    const before=layout();
     item.querySelector('summary').click();
     if(playerAudio.currentTime!==initialTime)throw Error('展开引用改变播放位置');
     if(!item.open||!item.querySelector('.evidence-quotes').textContent.includes(source.text))throw Error('行内引用未展开对应原话');
+    await new Promise(resolve=>setTimeout(resolve,80));
+    const popup=item.querySelector('.evidence-quotes:popover-open');
+    if(!popup||!popup.offsetWidth||before!==layout())throw Error('引用浮层改变了正文排版或滚动位置');
+    const waves=[...popup.querySelectorAll('.quote-playback')];
+    if(popup.querySelector('[data-locate-evidence]')||waves.length!==2||waves[0].offsetWidth!==waves[1].offsetWidth||
+      waves[0].offsetLeft!==waves[1].offsetLeft)throw Error('原文浮层应移除逐字稿导航并对齐每段波形');
+    popup.querySelector('.quote-close').click();
+    if(item.open||popup.matches(':popover-open')||before!==layout())throw Error('关闭引用时正文位置未保留');
     const deadline=Date.now()+6000;
     while(playerAudio.readyState<1){if(Date.now()>deadline)throw Error('样例录音元数据未加载');await new Promise(r=>setTimeout(r,25));}
     playerAudio.pause();times[0].click();
@@ -2737,6 +2851,31 @@ try {
     if(playerAudio.currentTime<1.9||playerAudio.currentTime>2.8)throw Error('纪要时间戳跳转位置错误：'+playerAudio.currentTime);
     playerAudio.pause();
   })()`);
+  // 真鼠标会在 summary 的默认点击动作之前触发浏览器的浮层关闭逻辑。
+  const quoteTrigger = await correctionEvaluate(`(() => {
+    const rect=document.querySelector('[data-evidence-id="inline-list"] > summary').getBoundingClientRect();
+    return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+  })()`);
+  for (const expected of [true, false]) {
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await client.send('Input.dispatchMouseEvent', {
+        type,
+        ...quoteTrigger,
+        button: 'left',
+        clickCount: 1,
+      });
+    // 浮层由 details 的异步 toggle 事件挂载，繁忙时可能晚于下一次绘制。
+    const settled = await correctionEvaluate(`(async()=>{
+      const card=document.querySelector('[data-evidence-id="inline-list"]');
+      const deadline=Date.now()+1500;
+      do {
+        await new Promise(r=>requestAnimationFrame(r));
+        if(card.open===${expected} && !!card.querySelector('.evidence-quotes:popover-open')===${expected})return true;
+      } while(Date.now()<deadline);
+      return false;
+    })()`);
+    check(settled, expected ? '点击纪要引用应展开原文浮层' : '再次点击同一纪要引用应收起原文浮层');
+  }
   await captureCorrection('summary-inline-citations');
   await correctionEvaluate(`(async()=>{
     const meeting=currentMeetingDetail;
@@ -2775,10 +2914,21 @@ try {
       openReviewDocument(tab);
       await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
       const reading=document.querySelector('.final-transcript'),panel=reading.querySelector('[data-detail-panel="'+tab+'"]');
-      if(!reading.querySelector('.detail-cause-empty'))throw Error(tab+'：缺少原因图空态');
       if(reading.querySelector('[data-evidence-id]'))throw Error(tab+'：空态仍显示旧版原因');
-      if(reading.querySelector('.detail-cause-rail').checkVisibility()||document.querySelector('.cause-toggle').checkVisibility())throw Error(tab+'：空原因树占用阅读区');
+      if(reading.querySelector('.detail-cause-rail')||reading.classList.contains('has-cause-rail')||
+        (tab==='summary'&&panel.clientWidth<reading.clientWidth-2)||document.querySelector('.window-bar .cause-toggle'))throw Error(tab+'：空原因树占用阅读区');
     }
+    uiData.detail.refineState='refining';
+    renderMeetingDetail();
+    const bar=document.querySelector('#detail-view .detail-content-toolbar');
+    const spinner=bar.querySelector('.refine-state .loading-spinner'), label=spinner?.nextElementSibling;
+    const center=node=>{const rect=node.getBoundingClientRect();return rect.top+rect.height/2;};
+    if(!spinner?.checkVisibility() || !label?.checkVisibility() ||
+      [spinner,label].some(node=>Math.abs(center(node)-center(bar))>1) ||
+      label.offsetLeft-spinner.offsetLeft-spinner.offsetWidth<3)
+      throw Error('逐字稿精修进度与工具栏未对齐');
+    uiData.detail.refineState='idle';
+    renderMeetingDetail();
   })()`);
   await captureCorrection('transcript-without-cause-rail');
   // 三个内容页共享导航和操作栏；坐标比较防止入口再次漂移。
@@ -3061,7 +3211,19 @@ try {
     const unique = uiData.meetings.filter(m => m.id === meeting.id).length === 1;
     await document.querySelector('#mobile-nav').onclick();
     const deviceFromLive = activeView === 'settings' && meetingActive && !miniMeeting.hidden && miniTitle.textContent === meeting.title;
-    closeModal(); await showView('live');
+    const back=document.querySelector('#return-live');
+    const caption=liveSegments.get('mobile-initial');
+    const inSettings=back.checkVisibility() && back.getAttribute('aria-label').includes(meeting.title);
+    back.click();
+    await pageTransition;
+    const cameBack=inSettings && activeView==='live' && settingsModal.hidden && back.hidden;
+    await showView('home');
+    const sidebarRow=meetingList.querySelector('[data-meeting-id="'+meeting.id+'"]');
+    sidebarRow?.click();
+    await pageTransition;
+    const sidebarReturn=!!sidebarRow && activeView==='live' && miniMeeting.hidden && back.hidden &&
+      sidebarRow.getAttribute('aria-current')==='page' && liveSegments.get('mobile-initial')===caption &&
+      breviaClient.state.meeting.id===meeting.id && meetingActive;
     minimizeMeeting(); await showView('home');
     if(taskCards.classList.contains('is-collapsed'))document.querySelector('[data-task-summary]').click();
     const miniDiagnostic={title:miniTitle.textContent,hidden:miniMeeting.hidden,source:!!miniMeeting.querySelector('.mobile-source-tag'),position:getComputedStyle(taskCards).position,task:taskCards.getBoundingClientRect().toJSON(),mini:miniMeeting.getBoundingClientRect().toJSON(),sidebar:document.querySelector('.sidebar').getBoundingClientRect().toJSON(),view:activeView};
@@ -3091,14 +3253,14 @@ try {
     for (let i = 0; i < 60 && pairing.open; i++) await new Promise(resolve => setTimeout(resolve, 50));
     const pairingClosed = preview.hidden && !pairing.open && !settingsModal.hidden;
     closeModal();
-    return {live, source, unique, mini, restored, dialog: deviceFromLive && dialog && closing && retained && inlinePairing && pairingClosed,miniDiagnostic};
+    return {live, source, unique, mini, restored, cameBack, sidebarReturn, dialog: deviceFromLive && dialog && closing && retained && inlinePairing && pairingClosed,miniDiagnostic};
 
   })()`,
     awaitPromise: true,
     returnByValue: true,
   });
   check(
-    ['live', 'source', 'unique', 'mini', 'restored', 'dialog'].every(
+    ['live', 'source', 'unique', 'mini', 'restored', 'cameBack', 'sidebarReturn', 'dialog'].every(
       (key) => mobileLive.result?.value?.[key] === true,
     ),
     `手机会议桌面联动：${JSON.stringify(mobileLive)}`,
@@ -3150,6 +3312,13 @@ try {
           else if(kind==='setup') await openOnboardingSetup();
           else if(kind==='ai') openOnboardingAi();
           else openOnboardingMobile();
+          const pane=onboardingPage.querySelector('.onboarding-page-content');
+          if(pane.querySelector('.onboarding-intro, .onboarding-privacy-hint, .onboarding-page-copy p, .onboarding-folder-row small:not([data-storage-path])'))
+            errors.push(code+'/'+kind+': redundant onboarding descriptions');
+          if(kind==='language' && (pane.querySelector('.language-picker').getAttribute('aria-labelledby')!==pane.querySelector('h1').id ||
+             pane.querySelector('[type=submit]').textContent.trim()!==onboardingLanguageCopy[code][1])) errors.push(code+': language picker labels');
+          if(kind==='ai' && code==='zh' && pane.querySelector('.onboarding-ai-feature-desc').textContent!=='主动发现讨论中的决定与待办并记录。')
+            errors.push('AI 笔记说明未更新');
           if(kind==='permissions') {
             const section=onboardingPage.querySelector('[data-onboarding-permissions]');
             const actions=section.querySelectorAll('button');
@@ -3157,6 +3326,8 @@ try {
             if(!section.querySelector('[data-request-onboarding-permission="microphone"][data-permission-settings]')) errors.push(code+': denied microphone recovery missing');
           }
           if(kind==='phone') {
+            if(pane.querySelector('.onboarding-actions').getBoundingClientRect().bottom>pane.getBoundingClientRect().bottom+1)
+              errors.push(code+': phone actions clipped');
             for(const qr of onboardingPage.querySelectorAll('.mobile-install-qr img')) {
               await qr.decode();
               if(!qr.naturalWidth) errors.push(code+': download QR missing');
@@ -3846,8 +4017,51 @@ try {
       const refined=Array.from({length:9},(_,index)=>({...meeting.segments[0],id:index===0?meeting.segments[0].id:'refined-'+index,version:'postprocess',speaker:'spk-'+(index+1),speaker_name:null,text:'精修内容 '+index}));
       const named={id:'spk-1',name:'参会人'};
       applyBackendDetail({...meeting,speakers:[named],transcript_revision:0,transcript_model_id:'funasr-nano-mlx',current_segments:refined,segments:[...raw,...refined]});
+      const api=window.brevia.meeting,readHistory=api.transcriptHistory,removeHistory=api.deleteTranscriptVersion;
+      const actualHistory=await readHistory({meeting_id:meeting.id});
+      if(!Array.isArray(actualHistory.revisions) || !actualHistory.dates)throw Error('history bridge unavailable');
+      try {
+        let removed;
+        api.transcriptHistory=async ({revision})=>revision==null?{revisions:[2,1,0].filter(n=>n!==removed),dates:{1:'2026-11-04T08:35:00Z',2:'2026-11-05T08:15:00Z'}}:[{...refined[0],text:'Earlier revision',start_ms:2510,end_ms:3970}];
+        api.deleteTranscriptVersion=async ({meeting_id,revision})=>{if(meeting_id!==meeting.id)throw Error('wrong meeting');removed=revision;};
+        applyBackendDetail({...meeting,speakers:[named],transcript_revision:2,transcript_model_id:'funasr-nano-mlx',current_segments:refined,segments:[...raw,...refined]});
+        const openHistory=async()=>{
+          const trigger=detail.querySelector('[data-transcript-history]');
+          if(trigger.textContent.trim())throw Error('history icon cannot display a version label');
+          trigger.click();await new Promise(requestAnimationFrame);
+          return trigger.nextElementSibling;
+        };
+        let popover=await openHistory();
+        const versionDate=key=>popover.querySelector('[data-transcript-version="'+key+'"] time');
+        if(popover.textContent.includes('只读') || !versionDate('original') || versionDate('archive-0') || versionDate('archive-1')?.dateTime!=='2026-11-04T08:35:00Z' || versionDate('refined')?.dateTime!=='2026-11-05T08:15:00Z') throw Error('wrong historical dates');
+        if(popover.querySelectorAll('[data-delete-transcript-version]').length!==2||popover.querySelector('[data-delete-transcript-version="2"]'))throw Error('incorrect history deletion targets');
+        popover.querySelector('[data-transcript-version="archive-1"]').click();
+        await new Promise(requestAnimationFrame);
+        if(!detail.querySelector('.transcript-body').textContent.includes('Earlier revision')||detail.querySelector('[data-edit-transcript],[data-open-correction="transcript"],[data-refine-more]'))throw Error('archive not read-only');
+        popover=await openHistory();
+        const selected=popover.querySelector('[aria-checked=true]');
+        if(selected.dataset.transcriptVersion!=='archive-1')throw Error('selected version lost');
+        selected.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+        if(document.activeElement.dataset.deleteTranscriptVersion!=='1')throw Error('deletion not keyboard reachable');
+        const erase=document.activeElement;
+        const hold=(type)=>erase.dispatchEvent(new KeyboardEvent(type,{key:' ',bubbles:true,cancelable:true}));
+        erase.click();hold('keydown');hold('keyup');
+        await new Promise(requestAnimationFrame);
+        if(removed!=null||uiData.detail.transcriptVersion!=='archive'||!popover.matches(':popover-open'))throw Error('short press changed the selected version');
+        hold('keydown');
+        await new Promise(resolve=>setTimeout(resolve,1450));
+        hold('keyup');
+        if(removed!==1||uiData.detail.transcriptVersion!=='refined'||(await openHistory()).querySelector('[data-transcript-version="archive-1"]'))throw Error('deleting selected history must restore latest');
+        detail.querySelector('#transcript-history').hidePopover();
+      } finally {
+        api.transcriptHistory=readHistory;api.deleteTranscriptVersion=removeHistory;
+        applyBackendDetail({...meeting,speakers:[named],transcript_revision:0,transcript_model_id:'funasr-nano-mlx',current_segments:refined,segments:[...raw,...refined]});
+      }
       const roster=()=>[...detail.querySelectorAll('.summary-participant-list [data-speaker-menu]')];
       if(roster().length!==9 || roster()[0].textContent!=='参会人'||!roster().at(-1).textContent.includes('9'))throw Error('latest transcript lost unregistered participants or included obsolete speakers');
+      const history=detail.querySelector('[data-transcript-history]');
+      history.click();
+      if(!history.nextElementSibling.matches(':popover-open')||!history.nextElementSibling.querySelector('[data-transcript-version="refined"][aria-checked=true]'))throw Error('transcript history did not open on current version');
       detail.querySelector('[data-transcript-version="original"]').click();
       const rawAvailable=!detail.querySelector('[data-transcript-version="original"]').disabled && uiData.detail.transcriptVersion==='original' && detail.querySelector('.transcript-body').textContent.includes('原始稿切换测试');
       const rawRows=detail.querySelectorAll('.transcript-body .segment');
@@ -3866,6 +4080,11 @@ try {
       await waitForTools(lastRow);
       if(firstRow.querySelector('[data-segment-actions]') || lastRow.querySelector('[data-segment-tool="speaker"],[data-segment-tool="profile"]'))throw Error('offscreen tools retained or historical actions became writable');
       const rawBody=detail.querySelector('.transcript-body'),rawTop=rawBody.scrollTop;
+      const thumb=()=>getComputedStyle(rawBody,'::-webkit-scrollbar-thumb').backgroundColor;
+      const readingWidth=rawBody.clientWidth,transparent='rgba(0, 0, 0, 0)';
+      if(!rawBody.hasAttribute('data-scrolling')||thumb()===transparent)throw Error('scrolling should reveal the transcript thumb');
+      await new Promise(resolve=>setTimeout(resolve,720));
+      if(rawBody.hasAttribute('data-scrolling')||thumb()!==transparent||readingWidth!==rawBody.clientWidth)throw Error('idle transcript scrollbar should disappear without reflow');
       detail.querySelector('[data-detail-tab="notes"]').click();
       await new Promise(requestAnimationFrame);
       detail.querySelector('[data-detail-tab="transcript"]').click();
@@ -3879,8 +4098,38 @@ try {
       if(segmentInfoFor(meeting.id,raw[0].id)?.text!==raw[0].text || detailSegmentFor(meeting.id,raw[0].id,true)?.speaker!==raw[0].speaker)throw Error('overlapping segment IDs resolve to the wrong version');
       detail.querySelector('[data-transcript-version="refined"]').click();
       if(roster().length!==9 || segmentInfoFor(meeting.id,refined[0].id)?.text!==refined[0].text)throw Error('refined transcript did not restore participants and current text');
+      // 长稿的索引覆盖全文，但切换、检索和定位都不应要求全页同时参与布局。
+      const longRows=Array.from({length:360},(_,i)=>({...refined[0],id:'long-'+i,start_ms:null,end_ms:null,text:'定位第'+i+'句 '+('一段长度不固定的测试字幕。'.repeat(i%7+1))}));
+      const longMeeting={...meeting,transcript_revision:0,transcript_model_id:'funasr-nano-mlx',current_segments:longRows,segments:longRows};
+      applyBackendDetail(longMeeting);
+      const longBody=()=>detail.querySelector('.transcript-body');
+      const targetRow=()=>longBody().querySelector('[data-segment-id="long-300"]');
+      const targetOffset=()=>targetRow().getBoundingClientRect().top-longBody().getBoundingClientRect().top;
+      const waitForLayout=async()=>{for(let i=0;i<4;i++) await new Promise(requestAnimationFrame);};
+      const longSearch=detail.querySelector('[data-transcript-search]');
+      longSearch.value='定位第300句';longSearch.dispatchEvent(new Event('input',{bubbles:true}));
+      const hit=detail.querySelectorAll('.transcript-search-result');
+      if(hit.length!==1||targetRow().querySelector('.segment-copy'))throw Error('search should find offscreen text without rendering it');
+      hit[0].click();
+      detail.querySelector('[data-close-transcript-search]').click();
+      await waitForTools(targetRow());
+      await waitForLayout();
+      const anchor=targetOffset();
+      if(anchor<0||anchor>=longBody().clientHeight)throw Error('offscreen search result did not land in viewport');
+      const originalTab=detail.querySelector('[data-detail-tab=transcript]');
+      detail.querySelector('[data-detail-tab=notes]').click();
+      originalTab.click();
+      await waitForLayout();
+      if(!originalTab.isConnected||Math.abs(targetOffset()-anchor)>2)throw Error('long transcript lost its tab or anchor');
+      applyBackendDetail(longMeeting);
+      await waitForTools(targetRow());
+      await waitForLayout();
+      if(Math.abs(targetOffset()-anchor)>2||longBody().querySelectorAll('.segment-copy').length>=longRows.length)throw Error('long transcript refresh lost anchor or rendered whole document');
       applyBackendDetail(meeting);
+      const searchToggle=detail.querySelector('[data-open-transcript-search]');
+      searchToggle.click();
       const search=detail.querySelector('[data-transcript-search]');
+      if(!search.checkVisibility()||document.activeElement!==search)throw Error('search trigger did not focus transcript search');
       search.value='__no_matching_segment__'; search.dispatchEvent(new Event('input',{bubbles:true}));
       const filtered=[...detail.querySelectorAll('.transcript-body .segment')].every(row=>!row.hidden);
       const resultsPanel=detail.querySelector('.detail-search-results');
@@ -3892,7 +4141,7 @@ try {
       const closeBounds=closeSearch.getBoundingClientRect();
       if(!closeSearch.contains(document.elementFromPoint(closeBounds.x+closeBounds.width/2,closeBounds.y+closeBounds.height/2)))throw Error('search close button is covered');
       closeSearch.click();
-      const searchRestored=resultsPanel.hidden&&detail.querySelector('.notes').hidden&&document.activeElement===search;
+      const searchRestored=resultsPanel.hidden&&detail.querySelector('.notes').hidden&&document.activeElement===searchToggle;
       search.value=''; search.dispatchEvent(new Event('input',{bubbles:true}));
       openReviewDocument('summary');
       const summaryVisible=detail.querySelector('[data-detail-panel=summary]').contains(detail.querySelector('.summary-preview')) && detail.querySelector('[data-detail-panel=notes]').hidden && detail.querySelector('.notes').hidden && !detail.querySelector('.detail-actions').hidden && detail.querySelector('.summary-preview').getBoundingClientRect().width > detail.querySelector('.detail-layout').getBoundingClientRect().width * .95 && detail.querySelector('.summary-preview').getBoundingClientRect().height>100;
@@ -3926,7 +4175,7 @@ try {
       const summaryDraftPreserved=editorRetained && inlineSummaryEditor===summaryEditor && summaryEditor.getMarkdown().includes('切换标签后保留草稿') && detail.querySelector('[data-detail-panel=summary]').contains(detail.querySelector('[data-inline-summary-editor]'));
       detail.querySelector('[data-cancel-inline-summary-edit]').click();
       applyBackendDetail({...meeting,transcript_revision:0,segments:meeting.segments.filter(segment=>segment.version!=='live')});
-      const rawUnavailable=detail.querySelector('[data-transcript-version=original]').disabled && uiData.detail.originalTranscript.length===0;
+      const rawUnavailable=detail.querySelector('[data-transcript-version=original]').disabled && !detail.querySelector('[data-transcript-version=original] time') && uiData.detail.originalTranscript.length===0;
       applyBackendDetail(meeting);
       showRefinementProgress(42,100,'Layout test',meeting.id,'正在识别');
       toggleTaskCardMinimized(refinementCard,refinementCard.querySelector('[data-minimize-task-card]'));
@@ -3959,7 +4208,7 @@ try {
         samples.push(selectors.map(selector=>{const r=detail.querySelector(selector).getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));
         const nav=detail.querySelector('.detail-document-navigation'),navBounds=nav.getBoundingClientRect(),panelBounds=panel.getBoundingClientRect(),tools=detail.querySelector('.detail-content-toolbar').getBoundingClientRect();
         const tablist=nav.querySelector('[role=tablist]'),tabButtons=[...tablist.querySelectorAll('[data-detail-tab]')];
-        if(tablist.getAttribute('aria-orientation')==='vertical'||tabButtons.length!==3||tabButtons.some(button=>Math.abs(button.getBoundingClientRect().top-tabButtons[0].getBoundingClientRect().top)>1)||navBounds.bottom>tools.top+1||panelBounds.top<tools.bottom-1)errors.push(tab+': horizontal navigation or toolbar overlaps content');
+        if(tablist.getAttribute('aria-orientation')==='vertical'||tabButtons.length!==3||tabButtons.some(button=>Math.abs(button.getBoundingClientRect().top-tabButtons[0].getBoundingClientRect().top)>1)||tools.top<navBounds.top-1||tools.bottom>navBounds.bottom+1||panelBounds.top<navBounds.bottom-1)errors.push(tab+': horizontal navigation or toolbar overlaps content');
         if(detail.querySelector('.detail-document-heading')||tablist.querySelector('[aria-selected=true]')?.dataset.detailTab!==tab)errors.push(tab+': selected document tab incorrect');
         const title=detail.querySelector('h1');
         if(title.title!==title.textContent||getComputedStyle(title).whiteSpace!=='nowrap')errors.push(tab+': compact title loses full-text access');
@@ -4286,17 +4535,29 @@ try {
         openReviewDocument(selector.includes('summary')?'summary':'transcript');
         const button=document.querySelector(selector),icon=button?.querySelector('svg');
         const iconSize=16;
-        if(!button||!icon||Math.abs(parseFloat(getComputedStyle(icon).width)-iconSize)>.1||button.getBoundingClientRect().height<31.5||button.getBoundingClientRect().height>36||!button.textContent.trim())errors.push(selector+': detail action geometry');
+        if(!button||!icon||Math.abs(parseFloat(getComputedStyle(icon).width)-iconSize)>.1||button.getBoundingClientRect().height<31.5||button.getBoundingClientRect().height>36||!button.hasAttribute('data-tooltip')||button.title||!button.getAttribute('aria-label'))errors.push(selector+': detail action geometry');
       }
       document.querySelector('[data-detail-tab=transcript]').click();
       if(document.querySelector('.detail-content-status').textContent.trim() || document.querySelector('.refine-state.is-done'))errors.push('unexpected refinement badge');
+      const hoverLabel=async (selector,wait)=>{
+        const button=document.querySelector(selector);
+        button.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+        if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
+        const label=document.querySelector('.icon-tooltip:not([hidden])');
+        if(!label||label.textContent!==button.getAttribute('aria-label')||label.getBoundingClientRect().right>innerWidth)errors.push('icon tooltip: '+selector);
+        button.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,pointerType:'mouse'}));
+        if(label&&!label.hidden)errors.push('icon tooltip stayed after leaving: '+selector);
+      };
+      await hoverLabel('[data-refine-more]',150);
+      await hoverLabel('[data-detail-translation-toggle]',0);
+      await hoverLabel('[data-export-detail]',0);
       const checkMenu=selector=>{
         const menu=document.querySelector(selector),r=menu.getBoundingClientRect();
         if(r.top<0||r.bottom>innerHeight+1||r.left<0||r.right>innerWidth+1||!menu.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))errors.push(selector+': menu clipped or occluded');
       };
       document.querySelector('[data-refine-more]').click();checkMenu('.refine-menu');
       const refineMenu=document.querySelector('.refine-menu'),refineBounds=refineMenu.getBoundingClientRect();
-      if(refineBounds.width>280||refineBounds.height>280||!refineMenu.querySelector('header')||!refineMenu.querySelector('footer [data-refine-action]'))errors.push('refine: compact heading or action layout missing');
+      if(refineBounds.width!==388||refineBounds.height>280||!refineMenu.matches(':popover-open')||!refineMenu.querySelector('.ui-popover-heading [data-dismiss]')||!refineMenu.querySelector('footer [data-refine-action]'))errors.push('refine: compact heading or action layout missing');
       for(const row of refineMenu.querySelectorAll('.refine-menu-speakers')){
         const label=row.querySelector(':scope>span'),control=row.querySelector('.flow-select,input');
         if(!label||!control||control.getBoundingClientRect().left<label.getBoundingClientRect().right-1||row.scrollWidth>row.clientWidth+1)errors.push('refine: field label and input overlap');
@@ -4320,6 +4581,7 @@ try {
     expression: `(async()=>{
       const meeting = currentMeetingDetail, config = summaryConfig, original = window.brevia.polish.generate;
       const saveConfig = window.brevia.polish.config.save, originalPolishConfig = polishConfig;
+      const autoBefore=transcriptPolish.autoEnabled(), readyBefore=polishConfigReady;
       const previous = breviaClient.state.meeting, wasActive = meetingActive;
       const errors=[];
       const id = 'polish-fixture', text = '嗯，今天，呃，我们见', toggle = document.querySelector('[data-live-polish]');
@@ -4327,7 +4589,8 @@ try {
       try {
         polishConfig=null;
         const provider='custom-openai';
-        summaryConfig={provider,providers:{[provider]:{model:'fixture',endpoint:'https://example.test',keyReference:'test'}}};
+        const savedProfile={provider:'deepseek',name:'Team',entry:{model:'team-model',keyReference:'team-ref'}};
+        summaryConfig={provider,providers:{[provider]:{model:'fixture',endpoint:'https://example.test',keyReference:'test'}},profiles:[savedProfile]};
         const calls=[];
         window.brevia.polish.generate = async payload => {
           calls.push(payload);
@@ -4399,14 +4662,18 @@ try {
         const before=bodyTop();
         anchor.click();
         const detailPanel=document.querySelector('#detail-polish-panel:popover-open');
+        if(!detailPanel.querySelector('.generation-model-picker [data-run-model]') ||
+            detailPanel.querySelector('[data-run-strategy]') || detailPanel.innerHTML.includes('team-ref'))
+          errors.push('full polish model selector');
+        if(!detailPanel.querySelector('.ui-popover-heading strong[title]')||detailPanel.querySelector('.polish-form > p'))errors.push('polish description belongs in the heading tooltip');
         const bounds=detailPanel.getBoundingClientRect(), button=anchor.getBoundingClientRect();
-        if (Math.abs(before-bodyTop())>1 || bounds.width>340 ||
+        if (Math.abs(before-bodyTop())>1 || bounds.width!==388 ||
           Math.abs(bounds.right-button.right)>1 || Math.abs(bounds.top-button.bottom)>8 ||
           getComputedStyle(detailPanel,'::backdrop').backgroundColor!=='rgba(0, 0, 0, 0)') errors.push('anchored popover');
         if (!detailPanel || document.querySelector('dialog[open]') || detailPanel.querySelector('.polish-form small')) errors.push('compact polish options');
         const inspectEditor = (panel) => {
           const editor = panel.querySelector('.model-editor');
-          if (editor?.querySelector('[data-summary-enabled], [name=summary-language]') ||
+          if (editor?.querySelector('[data-summary-enabled], [name=summary-language], [name=summary-strategy]') ||
               editor?.querySelector('#model-editor-title')?.textContent!==t('润色模型')) errors.push('unrelated summary preferences in polish');
           if (!editor?.checkVisibility() || editor.hasAttribute('popover') ||
               document.querySelectorAll(':popover-open').length!==1 ||
@@ -4425,13 +4692,13 @@ try {
         if (connection.elements.model.value!=='test-one') errors.push('inline model selection');
         detailEditor.querySelector('[data-model-back]').click();
         if (!detailPanel.querySelector('.polish-form').checkVisibility() || !settingsModal.hidden ||
-          !detailPanel.querySelector('[data-configure]').textContent.includes('fixture')) errors.push('back should discard model edits');
+          !detailPanel.querySelector('[data-run-model-id]').value.includes('fixture')) errors.push('back should discard model edits');
         detailPanel.querySelector('[data-configure]').click();
         inspectEditor(detailPanel).querySelector('.model-editor-heading [data-cancel-model-config]').click();
         if (detailPanel.matches(':popover-open') || !settingsModal.hidden || settingsModal.parentElement!==document.body)
           errors.push('closing model editor must dismiss the whole popover');
         meetingActive=true;
-        breviaClient.state.meeting=meeting;
+        breviaClient.state.meeting={...meeting,has_meeting_context:true};
         await showView('live');
         const row = document.createElement('article');
         row.className='segment';
@@ -4444,9 +4711,13 @@ try {
         liveSegmentData.set(id,{text});
         toggle.click();
         const livePanel=document.querySelector('#live-polish-panel:popover-open');
+        if(livePanel.offsetWidth!==bounds.width || !livePanel.querySelector('.ui-popover-heading') || livePanel.querySelector('.polish-form > p'))errors.push('inconsistent live polish layout');
+        const background=livePanel.querySelector('[name=useMeetingContext]');
+        if (!background || background.checked) errors.push('meeting background needs explicit opt-in');
+        background?.click();
         livePanel.querySelector('[data-flow-select-toggle]').click();
         livePanel.querySelector('[data-value=global]').click();
-        livePanel.querySelector('[data-polish-prompt]').click();
+        livePanel.querySelector('.ui-popover-prompt summary').click();
         const prompt=livePanel.querySelector('textarea');
         if (getComputedStyle(prompt).resize!=='none' || getComputedStyle(prompt).appearance!=='none')
           errors.push('native prompt control');
@@ -4465,21 +4736,75 @@ try {
         if (requestConfig(summaryConfig).model!=='fixture' || requestConfig(polishConfig)?.model!=='polish-test') errors.push('independent model config');
         if (document.querySelectorAll(':popover-open').length!==1 || !livePanel.matches(':popover-open') ||
             !livePanel.querySelector('.polish-model [data-save-state=saved]') ||
-            !livePanel.querySelector('[data-configure]').textContent.includes('polish-test') ||
+            !livePanel.querySelector('[data-run-model-id]').value.includes('polish-test') ||
             !prompt.checkVisibility() || prompt.value!=='保留语气') errors.push('save model must return to the same polish draft');
+        const selector=livePanel.querySelector('[data-run-model] [data-flow-select-toggle]');
+        const modelId=livePanel.querySelector('[data-run-model-id]');
+        if(selector!==modelId || !modelId.checkVisibility() || modelId.readOnly || modelId.getAttribute('role')!=='combobox' ||
+            livePanel.querySelector('[data-edit-run-model]'))errors.push('polish model must be directly editable');
+        modelId.value='temporary';
+        modelId.dispatchEvent(new Event('input',{bubbles:true}));
+        if(selector.title.includes('polish-test') || livePanel.querySelector('.polish-model [data-save-state=saved]'))
+          errors.push('temporary model still displays saved status or previous model ID');
+        selector.click();
+        [...livePanel.querySelectorAll('[data-flow-select-choice=run-model]')].find(item=>item.textContent.includes('team-model')).click();
+        if(modelId.value!=='team-model'||livePanel.querySelector('[data-run-strategy]'))errors.push('live polish model selector');
+        modelId.value='edited-live';
+        modelId.dispatchEvent(new Event('input',{bubbles:true}));
         livePanel.querySelector('.polish-form').requestSubmit();
         transcriptPolish.enqueue({meeting_id:'other',segment_id:'ignore'});
         transcriptPolish.enqueue({meeting_id:meeting.id,segment_id:id});
         await new Promise(resolve=>setTimeout(resolve,750));
-        if (calls.length!==1 || calls[0].model!=='polish-test' || calls[0].glossary!=='global' || calls[0].instructions!=='保留语气' ||
+        if (calls.length!==1 || calls[0].model!=='edited-live' || calls[0].provider!=='deepseek' || calls[0].key_reference!=='team-ref' ||
+            calls[0].glossary!=='global' || calls[0].instructions!=='保留语气' ||
             calls[0].live_ids.join()!==id || !row.querySelector('.polish-change[data-change=added]') || row.textContent!=='今天我们见。' ||
             row.querySelectorAll('.segment-meta .polish-original').length!==1 || !row.querySelector('.polish-motion .polish-ink') ||
             liveSegmentData.get(id).text!==text)
           errors.push('settled caption');
+        if(!calls[0]?.use_meeting_context||calls[0].live_context_ids.length) errors.push('first live context');
+        transcriptPolish.enqueue({meeting_id:meeting.id,segment_id:'next'});
+        await new Promise(resolve=>setTimeout(resolve,650));
+        if(calls[1]?.live_context_ids.join()!==id)errors.push('missing previous live turn');
         toggle.click();
+        if(document.querySelector('#live-polish-panel:popover-open [data-run-model-id]').value!=='edited-live' ||
+           !document.querySelector('#live-polish-panel:popover-open [data-run-model] [data-flow-select-toggle]').title.includes('Team') ||
+           requestConfig(polishConfig).model!=='polish-test' || requestConfig(summaryConfig).model!=='fixture')
+          errors.push('live override must survive reopening without changing defaults');
         document.querySelector('[data-stop-polish]').click();
         if (row.textContent!==text || row.querySelector('.polish-change,.polish-motion') || toggle.getAttribute('aria-pressed')!=='false') errors.push('restore');
+        polishConfig={provider,providers:{[provider]:{model:'fixture',endpoint:'https://other.test/v1?private=no',keyReference:'separate-ref'}}};
+        const sameModel=generationModelOptions(false).filter(item=>item.service?.model==='fixture');
+        if(sameModel.length!==2 || !sameModel[0].caption.includes('other.test') || !sameModel[1].caption.includes('example.test') ||
+           sameModel.some(item=>item.title.includes('private')||item.title.includes('separate-ref')))
+          errors.push('same model on separate connections must display distinct hosts only');
+        polishConfig=null;
+        transcriptPolish.setAutoEnabled(true);
+        polishConfigReady=Promise.resolve(false);
+        await transcriptPolish.startIfEnabled(meeting);
+        if(toggle.getAttribute('aria-pressed')!=='false')errors.push('config read failed but captions started');
+        let loaded;
+        polishConfigReady=new Promise(resolve=>loaded=resolve);
+        const pending=transcriptPolish.startIfEnabled(meeting);
+        transcriptPolish.stopLive();
+        loaded(true);
+        await pending;
+        if(toggle.getAttribute('aria-pressed')!=='false')errors.push('stale auto polish session');
+        polishConfigReady=readyBefore;
+        await transcriptPolish.startIfEnabled(meeting);
+        transcriptPolish.enqueue({meeting_id:meeting.id,segment_id:id});
+        await new Promise(resolve=>setTimeout(resolve,600));
+        if(calls.length!==3||calls[2].model!=='fixture'||calls[2].glossary!=='global'||calls[2].instructions!=='保留语气'||calls[2].use_meeting_context||calls[2].live_context_ids.length)
+          errors.push('auto polish must use shared service and workspace preferences');
+        toggle.click();
+        const auto=document.querySelector('#live-polish-panel:popover-open [name=autoPolish]');
+        if(!auto.checked)errors.push('auto polish not restored');
+        auto.click();
+        transcriptPolish.stopLive();
+        await transcriptPolish.startIfEnabled(meeting);
+        if(toggle.getAttribute('aria-pressed')!=='false')errors.push('opted out of auto polish');
       } finally {
+        polishConfigReady=readyBefore;
+        transcriptPolish.setAutoEnabled(autoBefore);
         document.querySelector('#detail-polish-panel:popover-open')?.hidePopover();
         transcriptPolish.stopLive();
         liveSegments.get(id)?.remove();
@@ -4526,6 +4851,21 @@ try {
         view.scrollTop=view.scrollHeight;await new Promise(requestAnimationFrame);
         if(!visible(button))errors.push(mode+': submit action is unreachable after scrolling');
         view.scrollTop=0;
+        if(mode==='import'){
+          const input=prepareForm.querySelector('[name=meeting-date]'),trigger=input.previousElementSibling;
+          if(input.type!=='hidden'||!trigger.checkVisibility())errors.push('import: missing date control');
+          const saved=input.value;
+          input.value='2024-01-31';trigger.click();
+          const calendar=prepareForm.querySelector('.ui-calendar:popover-open');
+          const day=calendar.querySelector('.ui-days [tabindex="0"]');
+          day.dispatchEvent(new KeyboardEvent('keydown',{key:'PageDown',bubbles:true}));
+          if(document.activeElement.dataset.date!=='2024-02-29'||input.value!=='2024-01-31')errors.push('calendar: month end or draft changed before selection');
+          document.activeElement.click();
+          if(input.value!=='2024-02-29'||new FormData(prepareForm).get('meeting-date')!==input.value)errors.push('calendar: missing leap day');
+          trigger.click();prepareForm.querySelector('.ui-calendar:popover-open footer [data-date=""]').click();
+          if(input.value)errors.push('calendar: clear');
+          input.value=saved;updateImportDate();
+        }
       }
       setPrepareMode('record');await showView('prepare');
       const original=meetingTabs.draftKey,context=agendaField.value;
@@ -4543,6 +4883,16 @@ try {
       if(pendingModelTasks.has('meeting.start:new'))errors.push('tabs: closed draft still scheduled to record');
       if(waiting)pendingModelTasks.set('meeting.start:new',waiting);
       if(tabFor(second)||meetingTabs.draftKey!==original)errors.push('tabs: close affected active draft');
+      const bar=document.querySelector('.document-tabs'),added=[];
+      for(let i=0;i<10;i++){document.querySelector('.document-new').click();added.push(meetingTabs.draftKey);}
+      const [prev,next]=document.querySelectorAll('[data-tab-scroll]');
+      if(!prev.checkVisibility()||prev.disabled||!next.disabled||bar.scrollWidth<=bar.clientWidth)errors.push('tabs: scroll buttons do not reflect end');
+      const from=bar.scrollLeft;
+      prev.click();await new Promise(resolve=>setTimeout(resolve,500));
+      if(bar.scrollLeft>=from||next.disabled)errors.push('tabs: scroll button did not expose earlier documents');
+      tabFor(original).querySelector('[data-open-document]').click();
+      for(const key of added)tabFor(key).querySelector('[data-close-document]').click();
+      if(bar.scrollWidth<=bar.clientWidth && (!prev.hidden||!next.hidden))errors.push('tabs: arrows visible without overflow');
       agendaField.value=context;
       await new Promise(resolve=>setTimeout(resolve,300));
       const agenda=prepareForm.querySelector('.meeting-agenda').getBoundingClientRect();
@@ -4679,7 +5029,7 @@ try {
         applyLanguage(code);
         for(const action of ['data-open-summary-edit','data-copy-summary','data-regenerate-summary']){
           const button=[...detail.querySelectorAll('['+action+']')].find(visible);
-          if(!button||!visible(button)||!button.textContent.trim()) errors.push(code+': action not visible '+action);
+          if(!button?.checkVisibility({opacityProperty:true})||!button.hasAttribute('data-tooltip')||button.title||!button.getAttribute('aria-label')) errors.push(code+': action not visible '+action);
         }
       }
       applyLanguage('zh');
@@ -4687,9 +5037,14 @@ try {
       const previousText=summaryPage.textContent,previousTop=summaryPage.getBoundingClientRect().top;
       detail.querySelector('[data-regenerate-summary]').click();
       const chooser=detail.querySelector('.summary-template-workspace');
-      if(!chooser?.checkVisibility()||!chooser.matches(':popover-open')||Math.abs(summaryPage.getBoundingClientRect().top-previousTop)>1||!summaryPage.checkVisibility()||!chooser.querySelector('[data-origin=builtin]'))errors.push('template picker must float without pushing content');
-      chooser.querySelector('[data-choice=weekly]').click();
-      if(chooser.querySelector('[aria-pressed=true]').dataset.choice!=='weekly'||!chooser.querySelector('.template-inspect').textContent.includes(t('周会')))errors.push('summary template preview mismatch');
+      if(!chooser?.checkVisibility()||!chooser.matches(':popover-open')||Math.abs(summaryPage.getBoundingClientRect().top-previousTop)>1||!summaryPage.checkVisibility()||!chooser.querySelector('[data-flow-select-choice=run-template] .flow-select-badge'))errors.push('template picker must float without pushing content');
+      const chooseTemplate=(panel,id)=>{
+        panel.querySelector('.template-inspect [data-flow-select-toggle]').click();
+        panel.querySelector('[data-flow-select-choice=run-template][data-value="'+id+'"]').click();
+      };
+      chooseTemplate(chooser,'weekly');
+      if(chooser.offsetWidth!==388 || !chooser.querySelector('.ui-popover-heading') ||
+         chooser.querySelector('[name=run-template]').value!=='weekly'||chooser.querySelector('textarea').value!==window.BreviaPromptLibrary.text('summary','weekly',locale))errors.push('summary template preview mismatch');
       chooser.querySelector('[data-prompt-action=copy]').click();
       if(chooser.querySelector('textarea').value!==window.BreviaPromptLibrary.text('summary','weekly',locale)||chooser.querySelector('input').readOnly)errors.push('summary template copy missing');
       chooser.querySelector('[data-prompt-action=back]').click();
@@ -4699,16 +5054,73 @@ try {
       chooser.querySelector('[data-prompt-action=cancel]').click();
       if(chooser.isConnected||summaryPage.textContent!==previousText)errors.push('cancel changed summary');
       const originalSnapshot=window.brevia.prompts.summarySnapshot;
+      const originalGenerate=window.brevia.summary.generate;
+      const originalConfig=summaryConfig;
       const saved={name:t('周会'),text:'Snapshot <b>literal</b> & details'};
       try{
+        const profile={provider:'custom-openai',name:'Example',entry:{endpoint:'https://example.invalid/v1',model:'example-base',keyReference:'example-ref',strategy:'segmented'}};
+        summaryConfig={provider:'built-in',providers:{'built-in':{model:'local'}},profiles:[profile]};
+        const initial=JSON.stringify(summaryConfig);
+        let request;
+        window.brevia.summary.generate=async payload=>{request=payload;return {cancelled:true}};
         window.brevia.prompts.summarySnapshot=async({meeting_id})=>meeting_id===meeting.id?saved:null;
         await promptSettings.chooseSummary({...meeting,summary_template:'weekly',summary_template_name:saved.name});
         const history=detail.querySelector('.summary-template-workspace');
-        if(!history?.querySelector('[data-choice=saved][aria-pressed=true]')||history.querySelector('.template-inspect p').textContent!==saved.text)errors.push('meeting template must preserve the saved version');
+        if(history?.querySelector('[name=run-template]').value!=='saved'||history.querySelector('.template-inspect textarea').value!==saved.text)errors.push('meeting template must preserve the saved version');
         history.querySelector('[data-prompt-action=copy]').click();
         if(history.querySelector('textarea').value!==saved.text)errors.push('copied current library instead of saved meeting template');
-        history.dispatchEvent(new Event('cancel'));
+        history.querySelector('[data-prompt-action=back]').click();
+        const model=history.querySelector('[data-run-model]');
+        const strategy=history.querySelector('[data-run-strategy]');
+        const modelId=history.querySelector('[data-run-model-id]');
+        if(!modelId.readOnly||history.innerHTML.includes('example-ref') || modelId.getAttribute('role')!=='combobox' ||
+           !modelId.checkVisibility())errors.push('local model must be selectable only and never expose credentials');
+        modelId.click();
+        [...model.querySelectorAll('[data-flow-select-choice]')].find(item=>item.textContent.includes('example-base')).click();
+        if(modelId.value!=='example-base'||strategy.querySelector('input').value!=='segmented'||modelId.readOnly ||
+           !modelId.checkVisibility()||history.querySelector('[data-edit-run-model]'))errors.push('summary model not directly editable');
+        const change=(element,value)=>{element.value=value;element.dispatchEvent(new Event('input',{bubbles:true}))};
+        const press=key=>modelId.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+        change(modelId,'EXAMPLE-BA');
+        const matches=model.querySelectorAll('[role=option]:not([hidden])');
+        if(modelId.getAttribute('aria-expanded')!=='true'||matches.length!==1||!matches[0].textContent.includes('example-base'))
+          errors.push('model suggestions did not filter');
+        press('ArrowDown');
+        if(modelId.getAttribute('aria-activedescendant')!==matches[0].id||document.activeElement!==modelId)
+          errors.push('model suggestion navigation must keep editing focus');
+        press('Escape');
+        if(modelId.value!=='example-base'||!history.matches(':popover-open')||modelId.getAttribute('aria-expanded')!=='false')
+          errors.push('escape failed to restore selected model');
+        change(modelId,'  ');
+        if(!history.querySelector('[data-prompt-action=use]').disabled)errors.push('empty remote model enabled');
+        change(modelId,' example-custom ');
+        press('Enter');
+        if(modelId.value!=='example-custom'||modelId.getAttribute('aria-expanded')!=='false'||!history.matches(':popover-open'))
+          errors.push('confirming a custom ID should not submit the form');
+        strategy.querySelector('[data-flow-select-toggle]').click();
+        strategy.querySelector('[data-value=whole]').click();
+        change(history.querySelector('textarea'),'本场只列决定与分工');
+        chooseTemplate(history,'review');
+        chooseTemplate(history,'saved');
+        if(history.querySelector('textarea').value!=='本场只列决定与分工')errors.push('summary draft lost while switching templates');
+        history.querySelector('[data-configure]').click();
+        const editor=history.querySelector('.model-editor[data-inline]');
+        if(!editor?.checkVisibility() || history.offsetWidth>410 || history.scrollWidth>history.clientWidth+1 ||
+           history.querySelector('[data-generation-form]').checkVisibility() ||
+           document.querySelectorAll(':popover-open').length!==1)errors.push('summary configuration must replace the picker in place');
+        editor.querySelector('[data-model-back]').click();
+        if(modelId.value!=='example-custom'||strategy.querySelector('input').value!=='whole'||!model.checkVisibility()||settingsModal.parentElement!==document.body)
+          errors.push('back from summary configuration lost local selection');
+        history.querySelector('[data-prompt-action=use]').click();
+        await Promise.resolve();
+        if(request?.provider!=='custom-openai'||request.model!=='example-custom'||request.strategy!=='whole'||
+           request.key_reference!=='example-ref'||request.endpoint!==profile.entry.endpoint||
+           request.template!=='weekly'||request.summary_snapshot?.text!=='本场只列决定与分工'||
+           JSON.stringify(summaryConfig)!==initial||saved.text!=='Snapshot <b>literal</b> & details')
+          errors.push('manual summary override lost or changed the defaults');
       }finally{
+        summaryConfig=originalConfig;
+        window.brevia.summary.generate=originalGenerate;
         window.brevia.prompts.summarySnapshot=originalSnapshot;
       }
       const player=detail.querySelector('.player'),source=player.querySelector('.player-source');
@@ -4846,7 +5258,13 @@ try {
             await openModal('glossary');
             const panel=settingsModal.querySelector('.preferences-workspace');
             const general=document.querySelector('#settings-view .preferences-workspace');
-            if(!panel||!general||getComputedStyle(panel).borderTopColor!==getComputedStyle(general).borderTopColor)errors.push('dark settings borders differ');
+            // 等待工作面的主题颜色过渡完成，再比较最终底色。
+            await Promise.all(workspace.getAnimations().filter(a=>a.transitionProperty==='background-color').map(a=>a.finished));
+            const surface=getComputedStyle(workspace).backgroundColor;
+            for(const page of [general,panel]){
+              const style=page&&getComputedStyle(page);
+              if(!style||style.borderWidth!=='0px'||style.backgroundColor!==surface||style.boxShadow!=='none')errors.push('dark settings must share the unframed workspace surface');
+            }
             closeModal();
           }
         }
@@ -5110,8 +5528,15 @@ try {
           await openModal('ai-features');
           settingsModal.querySelector('[name=ai-service-way][value=online]').click();
           const configForm=()=>settingsModal.querySelector('.summary-model-form');
+          const strategy=()=>configForm().elements['summary-strategy'];
+          const chooseStrategy=value=>{
+            strategy().previousElementSibling.click();
+            configForm().querySelector('[data-flow-select-choice=summary-strategy][data-value="'+value+'"]').click();
+          };
+          if(strategy().value!=='whole')errors.push('local strategy carried into new online service');
           const type=(name,value)=>{const input=configForm().elements[name];input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));};
           type('profileName','Test connection');type('apiKey','test-key');
+          chooseStrategy('segmented');
           window.brevia.summary.models=async()=>['model-alpha','model-beta'];
           configForm().querySelector('[data-list-models]').click();
           await wait(()=>configForm().querySelector('[data-model-browser] input'));
@@ -5130,6 +5555,7 @@ try {
           window.dispatchEvent(new Event('blur'));
           if(shown.isConnected||shown.value||configForm().elements.apiKey.hidden)errors.push('saved key not cleared on blur');
           type('model','model-alpha');type('apiKey','other-test-key');
+          chooseStrategy('whole');
           configForm().requestSubmit();await wait(()=>!pendingModelSaves.size);
           const keys=()=>Object.fromEntries(summaryConfig.profiles.map(p=>[p.entry.model,p.entry.keyReference]));
           const beforeSwitch=keys();
@@ -5149,8 +5575,10 @@ try {
           settingsModal.querySelector('[data-ai-settings-tab=summary-model]').click();
           await wait(()=>configForm());
           if(configForm().elements.model.value!=='model-beta')errors.push('stale draft after switching tabs');
+          if(strategy().value!=='segmented')errors.push('stale strategy after switching tabs');
           configForm().querySelector('[type=submit]').click();await wait(()=>!pendingModelSaves.size);
           const current=await window.brevia.summary.config.get();
+          if(current.providers[current.provider]?.strategy!=='segmented' || current.profiles[0].entry.strategy!=='segmented' || current.profiles[1].entry.strategy!=='whole')errors.push('profile strategies not retained');
           if(beforeSwitch['model-beta']===beforeSwitch['model-alpha']||current.profiles.some(p=>p.entry.keyReference!==beforeSwitch[p.entry.model]))errors.push('profile key changed after switching tabs');
           if(current.providers[current.provider]?.model!=='model-beta'||current.profiles?.length!==2||JSON.stringify(current).includes('test-key'))errors.push('named model switch failed');
         }finally{
@@ -5387,12 +5815,31 @@ try {
     expression: `(async()=>{
       const errors=[];
       const sidebar=document.querySelector('.sidebar'),libraryToggle=document.querySelector('#library-toggle'),shell=document.querySelector('.app-shell');
+      const bounds=element=>element.getBoundingClientRect();
+      const sameBounds=(a,b)=>['left','top','right','bottom'].every(key=>Math.abs(a[key]-b[key])<1);
+      await showView('home');
+      if(shell.classList.contains('is-library-hidden'))libraryToggle.click();
+      await new Promise(resolve=>setTimeout(resolve,260));
+      const chrome=['.workspace','.window-bar','#desktop-statusbar'].map(selector=>[selector,bounds(document.querySelector(selector))]);
+      const tree=bounds(sidebar),content=bounds(document.querySelector('#home-view'));
+      const checkSettings=(root,name)=>{
+        for(const [selector,rect] of chrome)if(!sameBounds(rect,bounds(document.querySelector(selector))))errors.push(name+' moved '+selector);
+        if(!sameBounds(tree,bounds(root.querySelector('.preferences-navigation')))||!sameBounds(content,bounds(root.querySelector('.preferences-workspace'))))errors.push(name+' shifted settings content or navigation');
+        for(const selector of ['#crumb','.document-new']){
+          const node=document.querySelector(selector),r=bounds(node);
+          if(!node.checkVisibility()||!node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)))errors.push(name+' blocked '+selector);
+        }
+      };
       for(const collapsed of [false,true]){
-        await showView('home');
         if(shell.classList.contains('is-library-hidden')!==collapsed)libraryToggle.click();
         await showView('settings');await new Promise(resolve=>setTimeout(resolve,260));
-        if(Math.abs(sidebar.getBoundingClientRect().width)>1||sidebar.querySelector('.meeting-list').checkVisibility({visibilityProperty:true})||Math.abs(document.querySelector('.workspace').getBoundingClientRect().left)>1||shell.classList.contains('is-library-hidden')!==collapsed)errors.push('settings did not replace meeting navigation or changed collapse preference');
-        await openModal('models');
+        if(Math.abs(bounds(sidebar).width)>1||sidebar.querySelector('.meeting-list').checkVisibility({visibilityProperty:true})||shell.classList.contains('is-library-hidden')!==collapsed)errors.push('settings did not replace meeting navigation or changed collapse preference');
+        checkSettings(document.querySelector('#settings-view'),'general');
+        const destination=collapsed?'glossary':'device-connection';
+        await openModal(destination);
+        checkSettings(settingsModal,destination);
+        if(getComputedStyle(document.querySelector('#settings-view .preferences-navigation')).visibility!=='hidden')errors.push('covered settings navigation still focusable');
+        if(crumb.textContent!==t(collapsed?'术语库':'设备连接'))errors.push(destination+' missing tab title');
         const back=settingsModal.querySelector('.settings-workspace-back');
         if(!back?.checkVisibility())errors.push('settings return action missing');
         else{back.click();await pageTransition;await new Promise(resolve=>setTimeout(resolve,260));}
@@ -5544,10 +5991,9 @@ try {
       document.querySelector('[data-edit-notes]').click();
       const toolbar=document.querySelector('#detail-view .detail-notes-edit .notes-toolbar');
       const first=document.querySelector('#detail-view .notes-editor > :first-child');
-      const tabbar=document.querySelector('#detail-view .detail-content-toolbar');
       const editorPanel=document.querySelector('#detail-view .detail-notes-panel');
       const topInset=parseFloat(getComputedStyle(editorPanel).paddingTop);
-      if(Math.abs(toolbar.getBoundingClientRect().top-tabbar.getBoundingClientRect().bottom-topInset)>2)errors.push('editor duplicated top padding');
+      if(Math.abs(toolbar.getBoundingClientRect().top-editorPanel.getBoundingClientRect().top-topInset)>2)errors.push('editor duplicated top padding');
       if(first && first.getBoundingClientRect().top-toolbar.getBoundingClientRect().bottom>32)errors.push('editor heading separated from toolbar');
       if(document.querySelectorAll('.tabbar-tabs [role=tab]').length!==3)errors.push('review navigation changed');
       document.querySelector('[data-notes-cancel]').click();
@@ -6037,7 +6483,7 @@ try {
         applyLanguage(code);
         for(const header of layout.querySelectorAll('.live-section-head')){
           const button=header.querySelector('[data-open-correction]'),title=header.querySelector('.eyebrow');
-          if(button.textContent.trim()||!button.querySelector('svg')||button.title!==t('查找与替换')||button.getAttribute('aria-label')!==t('查找与替换'))errors.push('find icon locale '+code);
+          if(button.textContent.trim()||!button.querySelector('svg')||!button.hasAttribute('data-tooltip')||button.title||button.getAttribute('aria-label')!==t('查找与替换'))errors.push('find icon locale '+code);
           const b=button.getBoundingClientRect(),h=title.getBoundingClientRect();
           if(b.top>=h.bottom||b.bottom<=h.top||b.right>header.getBoundingClientRect().right+1)errors.push('find icon outside title row '+code);
         }
@@ -6313,7 +6759,7 @@ try {
       ],
       [
         'desktop-detail-transcript-search',
-        `(()=>{const search=finalTranscript.querySelector('[data-transcript-search]');search.value='预算';search.dispatchEvent(new Event('input',{bubbles:true}));})()`,
+        `(()=>{const search=document.querySelector('#detail-view [data-transcript-search]');search.value='预算';search.dispatchEvent(new Event('input',{bubbles:true}));})()`,
       ],
       [
         'desktop-detail-search-reset',
@@ -7230,6 +7676,10 @@ try {
         refined_model_id: 'test',
       });
       lifecycleStore.finishImportedMeeting(meeting.id, 0);
+      if (title === 'Lifecycle test B') {
+        lifecycleStore.saveSummary(meeting.id, { markdown: '上一版计划' }, '');
+        lifecycleStore.saveSummary(meeting.id, { markdown: '当前计划' }, '', { archive: true });
+      }
     }
   } finally {
     lifecycleStore.close();
@@ -7264,6 +7714,126 @@ try {
       const tab = (item) => [...document.querySelectorAll('.background-tab')].find(
         (node) => node.querySelector('[data-open-document]').title === item.title
       );
+      const sendSummary = (stage, data) => window.__breviaReceive({
+        type: 'summary.' + stage, payload: {meeting_id:b.id,total:100,...data}
+      });
+      const firstSummary = (stage, data) => sendSummary(stage, {meeting_id:a.id,...data});
+      const summaryBody = () => document.querySelector('#detail-view .summary-body');
+      const nl = String.fromCharCode(10);
+      const first = ['## 为什么延期？','- 试点延期',...Array.from({length:47},(_,i)=>'- 已核对第 '+(i+1)+' 项测试安排')].join(nl);
+      const next = first + nl + nl + '## 后续安排' + nl + '- 周五复核 [00:08]';
+      await open(a);
+      switchDetailDocument('summary');
+      firstSummary('started', {completed:10,stage:'summary.prepare'});
+      firstSummary('progress', {completed:30,stage:'summary.generating',draft_summary:{markdown:first,claims:[]}});
+      const body = summaryBody(), chapter = body?.querySelector('[data-summary-section="0"]');
+      expect(chapter && body.querySelectorAll('li').length===48 && !currentMeetingDetail.summary?.data?.markdown &&
+        !document.querySelector('[data-copy-summary]'), '预览被当作已保存的纪要');
+      body.scrollTop=360;
+      const initialScroll=body.scrollTop;
+      chapter.focus({preventScroll:true});
+      firstSummary('progress', {completed:65,stage:'summary.generating',draft_summary:{markdown:next,claims:[]}});
+      sendSummary('progress', {completed:80,stage:'summary.generating',draft_summary:{markdown:'另一场会议'}});
+      firstSummary('progress', {completed:35,stage:'summary.generating',draft_summary:{markdown:'更早的快照'}});
+      expect(initialScroll>0 && summaryBody()===body && chapter===document.activeElement &&
+        Math.abs(body.scrollTop-initialScroll)<2 && body.textContent.includes('周五复核') &&
+        !body.querySelector('[data-summary-seek]') && !document.querySelector('.detail-cause-rail'),
+        '追加章节丢失位置、焦点，或提前开放原话与原因图');
+      const readingTop=chapter.getBoundingClientRect().top;
+      const inserted='## 已确认决定'+nl+'- 继续试点'+nl+nl+next;
+      firstSummary('progress', {completed:65,stage:'summary.generating',draft_summary:{markdown:inserted,claims:[]}});
+      const afterInsert=body.scrollTop;
+      expect(afterInsert>initialScroll && chapter===document.activeElement && chapter.dataset.summarySection==='1' &&
+        Math.abs(chapter.getBoundingClientRect().top-readingTop)<2, '决定插到前面后丢失了正在阅读的议题');
+      switchDetailDocument('notes');
+      applyBackendDetail(currentMeetingDetail);
+      firstSummary('progress', {completed:92,stage:'summary.verifying'});
+      switchDetailDocument('summary');
+      expect(summaryBody().textContent.includes('周五复核') && Math.abs(summaryBody().scrollTop-afterInsert)<6,
+        '切换页签或后台刷新丢失预览位置');
+      const cancelTask=window.brevia.task.cancel;
+      let cancelPayload,completeCancel;
+      try {
+        window.brevia.task.cancel=(payload)=>new Promise(resolve=>{cancelPayload=payload;completeCancel=resolve;});
+        document.querySelector('#summary-progress [data-dismiss-task-card]').click();
+        expect(cancelPayload?.meeting_id===a.id && cancelPayload.task==='summary.generate','关闭任务卡未取消当前纪要');
+      } finally {
+        window.brevia.task.cancel=cancelTask;
+      }
+      firstSummary('finished');
+      firstSummary('progress', {completed:95,stage:'summary.saving',draft_summary:{markdown:'迟到的预览'}});
+      firstSummary('ready', {summary:{markdown:'迟到的结果'}});
+      expect(!summaryGeneratingMeetingId && !summaryBody() && !a.hasSummary, '取消后迟到事件复活了草稿');
+      firstSummary('started', {completed:10,stage:'summary.prepare'});
+      completeCancel();
+      await pause(0);
+      expect(summaryGeneratingMeetingId===a.id && summaryBody(), '上一轮取消回执关闭了新的纪要任务');
+      firstSummary('progress', {completed:65,stage:'summary.generating',draft_summary:{markdown:next,claims:[]}});
+      summaryBody().scrollTop=360;
+      const source={segment_id:'test',start_ms:8000,end_ms:10000,text:'设备不足和人手不足导致试点延期。',speaker:'测试员'};
+      const item={id:'item',kind:'conclusion',section:'为什么延期？',text:'试点延期',
+        line:'- 试点延期',sources:[source],status:'supported'};
+      const reasons=['设备不足','人手不足'].map((text,i)=>({...item,id:'cause'+i,kind:'cause',text,
+        section:'试点延期',relation_id:'cause'+i,anchor_id:item.id,certainty:'explicit',line:undefined}));
+      const relations=reasons.map(({id,section,text,certainty})=>({id,outcome:section,reason:text,
+        fact_id:item.id,source_ids:[source.segment_id],certainty}));
+      firstSummary('ready', {summary:{document:{format:'structured',causal_relations:relations},
+        markdown:next,claims:[item,...reasons]}});
+      expect(summaryBody().scrollTop>0 && summaryBody().querySelector('[data-summary-seek="8"]') &&
+        document.querySelectorAll('.detail-cause-rail .evidence-claim').length===2 &&
+        !document.querySelector('.detail-cause-rail').textContent.includes('为什么延期'),
+        '成稿未衔接阅读位置、回听和已核实的原因组');
+      firstSummary('progress', {completed:85,stage:'summary.generating',draft_summary:{markdown:'迟到的预览'}});
+      expect(!summaryGeneratingMeetingId && summaryBody().textContent.includes('周五复核'), '成稿被迟到的进度覆盖');
+      const oldQuote=document.querySelector('.detail-cause-rail .evidence-claim');
+      oldQuote.open=true;
+      firstSummary('started', {completed:10,stage:'summary.prepare'});
+      firstSummary('progress', {completed:40,stage:'summary.generating',draft_summary:{markdown:'新一轮草稿'}});
+      expect(oldQuote.isConnected && oldQuote.open && summaryBody().querySelector('[data-summary-seek="8"]'),
+        '重新生成打断了旧稿回听或收起了已展开的原因');
+      firstSummary('finished');
+      applyBackendDetail({...currentMeetingDetail,summary:{data:{document:{format:'structured',causal_relations:[relations[1]]},
+        markdown:next,claims:[item,...reasons]}}});
+      const singleRail=document.querySelector('.detail-cause-rail');
+      const singleCause=singleRail?.querySelector('.evidence-claim');
+      expect(singleRail?.querySelectorAll('.evidence-claim').length===1 &&
+        singleCause.querySelector('strong').textContent==='人手不足' &&
+        singleRail.querySelectorAll('.cause-tree-links g').length===1, '单条有依据的原因缺失或显示了未索引的分支');
+      singleCause.querySelector('summary').click();
+      expect(singleCause.open && singleCause.querySelector('blockquote p').textContent===source.text &&
+        singleCause.querySelector('[data-play-evidence="0"]'), '单条原因不能展开原话与回听入口');
+      singleRail.querySelector('[data-summary-section-link]').click();
+      expect(document.activeElement===summaryBody().querySelector('[data-summary-section="0"]'),
+        '单条原因没有定位到对应正文');
+      applyBackendDetail({...currentMeetingDetail,summary:{data:{document:{format:'markdown',causal_relations:[]},
+        markdown:next,claims:[item,...reasons]}}});
+      expect(!document.querySelector('.detail-cause-rail') && summaryBody().querySelector('[data-summary-seek="8"]'),
+        '兼容稿明确没有原因时应保留正文回听且不展示推断的原因');
+      await refreshBackendMeetings();
+      await open(b);
+      switchDetailDocument('summary');
+      const savedBody=summaryBody();
+      sendSummary('started', {completed:10,stage:'summary.prepare'});
+      sendSummary('progress', {completed:45,stage:'summary.extracting',parts_done:1,parts_total:2,
+        draft_summary:{ markdown:'- 试点延期', claims:[
+          {id:'branch', relation_id:'branch', kind:'cause', section:'试点延期', text:'设备不足', sources:[], status:'pending'}
+        ]}});
+      expect(summaryBody()===savedBody && savedBody.textContent.includes('当前计划') &&
+        !document.querySelector('.detail-cause-rail') && document.querySelector('[data-copy-summary]') &&
+        document.querySelector('[data-summary-stage]')?.textContent.includes('1/2'),
+        '重新生成时替换了旧稿、提前展示了草稿原因，或遗漏了片段进度');
+      applyBackendDetail(currentMeetingDetail);
+      expect(summaryBody().textContent.includes('当前计划') && !document.querySelector('.detail-cause-rail'),
+        '同一会议刷新后草稿覆盖旧稿');
+      sendSummary('finished', {});
+      expect(document.querySelector('#detail-view .summary-body')?.textContent.includes('当前计划'), '中断后未恢复当前正文');
+      document.querySelector('[data-summary-history]').click();
+      await until(()=>document.querySelector('[data-summary-version] time'), '未加载纪要历史');
+      document.querySelector('[data-summary-version]').click();
+      await until(()=>document.querySelector('.summary-version-preview[open]')?.textContent.includes('上一版计划'), '未预览纪要');
+      document.querySelector('.summary-version-preview .primary-action').click();
+      await until(()=>currentMeetingDetail.summary.data.markdown==='上一版计划', '还原纪要失败');
+      expect((await window.brevia.summary.history({meeting_id:b.id}))[0].preview==='当前计划','还原未保留当前正文');
       // 模拟手机改归属：只调用后端，不经过会同时改写桌面列表的移动菜单。
       const remote = await window.brevia.workspace.create({name: 'Lifecycle mobile', description: ''});
       workspaces.push(remote);
@@ -7379,6 +7949,7 @@ try {
       renderHomeMeetings();
       const listed = () => document.querySelector('[data-open-recent="'+a.id+'"]');
       expect(!listed(), '空纪要不应进入有纪要列表');
+      firstSummary('started', {completed:10,stage:'summary.prepare'});
       window.__breviaReceive({type: 'summary.ready', payload: {
         meeting_id: a.id, summary: {template: 'general', markdown: 'Ready'},
       }});

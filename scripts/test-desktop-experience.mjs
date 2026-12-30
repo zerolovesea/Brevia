@@ -338,7 +338,13 @@ try {
   })()`);
   assert.equal(
     await evaluate(
-      `([...document.querySelectorAll('#live-view .live-section-head')].every(h=>{const b=h.querySelector('[data-open-correction]'),r=b.getBoundingClientRect(),t=h.querySelector('.eyebrow').getBoundingClientRect();return !b.textContent.trim()&&b.querySelector('svg')&&b.title&&b.getAttribute('aria-label')===b.title&&r.top<t.bottom&&r.bottom>t.top&&r.right<=h.getBoundingClientRect().right+1;}))`,
+      `(()=>{
+        const heads=[...document.querySelectorAll('#live-view .live-section-head')];
+        return heads.length===2&&heads.every(h=>{
+          const b=h.querySelector('[data-open-correction]'),r=b.getBoundingClientRect(),label=h.querySelector('.eyebrow').getBoundingClientRect();
+          return !b.textContent.trim()&&b.querySelector('svg')&&b.hasAttribute('data-tooltip')&&!b.title&&b.getAttribute('aria-label')===t('查找与替换')&&r.top<label.bottom&&r.bottom>label.top&&r.right<=h.getBoundingClientRect().right+1;
+        });
+      })()`,
     ),
     true,
     '查找与替换使用带提示的图标，与各自标题同排',

@@ -12,6 +12,42 @@
   --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
   --motion-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* 主窗口、录音胶囊和浮动字幕共用滚动反馈。颜色只传给滑块，避免长稿整树重算。 */
+@property --scroll-thumb {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+[data-scrolling] {
+  --scroll-thumb: color-mix(in srgb, var(--color-text, currentColor) 26%, transparent);
+}
+/* WebView 设置标准 scrollbar 属性后会忽略自定义滑块，两套样式互斥。 */
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar,
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  ::-webkit-scrollbar-thumb {
+    --scroll-thumb: inherit;
+    background-color: var(--scroll-thumb, transparent);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb, transparent) transparent;
+  }
+}
 /* 覆盖动态生成的按钮、链接与行控件；不缩放行、卡片和拖动手柄。 */
 html :is(button, summary, a[href], [role="button"]) {
   transition:

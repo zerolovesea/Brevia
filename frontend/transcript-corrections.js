@@ -48,7 +48,7 @@ function correctionControls(meeting, scope = 'transcript') {
     scope === 'summary' &&
     typeof summaryGeneratingMeetingId !== 'undefined' &&
     summaryGeneratingMeetingId === meeting?.id;
-  return `<div class="correction-controls"><button class="icon-button" type="button" data-open-correction="${scope}" title="${escapeHtml(t('查找与替换'))}" aria-label="${escapeHtml(t('查找与替换'))}"${generating ? ' disabled' : ''}>${interfaceIcon('search')}</button>${scope === 'transcript' && state?.rules?.length ? `<button class="text-button" type="button" data-correction-rules>${t('本场规则')} ${state.rules.filter((rule) => rule.enabled).length}</button>` : ''}</div>`;
+  return `<div class="correction-controls"><button class="icon-button" type="button" data-open-correction="${scope}" data-tooltip aria-label="${escapeHtml(t('查找与替换'))}"${generating ? ' disabled' : ''}>${interfaceIcon('search')}</button>${scope === 'transcript' && state?.rules?.length ? `<button class="text-button" type="button" data-correction-rules data-tooltip="${t('本场规则')} · ${state.rules.filter((rule) => rule.enabled).length}" aria-label="${t('本场规则')}">${interfaceIcon('list')}</button>` : ''}</div>`;
 }
 function correctionFeedback(meeting, scope = 'transcript') {
   const state = meeting?.correction;
@@ -522,7 +522,7 @@ async function openCorrection(query = '', rules = false, scope = 'transcript') {
   if (
     scope === 'transcript' &&
     activeView === 'detail' &&
-    (uiData.detail.transcriptVersion === 'polished' ||
+    (['polished', 'archive'].includes(uiData.detail.transcriptVersion) ||
       (uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original'))
   ) {
     showToast(t('请切回当前稿后替换'));
@@ -987,7 +987,7 @@ correctionPanel.addEventListener('click', (event) => {
     const row = [...document.querySelectorAll('.view.active .segment')].find(
       (item) => item.dataset.segmentId === segment.id,
     );
-    row?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    revealTranscriptRow(row)?.scrollIntoView({ block: 'center', behavior: 'instant' });
     if (state.scope !== 'transcript') {
       const selector =
         state.scope === 'notes'

@@ -174,17 +174,26 @@ test('exports refuse symlinks and never invent timestamps', async (t) => {
 test('long translation bounds model context without dropping Unicode or accepting empty input', async (t) => {
   const { root, worker, run } = await setup(t),
     calls = [];
-  worker.translateText = async (text, target, signal, options) => {
-    calls.push(text);
-    assert.deepEqual(options, { complete: true });
-    assert.equal(target, 'en');
-    return text;
-  };
+  worker.translateText = require('./translation.cjs').translator(
+    worker,
+    async (settings, prompt) => {
+      assert.equal(settings.require_complete, true);
+      assert.match(prompt, /Translate the following text into English/);
+      const source = prompt.split('\n\n').at(-1);
+      calls.push(source);
+      assert.ok(
+        require('./summary-facts.cjs').estimatedTokens(prompt) + settings.max_tokens + 128 <=
+          settings.context_size,
+      );
+      return source;
+    },
+  );
   const text = '汉字😀'.repeat(300),
     output_path = path.join(root, 'unicode.txt');
   await run({ operation: 'translate', text, target_language: 'en', output_path });
   assert.equal(calls.join(''), text);
-  assert.ok(calls.every((text) => Array.from(text).length <= 256));
+  assert.ok(calls.length > 1);
+  assert.ok(calls.every((text) => text.isWellFormed()));
   await assert.rejects(
     run({
       operation: 'translate',

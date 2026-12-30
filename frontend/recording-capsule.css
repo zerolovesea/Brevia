@@ -278,8 +278,6 @@ body[data-phase="paused"] .capsule-readout small::before {
   overflow: auto;
   padding: 6px 18px 12px;
   overscroll-behavior: contain;
-  scrollbar-color: var(--color-line) transparent;
-  scrollbar-width: thin;
   user-select: text;
 }
 .capsule-line {

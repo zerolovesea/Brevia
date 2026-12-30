@@ -1,3 +1,5 @@
+const { sharedSpeech } = require('./speech-audio.cjs');
+
 function splitSentences(text) {
   const output = [];
   let start = 0;
@@ -13,7 +15,7 @@ function splitSentences(text) {
   if (start < text.length) output.push(text.slice(start));
   return output;
 }
-function cleanText(input) {
+function cleanText(input, terms) {
   let text = String(input || '')
     .split(/<asr_text>/i)
     .at(-1)
@@ -72,11 +74,18 @@ function cleanText(input) {
       (word) => word.toUpperCase(),
     );
   };
-  text = text.replace(/(?:\b[A-Z][A-Z'’-]*\b(?:[ \t,;:]+|(?=[.!?]|$))){3,}/g, sentenceCase);
-  const letters = (text.match(/[A-Za-z]/g) || []).join('');
-  if (letters.length >= 4 && letters === letters.toUpperCase())
-    text = text.replace(/[^.!?]+/g, sentenceCase);
-  return require('./refinement-text.cjs').normalizeNumbers(text);
+  // 中文等非拉丁语句中的 DPI、SDK 常常是整句仅有的英文，不能按英文全大写句处理。
+  // 英文句恢复大小写时也要保留识别出来的热词原貌，避免破坏后续的精确术语匹配。
+  if (!/(?!\p{Script=Latin})\p{L}/u.test(text)) {
+    const original = text;
+    text = text.replace(/(?:\b[A-Z][A-Z'’-]*\b(?:[ \t,;:]+|(?=[.!?]|$))){3,}/g, sentenceCase);
+    const letters = text.match(/[A-Za-z]+/g) || [];
+    if (letters.length > 1 && letters.every((word) => word === word.toUpperCase()))
+      text = text.replace(/[^.!?]+/g, sentenceCase);
+    if (terms && text !== original)
+      text = text.replace(terms, (word, offset) => original.slice(offset, offset + word.length));
+  }
+  return require('./speech-quantities.cjs').normalizeNumbers(text);
 }
 function lengthLimits(text) {
   const cjk = (
@@ -110,12 +119,17 @@ function charFind(text, token, from = 0) {
   const index = text.indexOf(token, charSlice(text, 0, from).length);
   return index < 0 ? -1 : charLength(text.slice(0, index));
 }
+// 百分号、正负号和币种符号可能被单独切词，必须与对应数字一同对齐。
+const wordContent = (value) =>
+  String(value || '')
+    .normalize('NFKC')
+    .replace(/−/g, '-')
+    .replace(/[^\p{L}\p{N}\p{Sc}+%‰-]/gu, '');
 function timelineAnchors(event, text) {
   const start = event.start_ms,
     end = event.end_ms,
-    words = event.word_timestamps || [],
-    letters = (value) => [...value].filter((char) => /[\p{L}\p{N}]/u.test(char)).join('');
-  if (letters(words.map((word) => String(word.text || '')).join('')) !== letters(text))
+    words = event.word_timestamps || [];
+  if (wordContent(words.map((word) => String(word.text || '')).join('')) !== wordContent(text))
     return [
       [0, start],
       [charLength(text), end],
@@ -137,13 +151,12 @@ function timelineAnchors(event, text) {
   anchors.push([Math.max(charLength(text), cursor), end]);
   return anchors;
 }
-function timeAt(event, text, offset) {
+function timeAt(event, text, offset, anchors = timelineAnchors(event, text)) {
   const length = charLength(text),
     start = event.start_ms,
     end = event.end_ms;
   if (!length || end <= start) return start;
   offset = Math.max(0, Math.min(length, offset));
-  const anchors = timelineAnchors(event, text);
   for (let index = 0; index < anchors.length - 1; index++) {
     const left = anchors[index],
       right = anchors[index + 1];
@@ -161,22 +174,21 @@ function partTimes(event, source, parts) {
     end = event.end_ms,
     total = parts.reduce((sum, part) => sum + charLength(part), 0),
     offsets = [];
-  let cursor = 0,
-    located = true;
-  for (const part of parts.slice(0, -1)) {
-    const index = charFind(source, part, cursor);
-    if (index < 0) {
-      located = false;
-      break;
+  if (event.word_timestamps?.length && parts.length > 1) {
+    let cursor = 0;
+    for (const part of parts.slice(0, -1)) {
+      const index = charFind(source, part, cursor);
+      if (index < 0) break;
+      cursor = index + charLength(part);
+      offsets.push(cursor);
     }
-    cursor = index + charLength(part);
-    offsets.push(cursor);
   }
-  if (located && offsets.length && event.word_timestamps?.length) {
+  if (offsets.length && offsets.length === parts.length - 1) {
+    const anchors = timelineAnchors(event, source);
     const times = [start];
     let previous = start;
     for (const offset of offsets) {
-      previous = Math.max(previous, Math.min(timeAt(event, source, offset), end));
+      previous = Math.max(previous, Math.min(timeAt(event, source, offset, anchors), end));
       times.push(previous);
     }
     return [...times, end];
@@ -188,6 +200,52 @@ function partTimes(event, source, parts) {
     times.push(total ? start + roundEven(((end - start) * consumed) / total) : start);
   }
   return [...times, end];
+}
+// 词起点决定它归属的唯一字幕，跨越切点的词不再复制到下一段。
+function sliceSubtitle(event, start_ms, end_ms) {
+  const part = { ...event, start_ms, end_ms };
+  if (event.word_timestamps)
+    part.word_timestamps = event.word_timestamps
+      .filter((word) => word.start_ms >= start_ms && word.start_ms < end_ms)
+      .map((word) => (word.end_ms > end_ms ? { ...word, end_ms } : word));
+  return part;
+}
+// 两次解码可能把同一段“确认”分别切成一词和两词。按正文的实际接缝裁整词，
+// 不能逐个比较 token 字面值，也不能替模型捏造半个词的起止时间。
+function trimWordEdge(words, text, size, fromStart) {
+  if (
+    wordContent(words.map((word) => word.text).join('')).toLowerCase() !==
+    wordContent(text).toLowerCase()
+  )
+    return null;
+  let count = 0;
+  while (size > 0 && count < words.length) {
+    const word = fromStart ? words[count] : words.at(-1 - count);
+    size -= wordContent(word.text).length;
+    count++;
+  }
+  if (size !== 0) return null;
+  return fromStart ? words.slice(count) : words.slice(0, words.length - count);
+}
+function mergeSubtitles(left, right, text) {
+  const merged = { ...left, text, end_ms: Math.max(left.end_ms, right.end_ms) };
+  if (!left.word_timestamps && !right.word_timestamps) return merged;
+  const first = left.word_timestamps || [];
+  const second = right.word_timestamps || [];
+  const duplicate =
+    wordContent(left.text).length + wordContent(right.text).length - wordContent(text).length;
+  if (duplicate > 0 && first.length && second.length) {
+    const tail = trimWordEdge(second, right.text, duplicate, true);
+    if (tail) merged.word_timestamps = first.concat(tail);
+    else {
+      const head = trimWordEdge(first, left.text, duplicate, false);
+      merged.word_timestamps = head ? head.concat(second) : [];
+    }
+  } else {
+    merged.word_timestamps = first.concat(second);
+  }
+  if (left.end_ms > right.start_ms) merged.word_timestamps.sort((a, b) => a.start_ms - b.start_ms);
+  return merged;
 }
 function sentenceSubtitles(event, text, mergeUnfinished = true) {
   const [minimum, target, limit] = lengthLimits(text),
@@ -231,10 +289,8 @@ function sentenceSubtitles(event, text, mergeUnfinished = true) {
   if (remaining) parts.push(remaining);
   const times = partTimes(event, text, parts);
   return parts.map((part, index) => ({
-    ...event,
+    ...sliceSubtitle(event, times[index], times[index + 1]),
     segment_id: index ? event.segment_id + '-s' + index : event.segment_id,
-    start_ms: times[index],
-    end_ms: times[index + 1],
     text: part,
   }));
 }
@@ -260,42 +316,13 @@ function dedupeSeam(previous, current, window = 0) {
       return charSlice(head, length);
   return current;
 }
-function anchorSplice(previous, current, overlap = 0) {
-  const window = Math.min(charLength(previous), charLength(current), overlap);
-  if (window < 2) return null;
-  const tail = [...charSlice(previous, -window).replace(/[。！？.!?；;，,、 ]+$/, '')],
-    head = [...charSlice(current, 0, window)];
-  if (tail.length < 2 || head.length < 2) return null;
-  // 与 SequenceMatcher 的最长公共子串及同长时最早起点规则一致。
-  let best = { a: 0, b: 0, size: 0 };
-  for (let a = 0; a < tail.length; a++)
-    for (let b = 0; b < head.length; b++) {
-      let size = 0;
-      while (a + size < tail.length && b + size < head.length && tail[a + size] === head[b + size])
-        size++;
-      if (size > best.size) best = { a, b, size };
-    }
-  if (
-    !best.size ||
-    best.a + best.size < tail.length - 1 ||
-    best.b > 1 ||
-    !/[\p{L}\p{N}]/u.test(tail.slice(best.a, best.a + best.size).join(''))
-  )
-    return null;
-  return (
-    charSlice(previous, 0, charLength(previous) - window + best.a) + charSlice(current, best.b)
-  );
-}
 function joinPending(previous, current, style, overlap = 0) {
   previous = (previous || '').trim();
   current = (current || '').trim();
   if (!previous) return current;
   if (!current) return previous;
-  const window = overlap > 0 ? overlap : style === 'comma' ? 0 : 2,
-    deduped = dedupeSeam(previous, current, window);
+  const deduped = dedupeSeam(previous, current, overlap);
   if (deduped !== current || unfinished(previous)) return previous.replace(/[。.]+$/, '') + deduped;
-  const spliced = anchorSplice(previous, current, window);
-  if (spliced) return spliced;
   if (style !== 'comma') return null;
   const head = previous.replace(/[。！？.!?；;，,、 ]+$/, ''),
     tail = current.replace(/^[，,、 ]+/, '');
@@ -314,11 +341,20 @@ class LiveSubtitles {
     const spans = (this.voiceSpans.get(event.track) || []).filter(
       (span) => span.end > event.start_ms && span.start < event.end_ms,
     );
-    // 字幕可能在一次发声中间断句。只有完整覆盖的原始 VAD 区间才可用于归属。
-    const supported = spans.every(
-      (span) => !span.unknown && span.start >= event.start_ms && span.end <= event.end_ms,
-    );
-    this.onSubtitle(event, supported ? spans : []);
+    // 语义断句切到一次长发声内部时，避开估算的切点，片段只可匹配已有身份。
+    const evidence = [];
+    for (const span of spans) {
+      if (span.unknown) return this.onSubtitle(event, []);
+      if (span.start >= event.start_ms && span.end <= event.end_ms) {
+        evidence.push(span);
+        continue;
+      }
+      const start = Math.max(span.start, event.start_ms + 500);
+      const end = Math.min(span.end, event.end_ms - 500);
+      if (end - start < 3000) return this.onSubtitle(event, []);
+      evidence.push({ start, end, partial: true });
+    }
+    this.onSubtitle(event, evidence);
   }
   pruneVoiceSpans(track) {
     const from = Math.min(
@@ -341,15 +377,9 @@ class LiveSubtitles {
     }
     const pending = this.tails.get(track);
     this.tails.delete(track);
-    const total = sentences.reduce((sum, sentence) => sum + charLength(sentence), 0) || 1,
+    const times = partTimes(event, text, sentences),
       duration = event.end_ms - event.start_ms,
-      windows = [];
-    let offset = 0;
-    for (const sentence of sentences) {
-      const start = event.start_ms + roundEven((duration * offset) / total);
-      offset += charLength(sentence);
-      windows.push([start, event.start_ms + roundEven((duration * offset) / total), sentence]);
-    }
+      windows = sentences.map((sentence, i) => [times[i], times[i + 1], sentence]);
     const limit = lengthLimits(text)[2],
       pieces = [],
       style = this.joinStyles.get(track);
@@ -357,13 +387,35 @@ class LiveSubtitles {
     this.joinStyles.delete(track);
     if (pending) {
       const gap = windows[0][0] - pending.end_ms,
+        shared = sharedSpeech(
+          { endMs: pending.end_ms, words: pending.word_timestamps },
+          { startMs: windows[0][0], words: event.word_timestamps },
+        ),
         overlap =
-          gap < 0 && duration > 0
-            ? Math.max(2, Math.min(8, roundEven((-gap * charLength(text)) / duration)))
+          shared && duration > 0
+            ? Math.max(
+                2,
+                Math.min(
+                  8,
+                  roundEven(((shared.endMs - shared.startMs) * charLength(text)) / duration),
+                ),
+              )
             : 0;
-      const joined = joinPending(pending.text, windows[0][2], style, overlap);
+      const joined =
+        pending.speaker === event.speaker
+          ? joinPending(pending.text, windows[0][2], style, overlap)
+          : null;
       if (joined && -this.overlapMs <= gap && gap <= 700 && charLength(joined) <= limit) {
-        pieces.push({ ...pending, text: joined, end_ms: windows[0][1] });
+        pieces.push(
+          mergeSubtitles(
+            pending,
+            {
+              ...sliceSubtitle(event, windows[0][0], windows[0][1]),
+              text: windows[0][2],
+            },
+            joined,
+          ),
+        );
         windows.shift();
         bodyFrom = windows.length ? windows[0][0] : event.end_ms;
       } else pieces.push(pending);
@@ -376,10 +428,8 @@ class LiveSubtitles {
     ) {
       const [start, , tailText] = windows.pop();
       tail = {
-        ...event,
+        ...sliceSubtitle(event, start, event.end_ms),
         segment_id: event.segment_id + '-tail',
-        start_ms: start,
-        end_ms: event.end_ms,
         text: tailText,
       };
       bodyUntil = start;
@@ -387,7 +437,7 @@ class LiveSubtitles {
     if (windows.length)
       pieces.push(
         ...sentenceSubtitles(
-          { ...event, start_ms: bodyFrom, end_ms: bodyUntil },
+          sliceSubtitle(event, bodyFrom, bodyUntil),
           windows.map((window) => window[2]).join(''),
         ),
       );
@@ -410,14 +460,13 @@ class LiveSubtitles {
       const held = charLength(paragraph.text),
         [minimum, target, limit] = lengthLimits(paragraph.text + piece.text);
       if (
+        paragraph.speaker === piece.speaker &&
         piece.start_ms - paragraph.end_ms < 1200 &&
         held < target &&
         (held + charLength(piece.text) <= limit || held < minimum)
       )
         paragraph = {
-          ...paragraph,
-          text: joinText(paragraph.text, piece.text),
-          end_ms: piece.end_ms,
+          ...mergeSubtitles(paragraph, piece, joinText(paragraph.text, piece.text)),
           touched_at: performance.now(),
         };
       else {
@@ -456,6 +505,8 @@ class LiveSubtitles {
   }
 }
 module.exports = {
+  wordContent,
+  trimWordEdge,
   cleanText,
   splitSentences,
   sentenceSubtitles,
@@ -464,6 +515,5 @@ module.exports = {
   timelineAnchors,
   partTimes,
   joinPending,
-  anchorSplice,
   dedupeSeam,
 };

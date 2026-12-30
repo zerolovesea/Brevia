@@ -3,10 +3,13 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { ModelNotInstalled, modelSupportsLanguage } = require('./models.cjs');
 const { AlignedAudioMixer, decodePCM, pcmFloats, floatPCM } = require('./audio-mixer.cjs');
-const { cleanText, LiveSubtitles } = require('./subtitles.cjs');
+const { LiveSubtitles } = require('./subtitles.cjs');
 const { convertToPCM, wavInfo } = require('./audio-io.cjs');
-const { SentenceVAD } = require('./sentence-vad.cjs');
+const { SentenceVAD, continuous } = require('./sentence-vad.cjs');
+const { createRecognitionPlan, vadModelId } = require('./speech-recognition.cjs');
+const { sampleRate } = require('./speech-audio.cjs');
 const { LiveSpeakers } = require('./live-speakers.cjs');
+const { livePlayback } = require('./audio-job.cjs');
 
 function attachRecording(worker) {
   worker.recordingTail = Promise.resolve();
@@ -35,7 +38,7 @@ function attachRecording(worker) {
       ...payload,
       language,
       refined_model_id: id,
-      vad_model_id: payload.vad_model_id || 'silero-vad',
+      vad_model_id: vadModelId(payload),
     };
   };
   worker.ensureRecordingModel = (meeting) => {
@@ -46,44 +49,26 @@ function attachRecording(worker) {
       refined_model_id: worker.models.defaultModel(language, id),
     });
   };
-  worker.loadRecognition = async (meeting) => {
-    const missing = worker.models.missing([
-      meeting.refined_model_id,
-      meeting.vad_model_id || 'silero-vad',
-    ]);
+  worker.loadRecognition = async (meeting, loading) => {
+    const missing = worker.models.missing([meeting.refined_model_id, vadModelId(meeting)]);
     if (missing.length) throw new ModelNotInstalled(missing);
-    const model = worker.models.get(meeting.refined_model_id),
-      recognizer = worker.newEngine(model.runtime),
-      vads = new Map();
+    const plan = createRecognitionPlan(worker, meeting);
+    const recognizer = worker.newEngine(plan.runtime);
     try {
-      const info = await recognizer.request('asr.load', {
-        path: worker.models.path(model.id),
-        kind: model.kind,
-        ...(model.runtime === 'mlx-audio' && worker.models.recognitionDevice()),
-        files: model.files,
-        language: meeting.language,
-        hotwords: worker.store.asrTermOptions(meeting).hotwords || [],
-        threads: 2,
-      });
-      const vad = worker.settings.vad[meeting.language] || worker.settings.vad.default;
-      const maximum = Math.min(
-        info.max_speech_seconds || 20,
-        worker.settings.live_asr.max_speech_seconds || 22,
-        vad.max_speech_duration,
-      );
-      return {
-        recognizer,
-        vads,
-        maximum,
-        tailHoldMs: Math.max(6, maximum + 2) * 1000,
-        meeting,
-      };
+      if (loading) loading.engine = recognizer;
+      const { maximumSeconds, ...decoder } = await plan.load(recognizer);
+      return { recognizer, ...decoder, live: plan.live(maximumSeconds), vads: new Map() };
     } catch (error) {
       recognizer.close();
       throw error;
     }
   };
-  worker.prepareRecording = async (meeting, startMs = 0, tracks = [], requireASR = false) => {
+  worker.prepareRecording = async (
+    meeting,
+    startMs = 0,
+    tracks = [],
+    { requireASR = false, desktop = false } = {},
+  ) => {
     worker.active = meeting.id;
     const session = {
       meeting,
@@ -93,6 +78,7 @@ function attachRecording(worker) {
       decode: Promise.resolve(),
       queued: 0,
       preprocessingQueued: 0,
+      pendingSamples: 0,
       subtitleExpiryMs: 0,
       previewed: new Set(),
       previews: new Map(),
@@ -100,7 +86,7 @@ function attachRecording(worker) {
       recognition: null,
       mixer:
         tracks.includes('mic') && tracks.includes('system')
-          ? new AlignedAudioMixer(16000, worker.settings.live_asr.mix_max_delay_ms)
+          ? new AlignedAudioMixer(sampleRate, worker.settings.live_asr.mix_max_delay_ms)
           : null,
     };
     session.subtitles = new LiveSubtitles((event, voiceSpans) => {
@@ -116,23 +102,36 @@ function attachRecording(worker) {
     });
     worker.session = session;
     session.liveSpeakers = new LiveSpeakers(worker, session);
-    try {
-      session.recognition = await worker.loadRecognition(meeting);
-    } catch (error) {
-      if (requireASR) {
-        session.liveSpeakers.close();
-        worker.session = null;
-        worker.active = null;
-        throw error;
-      }
-      worker.emit('worker.warning', {
-        meeting_id: meeting.id,
-        code: 'asr_unavailable',
-        message: error.message,
+    if (desktop && session.mixer && Number.isSafeInteger(worker.settings.audio.chunk_seconds))
+      session.playback = livePlayback(worker.store, meeting.id);
+    const loading = (session.loading = {});
+    // 设备可以先开始写原轨。只有收到 PCM 后才让识别队列等待模型，空录音可直接取消加载。
+    loading.ready = worker
+      .loadRecognition(meeting, loading)
+      .then((recognition) => {
+        if (session.loading === loading) session.recognition = recognition;
+        else recognition.recognizer.close();
+      })
+      .catch((error) => {
+        if (session.loading !== loading) return;
+        if (requireASR) {
+          session.liveSpeakers.close();
+          worker.session = null;
+          worker.active = null;
+          throw error;
+        }
+        worker.emit('worker.warning', {
+          meeting_id: meeting.id,
+          code: 'asr_unavailable',
+          message: error.message,
+        });
+      })
+      .finally(() => {
+        if (session.loading === loading) session.loading = null;
       });
-    }
+    if (!desktop) await loading.ready;
   };
-  worker.startRecording = async (payload) => {
+  worker.startRecording = async (payload, desktop = false) => {
     if (worker.active) throw new Error('A meeting is already active');
     const value = worker.sentencePayload(payload),
       missing = worker.models.missing([
@@ -150,7 +149,7 @@ function attachRecording(worker) {
           String(date.getDate()).padStart(2, '0'),
         ].join('-'),
       });
-    await worker.prepareRecording(meeting, 0, payload.audio_tracks || []);
+    await worker.prepareRecording(meeting, 0, payload.audio_tracks || [], { desktop });
     worker.emit('meeting.started', { meeting_id: meeting.id, meeting });
     return meeting;
   };
@@ -176,21 +175,18 @@ function attachRecording(worker) {
     session.previewed.add(track);
     // 首段草稿不切断 VAD，也不写会议；正式整句识别仍保留完整上下文。
     session.decode = session.decode.then(async () => {
+      if (session.stopping) return;
       session.decoding = true;
       const update = (text) => {
         session.previews.set(track, {
           start_ms: segment.start_ms,
           end_ms: segment.end_ms,
-          text: cleanText(text),
+          text: recognition.cleanText(text),
         });
         draft(session, track);
       };
       try {
-        const result = await recognition.recognizer.request(
-          'asr.decode',
-          { pcm: segment.pcm, sample_rate: 16000 },
-          { onEvent: (message) => update(message.text || message.payload?.text) },
-        );
+        const result = await recognition.preview(segment.pcm, update);
         update(result.text);
       } catch (error) {
         worker.emit('worker.warning', {
@@ -221,6 +217,8 @@ function attachRecording(worker) {
       'sentence-' + randomUUID() + '.pcm',
     );
     fs.writeFileSync(file, Buffer.from(segment.pcm, 'base64'), { flag: 'wx', mode: 0o600 });
+    const window = recognition.live.window(segment);
+    const voiceSpans = segment.voiceSpans || [];
     const event = {
       meeting_id: session.meeting.id,
       segment_id: track + '-' + segment.start_ms + '-' + session.sequence++,
@@ -236,29 +234,23 @@ function attachRecording(worker) {
     session.decode = session.decode.then(async () => {
       session.decoding = true;
       try {
-        const result = await recognition.recognizer.request(
-          'asr.decode',
-          { pcm: fs.readFileSync(file).toString('base64'), sample_rate: 16000 },
-          {
-            onEvent: (message) =>
-              draft(session, track, {
-                start_ms: event.start_ms,
-                end_ms: event.end_ms,
-                text: cleanText(message.text || message.payload?.text),
-              }),
-          },
+        const result = await recognition.decode(
+          fs.readFileSync(file).toString('base64'),
+          window,
+          (text) =>
+            draft(session, track, {
+              start_ms: event.start_ms,
+              end_ms: event.end_ms,
+              text: recognition.cleanText(text),
+            }),
         );
-        const text = cleanText(result.text);
+        const text = recognition.cleanText(result.text);
         session.previews.delete(track);
         if (!text) return;
-        if (result.words?.length)
-          event.word_timestamps = result.words.map((word) => ({
-            ...word,
-            start_ms: event.start_ms + word.start_ms,
-            end_ms: event.start_ms + word.end_ms,
-          }));
-        session.subtitles.push(event, text, segment.voiceSpans || []);
-        session.subtitles.flush(event.end_ms, recognition.tailHoldMs);
+        event.start_ms = result.audioWindow.startMs;
+        if (result.words.length) event.word_timestamps = result.words;
+        session.subtitles.push(event, text, voiceSpans);
+        session.subtitles.flush(event.end_ms, recognition.live.tailHoldMs);
       } catch (error) {
         worker.emit('worker.warning', {
           meeting_id: session.meeting.id,
@@ -279,14 +271,14 @@ function attachRecording(worker) {
     const recognition = session.recognition;
     if (!recognition || session.overloaded || !samples.length) return;
     let vad = recognition.vads.get(track);
-    if (vad && Math.abs(startMs - (vad.origin + vad.samples / 16)) > 2) {
+    if (vad && !continuous(vad, startMs)) {
       for (const part of await vad.flush()) queueSentence(session, track, part, recognition);
       vad.close();
       recognition.vads.delete(track);
       vad = null;
     }
     if (!vad) {
-      vad = new SentenceVAD(worker, session.meeting, recognition.maximum, startMs);
+      vad = new SentenceVAD(worker, recognition.live, startMs);
       try {
         await vad.load();
       } catch (error) {
@@ -297,7 +289,7 @@ function attachRecording(worker) {
     }
     for (const part of await vad.accept(floatPCM(samples), startMs))
       queueSentence(session, track, part, recognition);
-    if (!session.previewed.has(track) && !session.queued) {
+    if (!session.stopping && !session.previewed.has(track) && !session.queued) {
       const preview = vad.preview();
       if (preview) queuePreview(session, track, preview, recognition);
     }
@@ -306,7 +298,7 @@ function attachRecording(worker) {
     worker.requireActive(payload.meeting_id);
     if (
       !['mic', 'system', 'mix'].includes(payload.track) ||
-      payload.sample_rate !== 16000 ||
+      payload.sample_rate !== sampleRate ||
       !Number.isFinite(payload.start_ms) ||
       payload.start_ms < 0
     )
@@ -320,11 +312,22 @@ function attachRecording(worker) {
             worker.active,
             payload.track,
             pcm,
-            16000,
+            sampleRate,
             payload.start_ms,
             replayPCM !== undefined,
           );
-    if (session?.recognition && !session.overloaded && session.preprocessingQueued >= 64) {
+    if (total) session?.playback?.update(payload.track, total);
+    if (session?.loading && !session.loading.hasSignal && pcm.some((byte) => byte !== 0))
+      session.loading.hasSignal = true;
+    const canRecognize = session?.recognition || session?.loading;
+    // 冷启动时按样本数和帧数双重限流，避免小帧双轨在加载期间误触发过载。
+    const startup = session?.loading || session?.catchingUp;
+    if (
+      canRecognize &&
+      !session.overloaded &&
+      (session.preprocessingQueued >= (startup ? 2048 : 64) ||
+        session.pendingSamples + pcm.length / 2 > sampleRate * 120)
+    ) {
       session.overloaded = true;
       worker.emit('worker.warning', {
         meeting_id: payload.meeting_id,
@@ -332,8 +335,13 @@ function attachRecording(worker) {
         message: 'Live recognition cannot keep up; original audio is saved.',
       });
     }
-    if (session?.recognition && !session.overloaded) {
+    if (canRecognize && !session.overloaded && pcm.length) {
+      if (session.loading && !session.preprocessingQueued) {
+        session.preprocess = session.loading.ready;
+        session.catchingUp = true;
+      }
       session.preprocessingQueued++;
+      session.pendingSamples += pcm.length / 2;
       const samples = pcmFloats(pcm);
       if (payload.track === 'mic' && samples.length) {
         let power = 0,
@@ -355,6 +363,7 @@ function attachRecording(worker) {
       }
       session.preprocess = session.preprocess
         .then(async () => {
+          if (!session.recognition || session.overloaded) return;
           const windows =
             session.mixer && payload.track !== 'mix'
               ? session.mixer.accept(payload.track, samples, payload.start_ms)
@@ -369,13 +378,15 @@ function attachRecording(worker) {
           if (payload.start_ms >= session.subtitleExpiryMs) {
             session.subtitleExpiryMs = payload.start_ms + 1000;
             session.decode = session.decode.then(() => {
-              session.subtitles.flush(payload.start_ms, session.recognition?.tailHoldMs);
+              session.subtitles.flush(payload.start_ms, session.recognition?.live.tailHoldMs);
               for (const track of ['mic', 'system', 'mix']) draft(session, track);
             });
           }
         })
         .finally(() => {
+          session.pendingSamples -= samples.length;
           session.preprocessingQueued--;
+          if (session.preprocessingQueued < 32 && !session.loading) session.catchingUp = false;
         })
         .catch((error) => {
           session.overloaded = true;
@@ -416,6 +427,11 @@ function attachRecording(worker) {
     for (const track of ['mic', 'system', 'mix']) draft(session, track);
   };
   worker.closeRecognition = (session) => {
+    if (session?.loading) {
+      const { engine } = session.loading;
+      session.loading = null;
+      engine?.close();
+    }
     session?.recognition?.recognizer.close();
     for (const vad of session?.recognition?.vads.values() || []) vad.close();
     if (session) session.recognition = null;
@@ -424,23 +440,55 @@ function attachRecording(worker) {
     worker.requireActive(payload.meeting_id);
     const session = worker.session;
     session?.liveSpeakers.close();
-    try {
-      await worker.flushRecognition();
-    } finally {
-      worker.closeRecognition(session);
-      await worker.shutdownAiNote?.();
+    if (session) {
+      session.stopping = true;
+      session.switching?.engine?.close();
     }
-    // 音轨时间轴已扣除暂停；没有原轨的兼容会话仍保留调用方时长。
+    const finishRecognition = async () => {
+      const loading = session?.loading;
+      let timer;
+      if (loading) {
+        // 纯静音无需等待冷启动；有声时给已入队的开头留出加载时间。
+        // 只中止仍未加载的同一引擎，已开始解码的末句照常排空。
+        if (!loading.hasSignal) worker.closeRecognition(session);
+        else
+          timer = setTimeout(() => {
+            if (session.loading === loading)
+              loading.engine?.close(
+                new Error('Live recognition did not start in time; original audio is retained.'),
+              );
+          }, 5000);
+      }
+      try {
+        await worker.flushRecognition();
+      } finally {
+        clearTimeout(timer);
+        worker.closeRecognition(session);
+        await worker.shutdownAiNote?.();
+      }
+    };
+    const finishAudio = async () => {
+      const playback = session?.playback;
+      if (playback) {
+        session.playback = null;
+        return playback.finish();
+      }
+      worker.store.flushAudio(payload.meeting_id, true, true);
+      await worker.store.buildAudio(payload.meeting_id);
+    };
+    // 最后一个采集帧已经入队。并行收尾，但两个任务都退出后才允许重试或发布会议。
+    const results = await Promise.allSettled([finishRecognition(), finishAudio()]);
+    for (const result of results) if (result.status === 'rejected') throw result.reason;
     const duration =
       worker.store.recordedDurationMs(payload.meeting_id) || payload.duration_ms || 0;
-    const meeting = await worker.store.finishMeeting(payload.meeting_id, duration);
+    const meeting = worker.store.completeMeeting(payload.meeting_id, duration);
     worker.session = null;
     worker.active = null;
     worker.emit('meeting.stopped', { meeting_id: meeting.id, meeting });
     return meeting;
   };
   return {
-    'meeting.start': (p) => worker.serialRecording(() => worker.startRecording(p)),
+    'meeting.start': (p) => worker.serialRecording(() => worker.startRecording(p, true)),
     'meeting.audio': (p) => worker.serialRecording(() => worker.recordAudio(p)),
     'meeting.stop': (p) => worker.serialRecording(() => worker.stopRecording(p)),
     'meeting.pause': (p) =>
@@ -460,37 +508,55 @@ function attachRecording(worker) {
           meeting,
           worker.store.recordedDurationMs(meeting.id),
           Object.keys(worker.store.readManifest(meeting.id).tracks),
-          true,
+          { requireASR: true },
         );
         worker.emit('meeting.started', { meeting_id: meeting.id, meeting });
         return meeting;
       }),
-    'meeting.reconfigure': (p) =>
-      worker.serialRecording(async () => {
-        worker.requireActive(p.meeting_id);
+    'meeting.reconfigure': async (p) => {
+      worker.requireActive(p.meeting_id);
+      const session = worker.session;
+      const check = () => {
+        if (session !== worker.session || session.stopping)
+          throw new Error('Meeting is not active');
+      };
+      // 模型加载按请求顺序执行，旧引擎继续转写。只在真正换引擎时排空旧字幕队列。
+      const change = async () => {
+        await session.loading?.ready;
+        check();
         const previous = worker.store.getMeeting(p.meeting_id);
         const updated = worker.sentencePayload({ ...previous, ...p });
         if (updated.target_language && !worker.models.isReady('hy-mt2-1.8b-q4km'))
           throw new ModelNotInstalled(['hy-mt2-1.8b-q4km']);
-        const recognition = await worker.loadRecognition(updated);
+        const pending = (session.switching = {});
         try {
-          await worker.flushRecognition();
-          const meeting = worker.store.updateMeeting(p.meeting_id, {
-            language: updated.language,
-            refined_model_id: updated.refined_model_id,
-            target_language: updated.target_language,
+          const recognition = await worker.loadRecognition(updated, pending);
+          return await worker.serialRecording(async () => {
+            check();
+            await worker.flushRecognition();
+            const meeting = worker.store.updateMeeting(p.meeting_id, {
+              language: updated.language,
+              refined_model_id: updated.refined_model_id,
+              target_language: updated.target_language,
+            });
+            worker.closeRecognition(session);
+            session.recognition = recognition;
+            session.meeting = meeting;
+            session.overloaded = false;
+            worker.emit('meeting.reconfigured', { meeting_id: meeting.id, meeting });
+            return meeting;
           });
-          worker.closeRecognition(worker.session);
-          worker.session.recognition = recognition;
-          worker.session.meeting = meeting;
-          worker.session.overloaded = false;
-          worker.emit('meeting.reconfigured', { meeting_id: meeting.id, meeting });
-          return meeting;
         } catch (error) {
-          recognition.recognizer.close();
+          pending.engine?.close();
           throw error;
+        } finally {
+          session.switching = null;
         }
-      }),
+      };
+      const request = (session.configuration || Promise.resolve()).then(change);
+      session.configuration = request.catch(() => {});
+      return request;
+    },
     'meeting.import': (p) => {
       const id = p.meeting_id || randomUUID();
       return worker.tasks.running('meeting.import', id, async (control) => {
@@ -500,7 +566,9 @@ function attachRecording(worker) {
           destination = path.join(worker.store.meetingDir(meeting.id), 'audio/playback-mic.wav'),
           engine = worker.newEngine('sherpa-onnx');
         try {
-          await convertToPCM(p.path, destination, 16000, 1, engine, { signal: control.signal });
+          await convertToPCM(p.path, destination, sampleRate, 1, engine, {
+            signal: control.signal,
+          });
           await control.wait();
           const wav = wavInfo(destination);
           const result = worker.store.finishImportedMeeting(

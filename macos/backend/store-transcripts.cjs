@@ -1,6 +1,11 @@
+const { restoreAttribution } = require('./meeting-attribution.cjs');
 const { currentTranscriptSql } = require('./store-current.cjs');
 const { utcNow, speakerNameSql } = require('./store-base.cjs');
-const { claimLineIndex, normalizeSummaryMarkdown } = require('./meeting-evidence.cjs');
+const {
+  claimLineIndex,
+  normalizeSummaryMarkdown,
+  syncDocumentEdits,
+} = require('./meeting-evidence.cjs');
 const conflict = () =>
   Object.assign(new Error('部分内容已变化，请更新预览'), { code: 'error.transcript_conflict' });
 const segmentValues = (p) => [
@@ -32,6 +37,81 @@ module.exports = {
       singleSegment ? { mid, id } : { mid },
     );
   },
+  // 在生成正文的同一事务中记时。精修按轮次存储，整理稿只有一份，时间随它更新。
+  recordTranscriptTime(mid, version) {
+    this.run(
+      'INSERT OR REPLACE INTO transcript_version_times(meeting_id,version,created_at) VALUES(?,?,?)',
+      mid,
+      String(version),
+      utcNow(),
+    );
+  },
+  // 历史仅按需读取。相同段落 ID 在不同精修轮次可能有不同的时间和人工校对。
+  transcriptHistory(mid, revision) {
+    if (!this.meetingExists(mid)) throw new Error('Meeting not found');
+    if (revision === undefined) {
+      const revisions = this.query(
+        `SELECT DISTINCT revision FROM segments
+         WHERE meeting_id=? AND version GLOB 'postprocess*' AND TRIM(text)<>''
+         ORDER BY revision DESC`,
+        mid,
+      ).map((row) => row.revision);
+      const dates = Object.fromEntries(
+        this.query(
+          'SELECT version,created_at FROM transcript_version_times WHERE meeting_id=?',
+          mid,
+        ).map((row) => [row.version, row.created_at]),
+      );
+      return { revisions, dates };
+    }
+    return this.query(
+      `SELECT s.id, s.start_ms, s.end_ms, s.speaker, s.track, s.version, s.revision,
+              COALESCE(u.text,s.text) text, COALESCE(u.user_edited,s.user_edited) user_edited,
+              ${speakerNameSql} speaker_name
+       FROM segments s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker
+       LEFT JOIN segments u ON u.meeting_id=s.meeting_id AND u.id=s.id
+        AND u.revision=s.revision AND u.version IN ('user','user-'||s.revision)
+        AND u.start_ms=s.start_ms AND u.end_ms=s.end_ms AND u.track=s.track AND u.speaker=s.speaker
+       WHERE s.meeting_id=? AND s.version GLOB 'postprocess*' AND s.revision=? AND TRIM(s.text)<>''
+       ORDER BY s.start_ms`,
+      mid,
+      revision,
+    );
+  },
+  deleteTranscriptVersion(mid, revision) {
+    return this.transaction(() => {
+      this.editableMeeting(mid);
+      const { revisions } = this.transcriptHistory(mid);
+      const latest = revisions[0];
+      if (revision === latest || !revisions.includes(revision)) throw conflict();
+      // 精修后文字和时段没变时，当前稿可能沿用旧版人工校对。先将这些校对归入当前轮，
+      // 保留它们的译文和修改状态，不能因删除历史而改变当前稿。
+      this.run(
+        `WITH ${currentTranscriptSql({ singleMeeting: true })}
+         UPDATE segments SET revision=$latest
+         WHERE meeting_id=$mid AND version='user' AND revision=$revision
+         AND id IN (SELECT id FROM current_transcript WHERE version='user')`,
+        { mid, latest, revision },
+      );
+      this.run(
+        `DELETE FROM segments WHERE meeting_id=? AND revision=?
+         AND (version GLOB 'postprocess*' OR version='user' OR version='user-'||revision)`,
+        mid,
+        revision,
+      );
+      this.run(
+        `DELETE FROM transcript_polish WHERE meeting_id=? AND revision=? AND version<>'live'`,
+        mid,
+        revision,
+      );
+      this.run(
+        'DELETE FROM transcript_version_times WHERE meeting_id=? AND version=?',
+        mid,
+        String(revision),
+      );
+      return true;
+    });
+  },
   correctionState(mid) {
     const row = this.one('SELECT data FROM transcript_corrections WHERE meeting_id=?', mid);
     return row
@@ -46,7 +126,10 @@ module.exports = {
     );
   },
   editableMeeting(mid, scope = 'transcript') {
-    const row = this.one('SELECT status,deleted_at,workspace_id FROM meetings WHERE id=?', mid);
+    const row = this.one(
+      'SELECT status,deleted_at,workspace_id,language FROM meetings WHERE id=?',
+      mid,
+    );
     if (!row || row.deleted_at) throw new Error('Meeting not found');
     if (scope === 'transcript' && row.status === 'refining') throw conflict();
     return row;
@@ -72,11 +155,13 @@ module.exports = {
       });
     const version = base.version === 'live' ? 'live' : 'user';
     // 同一开始时间的新段首次校对时，保留旧段的人工稿，不覆盖它的时段和原文。
-    if (base.version.startsWith('postprocess'))
+    if (base.version.startsWith('postprocess') || base.version === 'user')
       this.run(
-        "UPDATE segments SET version='user-'||revision WHERE meeting_id=? AND id=? AND version='user'",
+        "UPDATE segments SET version='user-'||revision WHERE meeting_id=? AND id=? AND version='user' AND (revision<? OR ?<>'user')",
         mid,
         base.id,
+        base.revision,
+        base.version,
       );
     this.run(
       'INSERT INTO segments(id,meeting_id,revision,version,track,start_ms,end_ms,speaker,text,word_timestamps,translation,user_edited) VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(meeting_id,id,version) DO UPDATE SET text=excluded.text,revision=excluded.revision,word_timestamps=excluded.word_timestamps,user_edited=1',
@@ -96,7 +181,7 @@ module.exports = {
   },
   translationContext(mid, id) {
     const meeting = this.one(
-      'SELECT id,target_language FROM meetings WHERE id=? AND deleted_at IS NULL',
+      'SELECT id,workspace_id,target_language FROM meetings WHERE id=? AND deleted_at IS NULL',
       mid,
     );
     if (!meeting) throw new Error('Meeting not found');
@@ -139,7 +224,7 @@ module.exports = {
       );
     });
   },
-  beginRefinement(mid, status, target) {
+  beginRefinement(mid, status) {
     return this.transaction(() => {
       if (
         !this.run(
@@ -149,10 +234,6 @@ module.exports = {
         ).changes
       )
         return false;
-      if (target !== undefined) {
-        this.invalidateOtherTranslations(mid, target);
-        this.run('UPDATE meetings SET target_language=? WHERE id=?', target, mid);
-      }
       return true;
     });
   },
@@ -169,9 +250,14 @@ module.exports = {
     segments,
     version = 'postprocess',
     revision = 0,
-    { model_id = null, language = null } = {},
+    { model_id = null, language = null, target_language } = {},
   ) {
     return this.transaction(() => {
+      // 语言选择与新稿同一事务提交，失败或取消时旧译文仍可用。
+      if (target_language !== undefined) {
+        this.invalidateOtherTranslations(mid, target_language);
+        this.run('UPDATE meetings SET target_language=? WHERE id=?', target_language, mid);
+      }
       const state = this.correctionState(mid);
       state.undo = null;
       this.run(
@@ -200,6 +286,8 @@ module.exports = {
       this.run('DELETE FROM segments WHERE meeting_id=? AND version=?', mid, version);
       const statement = this.db.prepare(insert);
       for (const item of normalized) statement.run(...segmentValues(item));
+      if (version.startsWith('postprocess') && normalized.length)
+        this.recordTranscriptTime(mid, revision);
       if (model_id !== null)
         this.run(
           "UPDATE meetings SET transcript_model_id=?,refined_model_id=?,language=?,status='refined' WHERE id=?",
@@ -314,9 +402,80 @@ module.exports = {
       mid,
     );
   },
-  editSummary(mid, payload) {
+  // 只在生成成功或恢复时归档。历史列表不附送全文、逐字稿或模型请求。
+  archiveSummary(mid) {
+    const state = this.correctionState(mid);
+    this.run(
+      `INSERT INTO summary_versions(meeting_id,data,created_at,template,snapshot,glossary,revision,stale)
+      SELECT s.meeting_id,s.data,s.created_at,m.summary_template,?,g.names,?,?
+      FROM summaries s JOIN meetings m ON s.meeting_id=m.id
+      LEFT JOIN summary_glossary_terms g ON s.meeting_id=g.meeting_id
+      WHERE m.id=? AND length(json_extract(s.data,'$.markdown'))>0`,
+      JSON.stringify(this.summarySnapshot(mid) || null),
+      state.revision || 0,
+      state.summary_stale ? 1 : 0,
+      mid,
+    );
+  },
+  summaryHistory(mid, version) {
+    this.editableMeeting(mid, 'summary');
+    if (version == null)
+      return this.query(
+        `SELECT version,created_at,substr(json_extract(data,'$.markdown'),1,180) preview
+        FROM summary_versions WHERE meeting_id=? ORDER BY version DESC`,
+        mid,
+      );
+    const row = this.one(
+      'SELECT * FROM summary_versions WHERE meeting_id=? AND version=?',
+      mid,
+      version,
+    );
+    if (!row) throw conflict();
+    return { version, created_at: row.created_at, markdown: JSON.parse(row.data).markdown };
+  },
+  restoreSummary(mid, version, expected, revision) {
     this.transaction(() => {
       this.editableMeeting(mid, 'summary');
+      const saved = this.one(
+        'SELECT * FROM summary_versions WHERE meeting_id=? AND version=?',
+        mid,
+        version,
+      );
+      const current = this.one('SELECT data FROM summaries WHERE meeting_id=?', mid);
+      const data = JSON.parse(current?.data || '{}');
+      if (
+        !saved ||
+        !current ||
+        (revision && data.document?.revision !== revision) ||
+        normalizeSummaryMarkdown(data.markdown) !== expected
+      )
+        throw conflict();
+      this.archiveSummary(mid);
+      this.run(
+        'UPDATE summaries SET data=?,created_at=?,raw_response=? WHERE meeting_id=?',
+        saved.data,
+        saved.created_at,
+        '',
+        mid,
+      );
+      this.setSummaryTemplate(
+        mid,
+        saved.template || 'general',
+        JSON.parse(saved.snapshot || 'null'),
+      );
+      this.run('DELETE FROM summary_glossary_terms WHERE meeting_id=?', mid);
+      if (saved.glossary)
+        this.run('INSERT INTO summary_glossary_terms VALUES(?,?)', mid, saved.glossary);
+      const state = this.correctionState(mid);
+      state.summary_stale = Boolean(saved.stale || saved.revision !== (state.revision || 0));
+      this.saveCorrectionState(mid, state);
+      this.run('DELETE FROM summary_versions WHERE meeting_id=? AND version=?', mid, version);
+    });
+    return this.getMeeting(mid, true);
+  },
+  editSummary(mid, payload) {
+    this.transaction(() => {
+      const meeting = this.editableMeeting(mid, 'summary');
       const row = this.one('SELECT data FROM summaries WHERE meeting_id=?', mid),
         data = JSON.parse(row?.data || '{}');
       if (
@@ -325,18 +484,27 @@ module.exports = {
       )
         throw conflict();
       if ('claim_id' in payload) {
+        restoreAttribution(data, this.currentSegments(mid), meeting.language);
         const claim = data.claims?.find((c) => c.id === payload.claim_id),
           lines = (data.markdown || '').split(/\r?\n/);
         const index = claim ? claimLineIndex(lines, claim, data.claims) : -1;
-        if (index < 0 || claim.text !== payload.expected_text)
+        if ((!claim?.relation_id && index < 0) || claim.text !== payload.expected_text)
           throw new Error('Conclusion changed; reopen it to edit');
         const text = String(payload.text || '').trim();
         if (!text || [...text].length > 10000 || /[\r\n]/.test(text))
           throw new Error('Expected a single conclusion');
-        lines[index] = claim.prefix + text + claim.suffix;
-        Object.assign(claim, { text, line: lines[index], edited: text !== claim.original_text });
-        data.markdown = lines.join('\n');
-      } else data.markdown = String(payload.markdown);
+        if (!claim.relation_id) {
+          lines[index] = claim.prefix + text + claim.suffix;
+          claim.line = lines[index];
+          data.markdown = lines.join('\n');
+        }
+        Object.assign(claim, { text, edited: text !== claim.original_text });
+      } else {
+        const next = String(payload.markdown);
+        data.markdown = next;
+        if (data.document) data.document.format = 'edited';
+      }
+      syncDocumentEdits(data);
       this.run(
         'INSERT INTO summaries(meeting_id,data,raw_response,created_at) VALUES(?,?,?,?) ON CONFLICT(meeting_id) DO UPDATE SET data=excluded.data',
         mid,
@@ -354,24 +522,36 @@ module.exports = {
     mid,
     data,
     raw,
-    { expected_revision = null, expected_document = null, selection, glossaryTerms } = {},
+    {
+      expected_revision = null,
+      expected_document = null,
+      document_revision,
+      archive = false,
+      selection,
+      glossaryTerms,
+    } = {},
   ) {
     return this.transaction(() => {
       if (expected_document !== null) {
         const base = this.one(
-          "SELECT m.meeting_date,json_extract(s.data,'$.markdown') markdown FROM meetings m LEFT JOIN summaries s ON s.meeting_id=m.id WHERE m.id=? AND m.deleted_at IS NULL",
+          "SELECT m.meeting_date,json_extract(s.data,'$.markdown') markdown,json_extract(s.data,'$.document.revision') revision FROM meetings m LEFT JOIN summaries s ON s.meeting_id=m.id WHERE m.id=? AND m.deleted_at IS NULL",
           mid,
         );
         if (!base) return false;
         if (
+          (document_revision && base.revision !== document_revision) ||
           base.meeting_date !== expected_document[0] ||
           normalizeSummaryMarkdown(base.markdown) !== expected_document[1]
         )
           throw conflict();
       } else if (!this.meetingExists(mid)) return false;
+      // 逐字稿与纪要是同一笔提交的前提。输入已变时，旧稿、历史和模板均保持不动。
       const state = this.correctionState(mid);
-      state.summary_stale =
-        expected_revision !== null && (state.revision || 0) !== expected_revision;
+      if (expected_revision !== null && (state.revision || 0) !== expected_revision)
+        throw conflict();
+      if (archive) this.archiveSummary(mid);
+      syncDocumentEdits(data);
+      state.summary_stale = false;
       this.saveCorrectionState(mid, state);
       if (selection) this.setSummaryTemplate(mid, selection.template, selection.snapshot);
       this.run(

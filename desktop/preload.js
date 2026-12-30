@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('brevia', {
     list: invoke('meeting.list'),
     search: invoke('meeting.search'),
     get: invoke('meeting.get'),
+    transcriptHistory: invoke('meeting.transcript-history'),
+    deleteTranscriptVersion: invoke('meeting.delete-transcript-version'),
     update: invoke('meeting.update'),
     delete: invoke('meeting.delete'),
     restore: invoke('meeting.restore'),
@@ -183,6 +185,8 @@ contextBridge.exposeInMainWorld('brevia', {
     test: invoke('summary.test'),
     generate: invoke('summary.generate'),
     save: invoke('summary.save'),
+    history: invoke('summary.history'),
+    restore: invoke('summary.restore'),
     config: { get: invoke('summary.config.get'), save: invoke('summary.config.save') },
   },
   aiAssist: {

@@ -47,7 +47,7 @@ Mac ca. 43 MiB (45,5 MB), Windows 38 MB. Sprachmodelle werden separat herunterge
 
 ![Sitzungsprotokoll und Fischgrätendiagramm mit Verweis auf die Originalaufnahme](assets/showcase/desktop/en/summary.gif)
 
-Längere chinesische und englische Meetings können thematische Protokolle mit Quellenprüfung je Eintrag erzeugen; sonst bleiben die sieben Abschnitte erhalten. Über das Ursachendiagramm können Sie Aussagen im Transkript prüfen und anhören. Protokoll und Ursachenanalyse lassen sich getrennt exportieren. Sie können nach Sprechern filtern und Namen für eine ganze Besprechung ändern.
+Die integrierten Vorlagen ordnen Entscheidungen, offene Streitpunkte und nächste Schritte nach Themen und gleichen sie mit dem Transkript ab. Für das lokale Modell und jeden Onlinedienst lässt sich getrennt festlegen, ob das Meeting möglichst am Stück oder in Abschnitten verarbeitet wird. Über das Ursachendiagramm können Sie Aussagen im Transkript prüfen und anhören. Protokoll und Ursachenanalyse lassen sich getrennt exportieren. Sie können nach Sprechern filtern und Namen für eine ganze Besprechung ändern.
 
 Die Sprache des Protokolls lässt sich in den KI-Einstellungen separat wählen, auch Arabisch. Gemma 4 E4B ist als optionaler Download für lokale Protokolle verfügbar. Speichern Sie eigene Prompt-Vorlagen für Protokolle, KI-Notizen und Übersetzungen. Prüfen Sie die KI-Vorschläge, bevor Sie sie übernehmen.
 

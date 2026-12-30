@@ -100,7 +100,6 @@ function fixture({ reduced = false, visible = true } = {}) {
   const bars = Array.from({ length: 29 }, () => new Node());
   const utterances = Array.from({ length: 3 }, () => new Node());
   const texts = Array.from({ length: 3 }, () => new Node());
-  const pause = new Node();
   const timer = new Node();
   const summary = new Node();
   const translated = new Node();
@@ -138,7 +137,6 @@ function fixture({ reduced = false, visible = true } = {}) {
     })[selector] || [];
   preview.querySelector = (selector) =>
     ({
-      '[data-preview-pause]': pause,
       '[data-preview-timer]': timer,
       '[data-preview-summary-state]': summary,
     })[selector];
@@ -194,7 +192,6 @@ function fixture({ reduced = false, visible = true } = {}) {
     texts,
     timer,
     summary,
-    pause,
     preference,
     document,
     window,
@@ -214,6 +211,7 @@ function fixture({ reduced = false, visible = true } = {}) {
 }
 
 const demo = fixture();
+assert.doesNotMatch(demo.preview.innerHTML, /data-preview-pause|dmp-pause/);
 assert.equal(demo.api.init(), demo.controller, 'repeated mounting reuses one controller');
 assert.equal(demo.content.childNodes.length, 1, 'repeated mounting never duplicates its canvas');
 assert.equal(demo.preview.dataset.previewScene, '0');
@@ -293,7 +291,7 @@ assert.equal(
 );
 demo.controller.setPaused(true);
 demo.controller.setPaused(false);
-assert.equal(demo.frames.size, 1, 'explicit resume plays while its button retains keyboard focus');
+assert.equal(demo.frames.size, 1, 'controller can resume playback while preview retains focus');
 demo.preview.dispatch('focusin');
 assert.equal(demo.frames.size, 0, 'moving keyboard focus into another control pauses again');
 demo.preview.focused = false;

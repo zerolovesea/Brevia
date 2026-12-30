@@ -107,12 +107,60 @@
                 ? timing.state
                 : timing.feedback;
     const curve = isStep ? easing.step : easing.out;
-    const animation = element.animate(frames, { duration, easing: curve });
+    track(element, element.animate(frames, { duration, easing: curve }));
+  }
+  function track(element, animation) {
     running.set(element, animation);
     const clean = () => {
       if (running.get(element) === animation) running.delete(element);
     };
     animation.finished.then(clean, clean);
+  }
+  // 网格一次到位。居中正文只需补偿半个栏宽，标题栏和窗口按钮不参与位移。
+  function shiftWorkspace(view, expand) {
+    if (!view?.animate || preference.matches || document.hidden) return;
+    const previous = running.get(view);
+    const offset = previous ? parseFloat(getComputedStyle(view).translate) || 0 : 0;
+    cancel(view);
+    const from = `calc(${offset}px + var(--desktop-sidebar) * ${expand ? -0.5 : 0.5})`;
+    const animation = view.animate([{ translate: from }, { translate: '0px' }], {
+      duration: expand ? timing.surface : timing.exit,
+      easing: easing.out,
+    });
+    track(view, animation);
+  }
+  // 仅过渡被切换的会议组。连续操作从当前高度接续，收起时立即退出键盘与多选范围。
+  function discloseWorkspace(content, expanded) {
+    const previous = running.get(content);
+    if (previous && content.inert === !expanded) return;
+    content.inert = !expanded;
+    if (!previous && content.hidden === !expanded) return;
+    const from = content.hidden ? 0 : content.offsetHeight;
+    const opacity = previous ? getComputedStyle(content).opacity : expanded ? 0 : 1;
+    cancel(content);
+    content.hidden = false;
+    const to = expanded ? content.scrollHeight : 0;
+    if (preference.matches || document.hidden || !content.animate || from === to) {
+      content.hidden = !expanded;
+      content.removeAttribute('data-disclosing');
+      return;
+    }
+    content.toggleAttribute('data-disclosing', true);
+    const animation = content.animate(
+      [
+        { height: from + 'px', opacity },
+        { height: to + 'px', opacity: expanded ? 1 : 0 },
+      ],
+      { duration: expanded ? timing.state : timing.exit, easing: easing.out },
+    );
+    running.set(content, animation);
+    const finish = () => {
+      if (running.get(content) !== animation) return;
+      running.delete(content);
+      content.hidden = !expanded;
+      content.removeAttribute('data-disclosing');
+    };
+    animation.finished.then(finish, finish);
   }
   function settle() {
     // 偏好变化或窗口隐藏时直接落到真实 DOM 终态，不能停在半透明的中间帧。
@@ -198,7 +246,12 @@
   });
   window.addEventListener('pagehide', settle);
   function cancelInteractionMotion(target) {
-    for (let node = target; node; node = node.parentElement) if (running.has(node)) cancel(node);
+    for (let node = target; node; node = node.parentElement) {
+      const animation = running.get(node);
+      if (!animation) continue;
+      if (node.hasAttribute?.('data-disclosing')) animation.finish();
+      else cancel(node);
+    }
   }
   document.addEventListener('keydown', (event) => {
     if (
@@ -258,6 +311,9 @@
       if (!next?.animate) return;
       const to = next.getBoundingClientRect();
       if (!to.width || Math.abs(to.top - from.top) > 4 || Math.abs(to.left - from.left) < 1) return;
+      const bounds = host.getBoundingClientRect();
+      const left = to.left - bounds.left + host.scrollLeft;
+      const radius = getComputedStyle(next).borderRadius;
       const last = host.querySelector('.motion-selection');
       if (last) {
         cancel(last);
@@ -267,13 +323,12 @@
       plate.className = 'motion-selection';
       plate.setAttribute('aria-hidden', 'true');
       host.append(plate);
-      const bounds = host.getBoundingClientRect();
       Object.assign(plate.style, {
-        left: to.left - bounds.left + host.scrollLeft + 'px',
+        left: left + 'px',
         top: to.top - bounds.top + 'px',
         width: to.width + 'px',
         height: to.height + 'px',
-        borderRadius: getComputedStyle(next).borderRadius,
+        borderRadius: radius,
       });
       const animation = plate.animate(
         [
@@ -290,11 +345,30 @@
       animation.finished.then(clear, clear);
     });
   }
+  const scrollingTimers = new WeakMap();
+  document.addEventListener(
+    'scroll',
+    (event) => {
+      const scroller = event.target instanceof Element ? event.target : document.scrollingElement;
+      if (!scroller) return;
+      // 改动 class 会触发组件库 [class~=…] 后代选择器，长逐字稿每次滚动都会整树重算。
+      scroller.toggleAttribute('data-scrolling', true);
+      clearTimeout(scrollingTimers.get(scroller));
+      scrollingTimers.set(
+        scroller,
+        setTimeout(() => scroller.removeAttribute('data-scrolling'), 550),
+      );
+    },
+    true,
+  );
   document.addEventListener('click', followSelection, true);
   document.addEventListener(
     'toggle',
     (event) => {
-      if (event.target.open && event.target.matches?.('.evidence-claim,.cause-tree-more'))
+      if (
+        event.target.open &&
+        event.target.matches?.('.evidence-claim:not(.evidence-inline),.cause-tree-more')
+      )
         enter(
           event.target.querySelector(':scope > .evidence-quotes,:scope > .cause-tree-branches'),
           'disclosure',
@@ -306,6 +380,8 @@
     timing,
     easing,
     duration: (name) => (preference.matches ? 0 : timing[name]),
+    shiftWorkspace,
+    discloseWorkspace,
     enter,
     leave,
     cancel,

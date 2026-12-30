@@ -356,6 +356,27 @@ test('Headings can carry evidence and a reason can refer to a custom heading', (
   assert.equal(claims[0].sources[0].segment_id, 's');
   assert.equal(claims[1].kind, 'cause');
 });
+test('核心结论与原因问题重复引用时，只在对应的小节内定位唯一原文', () => {
+  const source = { id: 's', text: '先用现成模型打分，回来做测试。', start_ms: 1000 };
+  const row = '- 先用现成模型打分。 [[conclusion:S1]]';
+  const [markdown, claims] = evidence.parseClaims(
+    ['## 核心结论', row, '## 议题讨论', '### 底包为何先用现成模型打分', row].join('\n'),
+    [source],
+    true,
+    { verifyRelations: true },
+  );
+  evidence.resolveClaims(claims, [source], markdown);
+  assert.deepEqual(
+    claims.map((claim) => claim.detached),
+    [false, false],
+  );
+  assert.equal(claims[1].kind, 'conclusion');
+  evidence.resolveClaims(claims, [source], markdown + '\n' + claims[1].line);
+  assert.deepEqual(
+    claims.map((claim) => claim.detached),
+    [false, true],
+  );
+});
 test('Markdown table headers hide protocol markers without moving the row reference', () => {
   const raw = '| 预算 | 经费 | [[conclusion:S1]]\n|---|---|\n| 项目 | 1000 | [[conclusion:S1]]';
   const [text, claims] = evidence.parseClaims(raw, [{ id: 's', text: '预算1000', start_ms: 1000 }]);
@@ -1147,16 +1168,19 @@ test('术语含义局部核对保留原话、无关条目及并发人工改稿',
   assert.equal(store.getMeeting(meeting.id, true).summary.data.markdown, '人工改稿');
   store.saveSummary(meeting.id, before, '');
   const destination = store.createWorkspace({ name: '另一个语义环境' });
+  let reviewCalls = 0;
   const moved = await reviewGlossary(
     { store },
     { meeting_id: meeting.id, original: 'RY' },
     async (...args) => {
+      reviewCalls++;
       store.run('UPDATE meetings SET workspace_id=? WHERE id=?', destination.id, meeting.id);
       return generate(...args);
     },
     new TaskControl(),
   );
   assert.deepEqual(moved, {});
+  assert.equal(reviewCalls, 1);
   assert.equal(store.getMeeting(meeting.id, true).summary.data.markdown, before.markdown);
 });
 
@@ -2698,5 +2722,56 @@ test('完整原词才进入上下文、术语扫描与旧纪要更新判断，�
   assert.deepEqual(
     store.glossary().regeneration.map((m) => m.id),
     [previous],
+  );
+});
+
+test('Why headings recover a cited explanation only from adjacent statements by the same speaker', () => {
+  const speech = [
+    {
+      id: 'one',
+      speaker: 'a',
+      speaker_name: '同名',
+      track: 'mix',
+      text: '项目延期。',
+      start_ms: 0,
+      end_ms: 1200,
+    },
+    {
+      id: 'two',
+      speaker: 'a',
+      speaker_name: '同名',
+      track: 'mix',
+      text: '因为预算有限。',
+      start_ms: 1300,
+      end_ms: 2400,
+    },
+  ];
+  const parse = (rows, references = 'S1,S2') =>
+    evidence.parseClaims(
+      '### 为什么延期？\n预算有限 [[conclusion:' + references + ']]',
+      rows,
+      true,
+      { verifyRelations: true },
+    )[1][0];
+  const claim = parse(speech);
+  assert.equal(claim.kind, 'cause');
+  assert.equal(claim.sources.length, 2);
+  assert.equal(parse([speech[0], { ...speech[1], text: '由于预算有限。' }]).kind, 'cause');
+  for (const invalid of [
+    { speaker: 'b' },
+    { track: 'mic' },
+    { start_ms: 5200 },
+    { speaker_name: 'Unknown speaker' },
+    { text: '因为不是预算有限。' },
+    { text: '因为预算有限吗？' },
+  ])
+    assert.equal(
+      parse([speech[0], { ...speech[1], ...invalid }]).kind,
+      'conclusion',
+      JSON.stringify(invalid),
+    );
+  assert.equal(
+    parse([speech[0], { ...speech[0], text: '样本太少。' }, speech[1]], 'S1,S3').kind,
+    'conclusion',
   );
 });

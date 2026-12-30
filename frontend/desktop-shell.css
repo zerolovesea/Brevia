@@ -1,6 +1,13 @@
 /* 桌面工作台独立于官网演示；业务状态与跨端数据继续由原控制器管理。 */
 :root {
   --tool-width: 48px;
+  --desktop-sidebar: 260px;
+  --workspace-top: 6px;
+  --workspace-start: 5px;
+  --workspace-end: 7px;
+  --workspace-bottom: 3px;
+  --window-bar-height: 40px;
+  --statusbar-height: 24px;
   --color-black: #171717;
   --color-link: #171717;
   --color-surface: white;
@@ -64,12 +71,7 @@ body {
   background: color-mix(in srgb, var(--color-text) 16%, var(--color-surface));
 }
 * {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
   caret-color: var(--color-text);
-}
-[data-scrolling] {
-  scrollbar-color: color-mix(in srgb, var(--color-text) 20%, transparent) transparent;
 }
 button,
 a,
@@ -151,9 +153,9 @@ textarea,
 .meeting-menu,
 .workspace-picker,
 .segment-context-menu {
-  border-radius: 8px;
+  border-radius: var(--ui-popover-radius);
   padding: 4px;
-  box-shadow: var(--desktop-shadow);
+  box-shadow: var(--ui-menu-shadow);
   background: var(--color-overlay);
   border-color: var(--color-line);
 }
@@ -169,29 +171,22 @@ textarea,
 
 /* 单一会议侧栏：工作区与会议共用导航，折叠后让出完整工作面。 */
 #desktop-app {
-  --desktop-sidebar: 260px;
   display: grid;
-  grid-template-columns: var(--desktop-sidebar) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) 24px;
+  background: var(--color-navigation);
+  grid-template-columns: var(--tool-width) var(--desktop-sidebar) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) var(--statusbar-height);
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
   transition: none;
 }
-#desktop-app.is-library-hidden {
-  --desktop-sidebar: 0px;
-}
-/* 设置页只让出网格列，隐藏的会议树保持原宽，避免整列文字重新排版。 */
-#desktop-app.is-settings-view {
-  grid-template-columns: 0 minmax(0, 1fr);
-}
 #desktop-app .sidebar.library-panel {
   --library-inset: 10px;
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   display: flex;
   flex-direction: column;
-  width: 100%;
+  width: var(--desktop-sidebar);
   height: calc(100dvh - 24px);
   min-width: 0;
   min-height: 0;
@@ -203,7 +198,8 @@ textarea,
   overflow: hidden;
   z-index: 31;
 }
-#desktop-app:is(.is-library-hidden, .is-settings-view) .sidebar {
+#desktop-app:is(.is-library-hidden, .is-settings-view) .sidebar.library-panel {
+  width: 0;
   visibility: hidden;
   padding-inline: 0;
 }
@@ -340,12 +336,15 @@ textarea,
   align-items: center;
   gap: 0;
 }
+/* WebKit 在列表不溢出时会改用系统滚动条宽度。标题和列表始终预留同一条自定义轨道。 */
+#desktop-app :is(.navigation-library-heading, .meeting-list) {
+  overflow: hidden scroll;
+  scrollbar-gutter: stable;
+}
 #desktop-app .navigation-library-heading {
   flex: none;
   margin: 0 -10px 6px 0;
   padding-right: 10px;
-  overflow: hidden;
-  scrollbar-gutter: stable;
 }
 #desktop-app .workspace-container {
   grid-area: 1 / 1 / 2 / -1;
@@ -411,13 +410,6 @@ textarea,
   min-height: 0;
   margin: 0;
   padding: 0 var(--library-inset) 12px 0;
-  scrollbar-gutter: stable;
-  scrollbar-color: transparent transparent;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-#desktop-app .meeting-list[data-scrolling] {
-  scrollbar-color: color-mix(in srgb, var(--color-text) 20%, transparent) transparent;
 }
 #desktop-app .sidebar-workspace {
   border: 0;
@@ -426,6 +418,10 @@ textarea,
 }
 #desktop-app .sidebar-workspace:has(.sidebar-workspace-toggle[aria-expanded="false"]) {
   margin-bottom: 1px;
+}
+#desktop-app .sidebar-workspace-meetings[inert],
+#desktop-app .sidebar-workspace-meetings[data-disclosing] {
+  overflow: clip;
 }
 #desktop-app .sidebar-workspace-header {
   position: relative;
@@ -500,7 +496,7 @@ textarea,
 #desktop-app .sidebar-workspace-edit {
   opacity: 0;
 }
-#desktop-app .sidebar-workspace-header:is(:hover, :focus-within) .sidebar-workspace-edit {
+#desktop-app .sidebar-workspace-header:is(:hover, :focus-within) > .sidebar-workspace-edit {
   opacity: 1;
 }
 #desktop-app
@@ -518,6 +514,15 @@ textarea,
   padding: 4px 28px;
   font-size: 11px;
   color: var(--color-text-muted);
+}
+/* 屏外只按固定行高占位，焦点、重命名及已打开的菜单不受滚动回收影响。 */
+#desktop-app
+  .sidebar
+  .navigation-meeting.is-offscreen:not(:hover, :focus-within):not(
+    :has(.meeting-menu:not([hidden]), .meeting-title-rename)
+  )
+  > * {
+  display: none;
 }
 #desktop-app .navigation-meeting {
   display: grid;
@@ -604,7 +609,8 @@ textarea,
   border: 0;
   background: none;
 }
-#desktop-app .navigation-meeting:is(:hover, :focus-within, .is-current) .more {
+#desktop-app .navigation-meeting:hover > .meeting-actions > .more,
+#desktop-app .navigation-meeting:focus-within > .meeting-actions > .more {
   opacity: 1;
 }
 #desktop-app .meeting-list:not(.is-selecting) .meeting-row-checkbox {
@@ -735,9 +741,9 @@ textarea,
   padding: 6px;
   overflow: auto;
   border: 1px solid var(--color-line);
-  border-radius: 9px;
+  border-radius: var(--ui-popover-radius);
   background: var(--color-overlay);
-  box-shadow: var(--desktop-shadow);
+  box-shadow: var(--ui-menu-shadow);
 }
 #desktop-app .workspace-picker :is(button, input) {
   min-height: 30px;
@@ -768,9 +774,9 @@ textarea,
   margin: 0;
   padding: 8px;
   border: 1px solid var(--color-line);
-  border-radius: 10px;
+  border-radius: var(--ui-popover-radius);
   background: var(--color-overlay);
-  box-shadow: var(--desktop-shadow);
+  box-shadow: var(--ui-menu-shadow);
   overflow: auto;
   z-index: 200;
   animation: desktop-status-panel-in 160ms var(--motion-ease-out) both;
@@ -820,13 +826,19 @@ textarea,
   display: flex;
 }
 #desktop-app .workspace {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
-  height: calc(100dvh - 24px);
+  height: auto;
+  min-height: 0;
   min-width: 0;
+  margin: var(--workspace-top) var(--workspace-end) var(--workspace-bottom) var(--workspace-start);
   padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
   display: grid;
-  grid-template-rows: 40px minmax(0, 1fr);
+  grid-template-rows: var(--window-bar-height) minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
@@ -834,20 +846,18 @@ textarea,
   position: relative;
   inset: auto;
   grid-row: 1;
-  height: 40px;
-  min-height: 40px;
-  padding: 0 12px;
-  gap: 8px;
+  height: var(--window-bar-height);
+  min-height: var(--window-bar-height);
+  padding: 0 10px;
+  gap: 10px;
   display: flex;
   align-items: center;
   background: var(--color-surface);
   border: 0;
+  border-bottom: 1px solid var(--color-line);
 }
 #desktop-app .workspace > .view {
   grid-row: 2;
-}
-#desktop-app.is-settings-view .window-bar {
-  padding-left: 80px;
 }
 #desktop-app.is-settings-view #library-toggle {
   display: none;
@@ -856,16 +866,48 @@ textarea,
   font-size: 12px;
   color: var(--color-text-muted);
 }
-#desktop-app.is-settings-view #settings-view.active {
-  margin-left: var(--tool-width);
-}
-body:has(#desktop-app) .settings-page {
-  left: var(--tool-width);
-  top: 40px;
-  bottom: 24px;
+#desktop-app #return-live:not([hidden]) {
+  --signal: var(--color-danger, #d45151);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin-inline-start: auto;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--color-text);
+  background: color-mix(in srgb, var(--signal) 9%, transparent);
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  &:hover {
+    background: color-mix(in srgb, var(--signal) 16%, transparent);
+  }
+  & i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--signal);
+  }
+  & time {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  &.is-paused {
+    --signal: var(--color-text-muted);
+    & i {
+      border-radius: 0;
+      background: transparent;
+      border-inline: 3px solid var(--signal);
+    }
+  }
 }
 @media (max-width: 1050px) {
-  #desktop-app {
+  :root {
     --desktop-sidebar: 240px;
   }
 }
@@ -877,7 +919,7 @@ body:has(#desktop-app) .settings-page {
   display: flex;
   align-items: center;
   min-width: 0;
-  height: 24px;
+  height: var(--statusbar-height);
   padding: 0 12px;
   gap: 16px;
   border-top: 1px solid var(--color-line);
@@ -1028,13 +1070,6 @@ body:has(.onboarding-page) #desktop-statusbar {
 #desktop-statusbar .task-summary[aria-expanded="true"] > :last-child {
   transform: rotate(180deg);
 }
-#desktop-app.is-settings-view,
-#desktop-app.is-settings-view .workspace {
-  background: var(--color-navigation);
-}
-#desktop-app.is-settings-view:not(.is-library-hidden) .navigation-brand .brand {
-  visibility: visible;
-}
 #desktop-app .showing-trash .navigation-library-heading .workspace-container {
   display: none;
 }
@@ -1074,14 +1109,9 @@ body:has(.onboarding-page) #desktop-statusbar {
   outline-offset: -1px;
   border-radius: 6px;
 }
-#desktop-app:not(.is-settings-view) {
-  background: var(--color-navigation);
-  grid-template-columns: var(--tool-width) var(--desktop-sidebar) minmax(0, 1fr);
-}
-#desktop-app .window-bar .cause-toggle,
-#desktop-app.is-settings-view
-  :is(.document-new, .document-tab button, .document-tab > span:first-child) {
-  display: none;
+/* 切换只提交一次最终列宽，不改整棵文档继承的侧栏变量。 */
+#desktop-app.is-library-hidden:not(.is-settings-view) {
+  grid-template-columns: var(--tool-width) 0 minmax(0, 1fr);
 }
 .library-date,
 .library-chrome,
@@ -1089,9 +1119,6 @@ body:has(.onboarding-page) #desktop-statusbar {
   display: none;
 }
 #desktop-app:not(.is-settings-view) {
-  & .sidebar.library-panel {
-    grid-column: 2;
-  }
   & .library-chrome {
     position: fixed;
     display: flex;
@@ -1117,6 +1144,9 @@ body:has(.onboarding-page) #desktop-statusbar {
     box-shadow: none;
   }
   /* 收起会议树后让系统窗口按钮、侧栏开关和标签共享完整的标题栏。 */
+  &.is-library-hidden .library-chrome {
+    width: var(--tool-width);
+  }
   &.is-library-hidden .workspace {
     grid-template-rows: 0 minmax(0, 1fr);
     margin-top: 46px;
@@ -1156,9 +1186,6 @@ body:has(.onboarding-page) #desktop-statusbar {
   & .sidebar-workspace-toggle[aria-expanded="true"] {
     font-weight: 560;
   }
-  & .navigation-meeting.is-current:not(:hover, :focus-within) .more:not([aria-expanded="true"]) {
-    opacity: 0;
-  }
   & .navigation-meeting:has(.meeting-title-rename) .library-file {
     display: none;
   }
@@ -1173,7 +1200,8 @@ body:has(.onboarding-page) #desktop-statusbar {
     pointer-events: none;
   }
   & .navigation-meeting .library-activity:not(:empty) ~ time.library-date,
-  & .navigation-meeting:is(:hover, :focus-within) .library-activity {
+  & .navigation-meeting:hover > .meeting-actions > .library-activity,
+  & .navigation-meeting:focus-within > .meeting-actions > .library-activity {
     display: none;
   }
   & .library-activity .bv-radial-progress {
@@ -1182,14 +1210,17 @@ body:has(.onboarding-page) #desktop-statusbar {
     color: var(--color-text);
     background-color: var(--color-line);
   }
-  & .library-activity .interface-icon {
-    color: #dc6856;
-  }
   & .navigation-meeting .navigation-meeting-signal:has(+ h2) {
     display: none;
   }
-  & .navigation-meeting.is-paused .navigation-meeting-signal {
+  & .navigation-meeting:is(.is-recording, .is-paused) .library-file {
+    display: none;
+  }
+  & .navigation-meeting:is(.is-recording, .is-paused) .navigation-meeting-signal {
     display: block;
+    flex-basis: 8px;
+    height: 8px;
+    margin-inline: 4px;
   }
   & .navigation-meeting:has(.library-activity:empty) .navigation-meeting-signal {
     display: block;
@@ -1284,29 +1315,16 @@ body:has(.onboarding-page) #desktop-statusbar {
     transition: opacity 0.15s;
   }
   & .meeting-list.is-selecting .navigation-meeting .library-date,
-  & .navigation-meeting:is(:hover, :focus-within, :has(.more[aria-expanded="true"])) .library-date {
+  & .navigation-meeting:hover > .meeting-actions > .library-date,
+  & .navigation-meeting:focus-within > .meeting-actions > .library-date,
+  & .navigation-meeting .library-date:has(~ .more[aria-expanded="true"]) {
     opacity: 0;
   }
   & .navigation-meeting .more[aria-expanded="true"] {
     opacity: 1;
   }
 }
-#desktop-app:not(.is-settings-view) {
-  & .workspace {
-    grid-column: 3;
-    height: calc(100dvh - 31px);
-    margin: 5px 6px 0 4px;
-    background: var(--color-surface);
-    border: 1px solid var(--color-line);
-    border-radius: 11px;
-    color: var(--color-text);
-  }
-  & .window-bar {
-    padding: 0 10px;
-    border-bottom: 1px solid var(--color-line);
-    gap: 10px;
-  }
-
+#desktop-app {
   & .document-tab {
     display: flex;
     align-items: center;
@@ -1333,7 +1351,7 @@ body:has(.onboarding-page) #desktop-statusbar {
   }
   & .document-tab button,
   & .document-new,
-  & .cause-toggle {
+  & .document-scroll {
     border: 0;
     background: none;
     box-shadow: none;
@@ -1341,19 +1359,21 @@ body:has(.onboarding-page) #desktop-statusbar {
     height: 26px;
     min-height: 26px;
   }
-  & :is(.document-tab button, .document-new, .cause-toggle):hover {
+  & :is([data-close-document], .document-new, .document-scroll):hover:not(:disabled) {
     background: color-mix(in srgb, var(--color-text) 8%, transparent);
   }
-  & .cause-toggle {
-    margin-left: auto;
+  & .document-scroll {
+    flex: none;
+    color: var(--color-text-muted);
   }
-  &:has(#detail-view.active .evidence-cause-tree) .cause-toggle {
-    display: flex;
+  & .document-scroll:disabled {
+    opacity: 0.28;
+    cursor: default;
   }
-  & .cause-toggle[aria-expanded="true"] {
-    color: var(--color-text);
+  & .document-scroll .interface-icon {
+    width: 16px;
+    height: 16px;
   }
-
   & #desktop-statusbar {
     border: 0;
   }
@@ -1361,6 +1381,7 @@ body:has(.onboarding-page) #desktop-statusbar {
 /* 设置与会议共用同一列工具，切换页面时保留位置。 */
 #desktop-app {
   & .navigation-brand .brand {
+    visibility: visible;
     display: flex;
     align-items: center;
     min-height: 28px;
@@ -1383,10 +1404,6 @@ body:has(.onboarding-page) #desktop-statusbar {
     height: 26px;
     border-radius: 6px;
     overflow: hidden;
-  }
-  &.is-library-hidden .window-actions {
-    top: 45px;
-    padding-top: 4px;
   }
   & .window-actions [data-home-minutes] {
     order: -4;
@@ -1414,7 +1431,7 @@ body:has(.onboarding-page) #desktop-statusbar {
     left: 0;
     bottom: 32px;
     width: var(--tool-width);
-    border-right: 1px solid var(--library-edge);
+    border: 0;
     flex-direction: column;
     gap: 10px;
     overflow-y: auto;
@@ -1471,26 +1488,59 @@ body:has(.onboarding-page) #desktop-statusbar {
 @media (prefers-reduced-motion: no-preference) {
   /* 进会时直接使用最终宽度，避免输入或打开纠错面板时逐帧重排字幕。 */
   #desktop-app:not(.is-settings-view, .is-library-auto-collapsed) {
-    transition: grid-template-columns var(--motion-surface) var(--motion-ease-out);
     & .sidebar.library-panel {
-      transition:
-        visibility 0s,
-        padding var(--motion-surface) var(--motion-ease-out);
+      position: relative;
+      background: transparent;
     }
+    & .sidebar.library-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: var(--color-navigation);
+      transition: translate var(--motion-surface) var(--motion-ease-out);
+    }
+    &.is-library-hidden .sidebar.library-panel::before {
+      translate: -100% 0;
+      transition-duration: var(--motion-exit);
+    }
+    /* 保持退出层原宽并裁切位移。任务卡、窗口拖拽区和左侧工具始终使用窗口坐标。 */
     &.is-library-hidden .sidebar.library-panel {
       transition:
         visibility 0s var(--motion-exit),
-        padding var(--motion-state) var(--motion-ease-out);
+        width 0s var(--motion-exit),
+        padding-inline 0s var(--motion-exit);
     }
-    /* 任务面板由底栏控制，不能随会议树一起淡出。 */
-    & .sidebar > :not(.task-cards, .navigation-brand),
-    & .navigation-brand > * {
-      transition: opacity var(--motion-menu) var(--motion-ease-out);
+    &
+      .sidebar
+      > :is(
+        .navigation-search,
+        .navigation-library-heading,
+        .meeting-list,
+        .batch-toolbar,
+        .navigation-footer
+      ),
+    & .navigation-actions {
+      transition:
+        translate var(--motion-surface) var(--motion-ease-out),
+        opacity var(--motion-menu) var(--motion-ease-out);
     }
-    &.is-library-hidden .sidebar > :not(.task-cards, .navigation-brand),
-    &.is-library-hidden .navigation-brand > * {
+    &.is-library-hidden
+      .sidebar
+      > :is(
+        .navigation-search,
+        .navigation-library-heading,
+        .meeting-list,
+        .batch-toolbar,
+        .navigation-footer
+      ),
+    &.is-library-hidden .navigation-actions {
+      translate: calc(-1 * var(--desktop-sidebar)) 0;
       opacity: 0;
-      transition: opacity var(--motion-exit) var(--motion-ease-in);
+      pointer-events: none;
+      transition:
+        translate var(--motion-exit) var(--motion-ease-out),
+        opacity var(--motion-exit) var(--motion-ease-in);
     }
     & .navigation-actions button:hover .interface-icon {
       transform: translateY(-1px);
@@ -1518,8 +1568,6 @@ body:has(.onboarding-page) #desktop-statusbar {
   overscroll-behavior: contain;
   scrollbar-width: none;
   -webkit-app-region: no-drag;
-}
-#desktop-app:not(.is-settings-view) .document-tabs {
   & .document-tab {
     width: 185px;
     flex: 1 1 185px;
@@ -1540,12 +1588,13 @@ body:has(.onboarding-page) #desktop-statusbar {
       color var(--motion-state);
   }
   & .background-tab:hover {
-    background: var(--library-well);
+    background: color-mix(in srgb, var(--color-selected) 65%, transparent);
     color: var(--color-text);
   }
   & .background-tab [data-open-document] {
     flex: 1;
     min-width: 0;
+    height: 100%;
     justify-content: flex-start;
     padding: 0 0 0 10px;
     gap: 6px;
@@ -1577,14 +1626,10 @@ body:has(.onboarding-page) #desktop-statusbar {
   & .background-tab [data-close-document] {
     opacity: 0;
   }
-  & .background-tab:is(:hover, :focus-within) [data-close-document] {
+  & .background-tab:is(:hover, :focus-within) > [data-close-document] {
     opacity: 1;
   }
 }
-#desktop-app.is-settings-view .background-tab {
-  display: none;
-}
-
 /* 后台回听始终可操作，与侧栏、下载及转写任务的开合无关。 */
 #desktop-statusbar .mini-playback {
   display: flex;

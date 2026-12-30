@@ -87,7 +87,7 @@ const glossaryUI = (() => {
     button.classList.toggle('is-scanning', scanning);
     const label = t('术语库') + ' · ' + t('待确认名词：{n}').replace('{n}', count);
     button.setAttribute('aria-label', label);
-    button.title = label + (scanning ? ' · ' + t('正在检查术语') : '');
+    button.dataset.tooltip = label + (scanning ? ' · ' + t('正在检查术语') : '');
     if (added && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       additions += added;
       if (!additionTimer) showAddition();
@@ -673,10 +673,17 @@ const glossaryUI = (() => {
     prompt.replaceChildren();
     active = null;
   }
-  function promptContent(m, questionId = 'glossary-question', source = '') {
-    return `<header><span>${interfaceIcon('notebook')}${t('发现未知名词')}<small>· ${escapeHtml(m.title)}</small></span><button data-close aria-label="${t('关闭')}">${interfaceIcon('close')}</button></header>
+  function promptContent(m, demoSource = '') {
+    const questionId = demoSource ? 'glossary-demo-question' : 'glossary-question';
+    const close = demoSource
+      ? ''
+      : `<button data-close aria-label="${t('关闭')}">${interfaceIcon('close')}</button>`;
+    const controls = demoSource
+      ? `<p class="glossary-demo-meaning"><b>${escapeHtml(m.suggestion)}</b> · ${escapeHtml(m.suggestion_meaning)}</p>`
+      : form(m, m.workspace_id || 'public');
+    return `<header><span>${interfaceIcon('notebook')}${t('发现未知名词')}${m.title ? `<small>· ${escapeHtml(m.title)}</small>` : ''}</span>${close}</header>
       <h3 id="${questionId}">${escapeHtml(m.suggestion && m.suggestion !== m.original ? t('这里的“{term}”是否指“{suggestion}”？').replace('{term}', m.original).replace('{suggestion}', m.suggestion) : t('“{term}”是专业术语吗？').replace('{term}', m.original))}</h3>
-      ${m.reason ? `<p class="glossary-reason">${escapeHtml(m.reason)}</p>` : ''}<div class="glossary-source"${source ? '' : ' hidden'}>${source}</div>${form(m, m.workspace_id || 'public')}`;
+      ${m.reason ? `<p class="glossary-reason">${escapeHtml(m.reason)}</p>` : ''}<div class="glossary-source"${demoSource ? '' : ' hidden'}>${demoSource}</div>${controls}`;
   }
   function ask(m, timed, loadSource = window.brevia.glossary.source) {
     if (active) {
@@ -903,10 +910,8 @@ const glossaryUI = (() => {
     demo() {
       const meaning = t('自动语音识别（Automatic Speech Recognition），将语音转换为文字。');
       const sentence = escapeHtml(t('本次会议使用 {term} 生成转写，再整理为会议纪要。'));
-      const original = sentence.replace('{term}', 'A S R');
-      const result = sentence.replace('{term}', '<span class="glossary-mark">ASR</span>');
-      const source = `<div class="glossary-source-heading"><small>${t('转写原文')} · 00:12</small><button type="button" data-play-source aria-label="${t('播放原文')}">${interfaceIcon('play')}</button></div><p>${sentence.replace('{term}', '<mark>A S R</mark>')}</p>`;
-      return `<div class="glossary-demo" inert><div class="glossary-demo-line"><span class="glossary-demo-original">${original}</span><span class="glossary-demo-result">${result}</span></div><section class="glossary-demo-popup">${promptContent({ title: t('演示'), original: 'A S R', suggestion: 'ASR', suggestion_meaning: meaning }, 'glossary-demo-question', source)}</section></div>`;
+      const source = `<div class="glossary-source-heading"><small>${t('转写原文')} · 00:12</small></div><p>${sentence.replace('{term}', '<mark>A S R</mark>')}</p>`;
+      return `<section class="glossary-demo-popup">${promptContent({ original: 'A S R', suggestion: 'ASR', suggestion_meaning: meaning }, source)}</section>`;
     },
     ask,
     closePrompt,
