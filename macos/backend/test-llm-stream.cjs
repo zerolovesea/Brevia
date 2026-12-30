@@ -207,6 +207,16 @@ test('截断、过滤、错误事件、格式损坏和缺少结束标记均不�
   }
 });
 
+test('已预览正文后收到拒答，即使正常结束也不能提交半份纪要', async (t) => {
+  const refusal = 'data: {"choices":[{"delta":{"refusal":"private"}}]}\n\n';
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response(delta('partial') + refusal + delta(null, 'stop') + done),
+  );
+  await assert.rejects(complete(service, 'fixture', preview), { modelFailure: 'filtered' });
+});
+
 test('网络与读取异常仅报告失败类别', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => {
     throw new Error('private');

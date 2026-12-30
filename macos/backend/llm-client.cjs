@@ -457,6 +457,7 @@ async function readStream(response, signal, anthropic, onPartial) {
       )
         throw new Error('Invalid LLM stream event');
       checkStop(choice.finish_reason);
+      if (choice.delta?.refusal) checkStop('refusal');
       if (choice.delta?.tool_calls?.length || choice.delta?.function_call)
         throw invalidResponse('LLM returned a tool call instead of text');
       const content = choice.delta?.content;

@@ -292,6 +292,35 @@ test('editing a correction inherited by another refinement preserves the earlier
   assert.equal(store.transcriptHistory(mid, 1)[0].text, '再次校对');
 });
 
+test('跨轮继承的校对保留在中间稿，换人和删除旧版不串改其他版本', (t) => {
+  const { store, mid } = setup(t, ['原始']);
+  const refine = (speaker) =>
+    store.replaceSegments(
+      mid,
+      [{ segment_id: '0', start_ms: 0, end_ms: 999, text: '精修', speaker }],
+      ...store.nextRefinementVersion(mid),
+    );
+  refine('A');
+  store.saveSegmentTexts(mid, [{ segment_id: '0', text: '首次校对' }]);
+  refine('A');
+  refine('A');
+  store.setSegmentSpeaker(mid, '0', 'B');
+  assert.equal(store.currentSegments(mid)[0].text, '首次校对');
+  assert.equal(store.currentSegments(mid)[0].speaker, 'B');
+  assert.equal(store.transcriptHistory(mid, 0)[0].speaker, 'A');
+  store.deleteTranscriptVersion(mid, 0);
+  assert.equal(store.transcriptHistory(mid, 1)[0].text, '首次校对');
+  assert.equal(store.transcriptHistory(mid, 1)[0].speaker, 'A');
+  refine('C');
+  store.setSegmentSpeaker(mid, '0', 'B');
+  assert.equal(store.currentSegments(mid)[0].text, '精修');
+  assert.equal(store.transcriptHistory(mid, 2)[0].text, '首次校对');
+  store.setStatus(mid, 'refining');
+  assert.throws(() => store.setSegmentSpeaker(mid, '0', 'A'), {
+    code: 'error.transcript_conflict',
+  });
+});
+
 const reference = (prompt) => JSON.parse(prompt.split('\n').at(-2));
 
 test('实时沿用同一场已润色前文，严格区分说话人、过期段、手动改动和当前输入', async (t) => {

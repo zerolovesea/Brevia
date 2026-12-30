@@ -148,13 +148,8 @@ module.exports = {
     if (!base || ['text', 'version', 'revision'].some((k) => base[k] !== expected[k]))
       throw conflict();
   },
-  writeCorrection(mid, base, text) {
-    if (!text.trim() || [...text].length > 4000)
-      throw Object.assign(new Error('字幕内容不能为空，且每段不能超过 4000 字'), {
-        code: 'error.transcript_limit',
-      });
-    const version = base.version === 'live' ? 'live' : 'user';
-    // 同一开始时间的新段首次校对时，保留旧段的人工稿，不覆盖它的时段和原文。
+  archivePriorCorrection(mid, base) {
+    // 同一开始时间的段落可能沿用 ID。编辑新稿时，先保留旧段的校对及其时段。
     if (base.version.startsWith('postprocess') || base.version === 'user')
       this.run(
         "UPDATE segments SET version='user-'||revision WHERE meeting_id=? AND id=? AND version='user' AND (revision<? OR ?<>'user')",
@@ -163,6 +158,14 @@ module.exports = {
         base.revision,
         base.version,
       );
+  },
+  writeCorrection(mid, base, text) {
+    if (!text.trim() || [...text].length > 4000)
+      throw Object.assign(new Error('字幕内容不能为空，且每段不能超过 4000 字'), {
+        code: 'error.transcript_limit',
+      });
+    const version = base.version === 'live' ? 'live' : 'user';
+    this.archivePriorCorrection(mid, base);
     this.run(
       'INSERT INTO segments(id,meeting_id,revision,version,track,start_ms,end_ms,speaker,text,word_timestamps,translation,user_edited) VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(meeting_id,id,version) DO UPDATE SET text=excluded.text,revision=excluded.revision,word_timestamps=excluded.word_timestamps,user_edited=1',
       base.id,
@@ -264,7 +267,26 @@ module.exports = {
         "DELETE FROM correction_undo_entries WHERE meeting_id=? AND scope='transcript'",
         mid,
       );
-      this.markCorrectionStale(mid, state, this.currentSegments(mid));
+      const previous = this.currentSegments(mid);
+      this.markCorrectionStale(mid, state, previous);
+      // 沿用旧轮校对的稿件退出当前版本时，冻结这一轮实际看到的文字。
+      // 仍在生效的 user 行保留原来源，供新稿按时间、说话人和原文判断是否继承。
+      if (
+        version.startsWith('postprocess') &&
+        segments.length &&
+        previous.some((s) => s.version === 'user')
+      ) {
+        this.run(
+          `WITH ${currentTranscriptSql({ singleMeeting: true })}
+           INSERT INTO segments(id,meeting_id,revision,version,track,start_ms,end_ms,speaker,
+             text,word_timestamps,translation,user_edited,asr_text)
+           SELECT c.id,c.meeting_id,c.revision,'user-'||c.revision,c.track,c.start_ms,c.end_ms,c.speaker,
+             c.text,c.word_timestamps,c.translation,c.user_edited,c.asr_text
+           FROM current_transcript c JOIN segments u ON u.meeting_id=c.meeting_id AND u.id=c.id
+           WHERE c.version='user' AND u.version='user' AND u.revision<c.revision AND c.revision<$revision`,
+          { mid, revision },
+        );
+      }
       const replaceTerms = this.workspaceTermReplacer(mid);
       const ids = new Set(),
         normalized = segments.map((item) => {

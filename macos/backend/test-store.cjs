@@ -1787,6 +1787,38 @@ test('清空导出与会议仅处理已登记或清单匹配的会议目录', (t
   assert.equal(store.query('SELECT id FROM meetings').length, 0);
 });
 
+test('精修替换或移除段落后，迟到的翻译请求不能重建原始稿或覆盖原译文', async (t) => {
+  const { store } = setup(t);
+  const mid = store.createMeeting({
+    title: 'Translation',
+    language: 'zh',
+    refined_model_id: 'test',
+  }).id;
+  const segment = { segment_id: 'one', text: '初稿', start_ms: 0, end_ms: 1000 };
+  store.saveSegment({ ...segment, meeting_id: mid, translation: 'original' });
+  store.replaceSegments(mid, [{ ...segment, text: '精修' }]);
+  const [snapshot] = store.currentSegments(mid);
+  const original = store.getMeeting(mid, true).original_segments;
+  const worker = { store, tasks: new TaskRegistry() };
+  const run = require('./worker-llm.cjs').createLLMHandlers(worker)['translation.generate'];
+  const payload = {
+    meeting_id: mid,
+    segment_id: 'one',
+    segment: snapshot,
+    target_language: 'en',
+    consent: true,
+  };
+  for (const id of ['one', 'two']) {
+    store.replaceSegments(
+      mid,
+      [{ ...segment, segment_id: id }],
+      ...store.nextRefinementVersion(mid),
+    );
+    assert.deepEqual(await run(payload), { cancelled: true });
+    assert.deepEqual(store.getMeeting(mid, true).original_segments, original);
+  }
+});
+
 test('翻译期间切换或关闭目标不恢复旧语言，不清除旧译文，会后同批请求仍能并发', async (t) => {
   const { store } = setup(t);
   const mid = store.createMeeting({

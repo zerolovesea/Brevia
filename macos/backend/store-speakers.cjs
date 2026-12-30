@@ -301,11 +301,17 @@ module.exports = {
   },
   setSegmentSpeaker(mid, id, speaker, profileId = null, name = null) {
     this.transaction(() => {
+      this.editableMeeting(mid);
+      const [base] = this.currentSegments(mid, id);
+      if (!base) throw new Error('Segment not found');
+      // 只改当前稿。即使选回旧稿的说话人，也不能让已失效的校对重新生效。
+      if (base.version === 'user') this.writeCorrection(mid, base, base.text);
+      else this.archivePriorCorrection(mid, base);
       this.run(
-        'UPDATE segments SET speaker=?,user_edited=1 WHERE meeting_id=? AND id=?',
-        speaker,
-        mid,
-        id,
+        `UPDATE segments SET speaker=$speaker,user_edited=1
+         WHERE meeting_id=$mid AND id=$id AND revision=$revision
+         AND (version=$version OR ($version='user' AND version GLOB 'postprocess*'))`,
+        { speaker, mid, id, revision: base.revision, version: base.version },
       );
       // 选用本场已有身份只锁定这句；保留其余发言的自动识别状态。
       if (name === null) return;

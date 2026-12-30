@@ -427,20 +427,20 @@ function createLLMHandlers(worker) {
         async (control) => {
           if (!payload.consent)
             throw failure('error.sharing_not_confirmed', 'Transcript sharing was not confirmed');
-          let [meeting, segment] = worker.store.translationContext(
+          const [meeting, segment] = worker.store.translationContext(
             payload.meeting_id,
             payload.segment_id,
           );
           if (worker.active === meeting.id && meeting.target_language !== payload.target_language)
             return { cancelled: true };
-          if (!segment && payload.segment) {
-            worker.store.saveSegment({
-              ...payload.segment,
-              meeting_id: meeting.id,
-              segment_id: payload.segment_id,
-            });
-            [, segment] = worker.store.translationContext(payload.meeting_id, payload.segment_id);
-          }
+          // 确认字幕在发出事件前已经落库。迟到的请求只核对快照，不能回写旧原文。
+          if (
+            payload.segment &&
+            (!segment ||
+              segment.text !== payload.segment.text ||
+              segment.revision !== payload.segment.revision)
+          )
+            return { cancelled: true };
           if (!segment) throw failure('error.segment_not_found', 'Transcript segment not found');
           await control.wait();
           const translation = await worker.translateText(
