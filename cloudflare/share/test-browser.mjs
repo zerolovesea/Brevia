@@ -193,6 +193,10 @@ try {
   );
   await page.locator('[data-language="en"]').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(
+    await page.getByRole('button', { name: 'Unidentified speaker', exact: true }).count(),
+    1,
+  );
   assert.match(await page.locator('.shared-segment').textContent(), /周五/);
   assert.equal(await page.locator('#views').textContent(), '1');
   assert.match(await page.locator('#views').getAttribute('aria-label'), /1 views/);

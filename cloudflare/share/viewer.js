@@ -167,13 +167,15 @@ function renderShare() {
       people.set(id, {
         id,
         name: item.speaker,
-        unidentified: item.speaker_id === '' && item.speaker === 'Unknown speaker',
+        unidentified: id === 'unknown',
       });
     if (id && !people.get(id).unidentified) speakerColor(id, palette);
   }
   const nameCounts = new Map();
   for (const person of people.values()) {
-    person.label = formatSpeakerName(person) || t('说话人');
+    person.label = person.unidentified
+      ? t('未识别说话人')
+      : formatSpeakerName(person) || t('说话人');
     person.ordinal = (nameCounts.get(person.label) || 0) + 1;
     nameCounts.set(person.label, person.ordinal);
   }
@@ -269,10 +271,7 @@ function renderShare() {
         kind: 'cause',
         sources: claim.sources.map((source) => ({
           ...source,
-          speaker:
-            source.speaker_id === '' && source.speaker === 'Unknown speaker'
-              ? t('未识别说话人')
-              : source.speaker,
+          speaker: identity(source) === 'unknown' ? t('未识别说话人') : source.speaker,
         })),
         source_chars: claim.sources.reduce((sum, source) => sum + source.text.length, 0),
       });
