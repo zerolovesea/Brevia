@@ -1646,7 +1646,8 @@ const unassignedSegment = componentContext.renderTranscriptSegment({
   segmentId: 'unassigned',
 });
 assert.match(unassignedSegment, /class="segment-speaker" data-segment-tool="speaker"/);
-assert.doesNotMatch(unassignedSegment, /data-speaker-menu|未识别说话人/);
+assert.match(unassignedSegment, /<span>说话人<\/span>/);
+assert.doesNotMatch(unassignedSegment, /data-speaker-menu|未识别说话人|Unknown speaker/);
 const untimedSegment = componentContext.renderTranscriptSegment({
   time: '',
   startSeconds: 0,
@@ -8000,6 +8001,26 @@ assert.match(text(app), /window\.brevia\.on\('ai-note\.evidence'/);
     text: 'cause: 等待验收',
     suffix: '',
   };
+  const neutralCause = {
+    ...oldCause,
+    sources: [
+      {
+        speaker: 'Unknown speaker',
+        version: 'live',
+        track: 'mix',
+        text: '原话',
+        start_ms: 0,
+        end_ms: 1000,
+      },
+    ],
+  };
+  for (const view of [
+    renderEvidenceNotebook([{ ...neutralCause, kind: 'decision' }], oldCause.line),
+    renderDetailCauseRail([neutralCause], oldCause.line, 'm'),
+  ]) {
+    assert.match(view, /<span>说话人<\/span>/);
+    assert.doesNotMatch(view, /未识别说话人|Unknown speaker/);
+  }
   assert.match(renderEvidenceNotebook([oldCause], oldCause.line), /cause:/);
   assert.match(renderDetailCauseRail([oldCause], oldCause.line, 'm'), /cause:/);
   const [body, history] = notebook.split('<details class="evidence-document">');

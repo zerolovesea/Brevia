@@ -3,7 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { currentTranscriptSql } = require('./store-current.cjs');
-const { utcNow, speakerNameSql, placeholderSpeakerSql } = require('./store-base.cjs');
+const {
+  utcNow,
+  speakerNameSql,
+  snippetSpeakerSql,
+  placeholderSpeakerSql,
+} = require('./store-base.cjs');
 const { templates } = require('../../frontend/prompt-library.js');
 const {
   confirmedDate,
@@ -175,7 +180,7 @@ module.exports = {
          SELECT key priority, json_extract(value,'$[0]') workspace, json_extract(value,'$[1]') term
          FROM json_each(?)
        ), matches AS (
-         SELECT s.meeting_id,s.start_ms,s.end_ms,s.text,${speakerNameSql} speaker_name,
+         SELECT s.meeting_id,s.start_ms,s.end_ms,s.text,${snippetSpeakerSql} speaker_name,
            ${match} matched_term
          FROM current_transcript s LEFT JOIN speakers p ON p.meeting_id=s.meeting_id AND p.id=s.speaker
        ), ranked AS (

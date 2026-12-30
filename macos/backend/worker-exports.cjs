@@ -77,6 +77,22 @@ const mermaidLabel = (text) =>
     .split(/\r?\n/)
     .join(' ')
     .replace(/["`#&<>%]/g, (char) => `#${char.codePointAt(0)};`);
+// 保留数据库和 JSON 中的原始身份。文本导出只转换未登记的实时占位称呼。
+function exportSpeakerName(meeting, row, language) {
+  const name = row.speaker_name ?? row.speaker;
+  if (
+    name !== 'Unknown speaker' ||
+    row.version !== 'live' ||
+    !['mix', 'system'].includes(row.track) ||
+    (row.speaker_name && row.speaker !== 'spk-1') ||
+    meeting.speakers?.some((person) => person.id === 'spk-1' && person.name === name)
+  )
+    return name;
+  return require('../../frontend/i18n-data.js').translate(
+    '说话人',
+    language || meeting.example_locale || meeting.language,
+  );
+}
 function causeAppendix(meeting, body, markdown = true) {
   const summary = meeting.summary?.data || {},
     groups = new Map(),
@@ -109,7 +125,9 @@ function causeAppendix(meeting, body, markdown = true) {
       for (const source of claim.sources) {
         const stamp =
           source.seekable !== false ? `${clock(source.start_ms)}–${clock(source.end_ms)} · ` : '';
-        let quote = `${source.speaker} · ${source.text}`.split(/\r?\n/).join(' ');
+        let quote = `${exportSpeakerName(meeting, source, summary.language)} · ${source.text}`
+          .split(/\r?\n/)
+          .join(' ');
         if (markdown) {
           quote = quote.replace(/([\\`*_{}\[\]<>~&])/g, '\\$1');
           quotes.push(`> **${number}** · ${stamp}${quote}`);
@@ -324,7 +342,7 @@ function createExportHandlers(worker) {
       content = segments
         .map(
           (item, index) =>
-            `${index + 1}\n${srtTime(item.start_ms)} --> ${srtTime(item.end_ms)}\n${item.speaker_name}: ${item.text}`,
+            `${index + 1}\n${srtTime(item.start_ms)} --> ${srtTime(item.end_ms)}\n${exportSpeakerName(meeting, item, payload.locale)}: ${item.text}`,
         )
         .join('\n\n');
     else if (['notes', 'mynotes'].includes(contentType)) {
@@ -338,7 +356,7 @@ function createExportHandlers(worker) {
     } else {
       const lines = segments.map(
         (item) =>
-          `[${clock(item.start_ms)}] ${item.speaker_name}: ${item.text}` +
+          `[${clock(item.start_ms)}] ${exportSpeakerName(meeting, item, payload.locale)}: ${item.text}` +
           (item.translation ? '\n' + item.translation : ''),
       );
       content = format === 'md' ? `# ${meeting.title}\n\n${lines.join('\n\n')}` : lines.join('\n');

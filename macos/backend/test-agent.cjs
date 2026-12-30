@@ -32,7 +32,7 @@ test('diarization text and subtitle exports preserve speaker labels without chan
   for (const format of ['txt', 'md', 'srt', 'vtt']) {
     const output = render(result, format);
     assert.ok(output.includes('[Alice] Hello'));
-    assert.ok(output.includes('[Unknown speaker] Hi'));
+    assert.ok(output.includes('[Speaker] Hi'));
     assert.ok(!render({ ...result, operation: 'transcribe' }, format).includes('[Alice]'));
   }
   assert.deepEqual(JSON.parse(render(result, 'json')), result);

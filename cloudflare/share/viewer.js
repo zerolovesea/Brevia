@@ -173,9 +173,7 @@ function renderShare() {
   }
   const nameCounts = new Map();
   for (const person of people.values()) {
-    person.label = person.unidentified
-      ? t('未识别说话人')
-      : formatSpeakerName(person) || t('说话人');
+    person.label = formatSpeakerName(person) || t('说话人');
     person.ordinal = (nameCounts.get(person.label) || 0) + 1;
     nameCounts.set(person.label, person.ordinal);
   }
@@ -269,10 +267,6 @@ function renderShare() {
       groups.get(claim.section).items.push({
         ...claim,
         kind: 'cause',
-        sources: claim.sources.map((source) => ({
-          ...source,
-          speaker: identity(source) === 'unknown' ? t('未识别说话人') : source.speaker,
-        })),
         source_chars: claim.sources.reduce((sum, source) => sum + source.text.length, 0),
       });
     }

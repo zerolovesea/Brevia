@@ -10771,7 +10771,7 @@ async function updateSearchPopup() {
           : '';
         const snippet =
           meeting.snippets && meeting.snippets.length
-            ? `<p class="search-snippet"><b>${highlightSearchMatch(meeting.snippets[0].speaker_name, query)}</b><span>${highlightSearchMatch(meeting.snippets[0].text, meeting.snippets[0].matched_term || query)}</span></p>`
+            ? `<p class="search-snippet"><b>${highlightSearchMatch(meeting.snippets[0].speaker_name || t('说话人'), query)}</b><span>${highlightSearchMatch(meeting.snippets[0].text, meeting.snippets[0].matched_term || query)}</span></p>`
             : deleted
               ? ''
               : `<p class="search-snippet search-snippet-title"><span>${escapeHtml(t('标题匹配'))}</span></p>`;

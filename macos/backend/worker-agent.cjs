@@ -49,9 +49,7 @@ function render(result, format) {
   if (!segments) throw failure('invalid_format', 'Voice matching requires JSON output');
   const text = (segment) => {
     const body = segment.translation ?? segment.text;
-    return result.operation === 'diarize'
-      ? `[${segment.speaker || 'Unknown speaker'}] ${body}`
-      : body;
+    return result.operation === 'diarize' ? `[${segment.speaker || 'Speaker'}] ${body}` : body;
   };
   if (['srt', 'vtt'].includes(format)) {
     if (segments.some((s) => !Number.isFinite(s.start_ms) || !Number.isFinite(s.end_ms)))

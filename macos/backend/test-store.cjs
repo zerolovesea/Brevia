@@ -436,6 +436,51 @@ test('Audio checkpoints survive reopening, silence gaps and rolled chunks preser
   assert.equal(store.recordedDurationMs('audio'), 3000);
   assert.equal(store.audioFiles('audio').mic.length, 3);
 });
+test('占位发言在搜索和文本导出中使用中性称呼，JSON 和人工同名保持不变', async (t) => {
+  const { store } = setup(t);
+  const meeting_id = store.createMeeting({
+    title: '发言',
+    language: 'zh',
+    refined_model_id: 'test',
+  }).id;
+  store.saveSegment({
+    meeting_id,
+    segment_id: 'quote',
+    version: 'live',
+    speaker: 'spk-1',
+    track: 'mix',
+    start_ms: 0,
+    end_ms: 1000,
+    text: '讨论时间',
+  });
+  store.setStatus(meeting_id, 'ready');
+  const handlers = createExportHandlers({ store, tasks: new TaskRegistry() });
+  const read = async (format, locale) =>
+    fs.readFileSync(
+      (await handlers['meeting.export']({ meeting_id, format, locale })).path,
+      'utf8',
+    );
+  const snippet = () => store.searchMeetings('讨论时间')[0].snippets[0].speaker_name;
+  assert.equal(snippet(), '');
+  assert.match(await read('txt'), /说话人: 讨论时间/);
+  assert.match(await read('srt', 'en'), /Speaker: 讨论时间/);
+  assert.match(await read('md', 'ja'), /話者: 讨论时间/);
+  assert.equal(JSON.parse(await read('json')).segments[0].speaker_name, 'Unknown speaker');
+  const meeting = store.getMeeting(meeting_id);
+  meeting.summary = {
+    data: {
+      language: 'zh',
+      claims: [{ kind: 'cause', text: '结果', sources: [evidence.snapshot(meeting.segments[0])] }],
+    },
+  };
+  assert.match(
+    require('./worker-exports.cjs').causeAppendix(meeting, '', false),
+    /说话人 · 讨论时间/,
+  );
+  store.renameSpeaker(meeting_id, 'spk-1', 'Unknown speaker', true);
+  assert.equal(snippet(), 'Unknown speaker');
+  assert.match(await read('txt'), /Unknown speaker: 讨论时间/);
+});
 test('Exports create interoperable DOCX and ZIP64, and reject foreign paths', async (t) => {
   const { root, store } = setup(t),
     tasks = new TaskRegistry(),

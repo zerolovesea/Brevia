@@ -130,7 +130,10 @@ void main() {
       };
       final text = transcriptExport(snapshot, 'txt');
       expect(text, contains('本机用户: 我'));
-      expect(text, contains('未识别说话人: 您好'));
+      expect(text, contains('说话人: 您好'));
+      expect(text, isNot(contains('未识别说话人')));
+      expect(text, isNot(contains('Unknown speaker')));
+      expect(transcriptExport(snapshot, 'json'), contains('Unknown speaker'));
       expect(text, contains('说话人 1: 开始'));
       expect(text, contains('spk-9: 登记名'));
       expect(text, contains('林: 结束\nDone'));

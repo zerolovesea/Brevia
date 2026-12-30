@@ -152,9 +152,10 @@ try {
   assert.equal(await page.locator('.shared-segment > .speaker-avatar').count(), 3);
   assert.doesNotMatch(await page.locator('#participants').textContent(), /未识别/);
   assert.equal(await page.locator('#participants').getAttribute('aria-label'), '参与者 (2)');
-  await page.getByRole('button', { name: '未识别说话人', exact: true }).click();
+  await page.getByRole('button', { name: '说话人', exact: true }).click();
   assert.equal(await page.locator('.shared-segment').count(), 1);
   assert.match(await page.locator('.shared-segment').textContent(), /身份未知的原话/);
+  assert.equal(await page.locator('.shared-speech b').textContent(), '说话人');
   assert.equal(
     await page.locator('.shared-segment > .speaker-avatar').getAttribute('data-speaker-color'),
     'unknown',
@@ -193,10 +194,7 @@ try {
   );
   await page.locator('[data-language="en"]').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-  assert.equal(
-    await page.getByRole('button', { name: 'Unidentified speaker', exact: true }).count(),
-    1,
-  );
+  assert.equal(await page.getByRole('button', { name: 'Speaker', exact: true }).count(), 1);
   assert.match(await page.locator('.shared-segment').textContent(), /周五/);
   assert.equal(await page.locator('#views').textContent(), '1');
   assert.match(await page.locator('#views').getAttribute('aria-label'), /1 views/);
@@ -256,9 +254,9 @@ try {
           assert.ok(width > 760 ? boxes[1].x > boxes[0].x : boxes[1].y >= boxes[0].bottom);
 
           await page.locator('#content [data-evidence-id="cause-1"] > summary').click();
-          assert.match(
-            await page.locator('[data-evidence-id="cause-1"] blockquote').textContent(),
-            /未识别说话人/,
+          assert.equal(
+            await page.locator('[data-evidence-id="cause-1"] blockquote div span').textContent(),
+            '说话人',
           );
           assert.equal(await page.locator('[data-edit-evidence], [data-play-evidence]').count(), 0);
         }

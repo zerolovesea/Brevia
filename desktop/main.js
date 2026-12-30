@@ -1486,7 +1486,10 @@ async function copyExportIntoDirectory(source, directory) {
 }
 
 async function prepareExport(value) {
-  const exported = await worker.request('meeting.export', value);
+  const exported = await worker.request('meeting.export', {
+    ...value,
+    locale: desktop.state?.locale || app.getLocale().split('-')[0],
+  });
   if (!exported.print_pdf) return exported;
   if (!exported.path.endsWith('.print.html')) throw new Error('Invalid print document');
   const pdfPath = exported.path.replace(/\.print\.html$/, '.pdf');

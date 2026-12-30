@@ -277,7 +277,11 @@ class StoreBase {
 // 系统／混合轨的实时 spk-1 是占位值；精修编号及人工登记的身份仍有效。
 const placeholderSpeakerSql =
   "s.speaker='spk-1' AND s.version='live' AND s.track IN('mix','system')";
-const speakerNameSql = `CASE WHEN ${placeholderSpeakerSql} AND p.id IS NULL THEN 'Unknown speaker' ELSE COALESCE(p.name,s.speaker) END`;
+// 搜索摘要不携带身份信息，留空让界面按当前语言显示占位称呼。
+const speakerLabelSql = (fallback) =>
+  `CASE WHEN ${placeholderSpeakerSql} AND p.id IS NULL THEN ${fallback} ELSE COALESCE(p.name,s.speaker) END`;
+const speakerNameSql = speakerLabelSql("'Unknown speaker'");
+const snippetSpeakerSql = speakerLabelSql("''");
 module.exports = {
   StoreBase,
   safeChild,
@@ -285,5 +289,6 @@ module.exports = {
   atomicWrite,
   utcNow,
   speakerNameSql,
+  snippetSpeakerSql,
   placeholderSpeakerSql,
 };

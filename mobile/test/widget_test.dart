@@ -764,7 +764,7 @@ void main() {
         uiLanguage = language;
         expect(mobileSpeakerName('Local user'), tr('本机用户'));
         expect(mobileSpeakerName('local-user'), tr('本机用户'));
-        expect(mobileSpeakerName('Unknown speaker'), tr('未识别说话人'));
+        expect(mobileSpeakerName('Unknown speaker'), tr('说话人'));
         expect(mobileSpeakerName('spk-2'), '${tr('说话人')} 2');
         expect(mobileSpeakerName('mic-spk-3'), '${tr('本机')} ${tr('说话人')} 3');
         expect(

@@ -154,7 +154,7 @@ String mobileSpeakerName(Object? source) {
           (id == 'spk-1' &&
               segment?['version'] == 'live' &&
               const {'mix', 'system'}.contains(segment?['track'])))) {
-    return tr('未识别说话人');
+    return tr('说话人');
   }
   // 已登记的显示名即使恰好类似另一位说话人的编号，也保留原文。
   const local = {'local-user', 'local user', 'local_user'};

@@ -148,6 +148,19 @@ function renderPlaybackMenu(items) {
     .join('');
 }
 
+// 分享快照用空 ID 标记占位发言，桌面旧引文只保存了音轨和显示名。
+function evidenceSpeakerName(source) {
+  if (
+    source.speaker === 'Unknown speaker' &&
+    (source.speaker_id === '' ||
+      (source.speaker_id == null &&
+        source.version === 'live' &&
+        ['mix', 'system'].includes(source.track)))
+  )
+    return t('说话人');
+  return formatSpeakerName(source.speaker);
+}
+
 const claimKindLabels = { decision: '决定', action: '待办', cause: '原因分析', conclusion: '结论' };
 function renderEvidenceClaim(claim, accepted, branch = null, inline = false, readOnly = false) {
   if (claim.status === 'pending') {
@@ -182,7 +195,7 @@ function renderEvidenceClaim(claim, accepted, branch = null, inline = false, rea
         !inline && !readOnly && source.current_segment_id
           ? `<button class="evidence-locate" type="button" data-locate-evidence="${index}">${escapeHtml(t('逐字稿'))}${interfaceIcon('chevron-right')}</button>`
           : '';
-      return `<blockquote><div>${time}<span>${escapeHtml(formatSpeakerName(source.speaker))}</span>${locate}</div><p>${escapeHtml(source.text)}</p></blockquote>`;
+      return `<blockquote><div>${time}<span>${escapeHtml(evidenceSpeakerName(source))}</span>${locate}</div><p>${escapeHtml(source.text)}</p></blockquote>`;
     })
     .join('');
   const history =
@@ -908,7 +921,7 @@ function openLiveNoteEvidence(claims, title) {
         const locate = liveEvidenceSegment(source)
           ? `<button type="button" class="evidence-locate" data-live-locate="${index}">${escapeHtml(t('逐字稿'))}${interfaceIcon('chevron-right')}</button>`
           : '';
-        return `<blockquote><div>${stamp}<span>${escapeHtml(formatSpeakerName(source.speaker))}</span>${locate}</div><p>${escapeHtml(source.text)}</p></blockquote>`;
+        return `<blockquote><div>${stamp}<span>${escapeHtml(evidenceSpeakerName(source))}</span>${locate}</div><p>${escapeHtml(source.text)}</p></blockquote>`;
       })
       .join('');
     return `<section><h3>${escapeHtml(claim.text)}</h3>${claim.detached ? `<small>${escapeHtml(t('与当前笔记待核对'))}</small>` : ''}<div class="evidence-quotes">${quotes || escapeHtml(t('缺少原文依据'))}</div></section>`;
