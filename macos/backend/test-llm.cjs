@@ -2197,6 +2197,7 @@ test('重新生成等待旧术语扫描取消后启动本轮扫描，不误报�
   });
   const tasks = new TaskRegistry(),
     events = [];
+  const other = tasks.begin('glossary.review', 'other');
   const old = tasks.running(
     'glossary.analyze',
     'meeting',
@@ -2242,6 +2243,8 @@ test('重新生成等待旧术语扫描取消后启动本轮扫描，不误报�
     consent: true,
     analyze_terms: true,
   });
+  assert.equal(other.cancelled, false);
+  tasks.finish('glossary.review', 'other', other);
   await old;
   for (let i = 0; i < 100 && (scans === 0 || tasks.hasAny()); i++)
     await new Promise((r) => setTimeout(r, 10));

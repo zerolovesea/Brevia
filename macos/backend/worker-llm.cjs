@@ -271,7 +271,11 @@ function createLLMHandlers(worker) {
           speech,
         } = plan;
         for (const task of worker.tasks.controls.values())
-          if (['glossary.analyze', 'glossary.review'].includes(task.task)) task.control.cancel();
+          if (
+            task.meetingId === meeting.id &&
+            ['glossary.analyze', 'glossary.review'].includes(task.task)
+          )
+            task.control.cancel();
         started = true;
         worker.emit('summary.started', {
           meeting_id: meeting.id,
