@@ -28,19 +28,7 @@ function meetingNumbers(text) {
         /(?<![〇零一二两三四五六七八九十百千万亿])([一二两三四五六七八九十][零一二两三四五六七八九十百千]{0,7})(?=万|亿|天|小时|分钟|秒|周|星期|个月|元|美元|欧元|日元|公斤|公里|套|份|件|台|条|单|笔|次|批|个人)/gu,
         (value, _digits, index, original) => {
           if (value === '一' && /^[份条次笔批]/u.test(original.slice(index + 1))) return value;
-          const parts = value
-            .replace(/两/g, '二')
-            .match(
-              /^(?:([一二三四五六七八九])千)?(?:零?([一二三四五六七八九])百)?(?:零?([一二三四五六七八九]?)十)?(零?[一二三四五六七八九])?$/u,
-            );
-          if (!parts) return value;
-          const [, thousands, hundreds, tens, ones] = parts;
-          if ((thousands || hundreds) && tens === undefined && ones && !ones.startsWith('零'))
-            return value;
-          const n = (digit) => (digit ? '零一二三四五六七八九'.indexOf(digit.at(-1)) : 0);
-          return String(
-            n(thousands) * 1000 + n(hundreds) * 100 + (tens === '' ? 1 : n(tens)) * 10 + n(ones),
-          );
+          return explicitInteger(value) ?? value;
         },
       )
   );
@@ -54,25 +42,35 @@ const numberDigits = Object.fromEntries(
 );
 numberDigits['幺'] = 1;
 const spokenDigits = (text) => Array.from(text, (c) => numberDigits[c]).join('');
+// “一百二”可能指一百二十，只有明确读出位数时才转换，纪要与逐字稿共用。
+function explicitInteger(text) {
+  const parts = text
+    .replace(/两/g, '二')
+    .match(
+      /^(?:([一二三四五六七八九])千)?(?:零?([一二三四五六七八九])百)?(?:零?([一二三四五六七八九]?)十)?(零?[一二三四五六七八九])?$/u,
+    );
+  if (!text || !parts) return null;
+  const [, thousands, hundreds, tens, ones] = parts;
+  if ((thousands || hundreds) && tens === undefined && ones && !ones.startsWith('零')) return null;
+  const n = (digit) => (digit ? numberDigits[digit.at(-1)] : 0);
+  return String(
+    n(thousands) * 1000 + n(hundreds) * 100 + (tens === '' ? 1 : n(tens)) * 10 + n(ones),
+  );
+}
 function cnInteger(text) {
-  if (!text || !/[零〇一二两三四五六七八九十百千]/.test(text)) return null;
-  if (Array.from(text).every((c) => c in numberDigits))
-    return Number(Array.from(text, (c) => numberDigits[c]).join(''));
-  let total = 0,
-    section = 0,
-    number = 0;
-  for (const c of text) {
-    if (c in numberDigits) number = numberDigits[c];
-    else if ('十百千'.includes(c)) {
-      section += (number || 1) * { '十': 10, '百': 100, '千': 1000 }[c];
-      number = 0;
-    } else if ('万亿'.includes(c)) {
-      section = (section + number) * { '万': 10000, '亿': 100000000 }[c];
-      total += section;
-      section = number = 0;
-    } else return null;
+  if (!text) return null;
+  if (Array.from(text).every((c) => c in numberDigits)) return spokenDigits(text);
+  if (text === '百') return '100';
+  if (!/[万亿]/.test(text)) return explicitInteger(text);
+  const parts = text.match(/^(?:([^万亿]+)亿)?(?:([^万亿]+)万)?([^万亿]+)?$/u);
+  if (!parts) return null;
+  let total = 0;
+  for (const part of parts.slice(1)) {
+    const value = part ? explicitInteger(part.replace(/^零/, '')) : '0';
+    if (value === null) return null;
+    total = total * 10000 + Number(value);
   }
-  return total + section + number;
+  return String(total);
 }
 function cnDisplay(text) {
   const unit = /[万亿]$/.test(text) ? text.at(-1) : '',
@@ -80,10 +78,11 @@ function cnDisplay(text) {
   if (unit && /[万亿]/.test(body)) return null;
   let number;
   if (body.includes('点')) {
-    const [whole, fraction] = body.split('点');
+    const [whole, fraction, extra] = body.split('点');
+    if (!fraction || extra !== undefined) return null;
     number = whole ? cnInteger(whole) : 0;
     if (number === null || !Array.from(fraction).every((c) => c in numberDigits)) return null;
-    number += Number('0.' + Array.from(fraction, (c) => numberDigits[c]).join(''));
+    number = decimal(number + '.' + spokenDigits(fraction), 0);
   } else number = cnInteger(body);
   return number === null ? null : String(number) + unit;
 }
@@ -115,10 +114,13 @@ function normalizeNumbers(text) {
       )
       .replace(
         /百分之([零〇一二两三四五六七八九十百千万亿点]+)/g,
-        (_, n) => (cnDisplay(n) || n) + '%',
+        (raw, n) => {
+          const value = cnDisplay(n);
+          return value === null ? raw : value + '%';
+        },
       )
       .replace(
-        /([零〇一二两三四五六七八九十百千万亿]+点[零〇一二三四五六七八九]+)/g,
+        /([零〇一二两三四五六七八九十百千万亿]+点[零〇一二三四五六七八九]+)(?![零〇一二两三四五六七八九十百千点刻分秒])/g,
         (_, n) => cnDisplay(n) || n,
       )
   );
@@ -303,10 +305,9 @@ function fields(text) {
     const canonical = (value) =>
       currencies.get(value.toLowerCase()) || units.get(value.toLowerCase()) || value;
     const names = new Set([canonical(prefix), canonical(unit)].filter(Boolean));
-    const value = decimal(
-      spoken ? cnDisplay(number) : number,
-      scales.get(scale.toLowerCase()) || 0,
-    );
+    const digits = spoken ? cnDisplay(number) : number;
+    const value =
+      digits === null ? number + scale : decimal(digits, scales.get(scale.toLowerCase()) || 0);
     const quantity = [sign + inner + value, ...names, canonical(per)].join('|');
     quantities.push(quantity);
     // “一个问题”“一次尝试”等不定表述不能作为固定指标。日期、币种与比例仍逐项核对。

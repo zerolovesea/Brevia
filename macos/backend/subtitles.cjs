@@ -25,7 +25,12 @@ function cleanText(input, terms) {
     .replace(/```[^\n]*/g, '')
     .replace(/`\([^)]*\)`?/g, '')
     .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/language\s*=?\s*[A-Za-z]+/gi, '')
+    // 只去掉解码器的显式标记，保留「language model」等正常英语正文。
+    .replace(/\blanguage\s*=\s*[A-Za-z]+\b/gi, '')
+    .replace(
+      /(?<![A-Za-z] )\blanguage\s+(?:Chinese|English|Japanese|Korean|Spanish|French|German|Russian|None)\b(?=$|[^\sA-Za-z])/gi,
+      '',
+    )
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^[，。！？、；：,.!?;:…]+/, '')

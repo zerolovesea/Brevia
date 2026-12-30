@@ -69,7 +69,7 @@ function alignWindow(previous, current) {
 function isFragment(a, b) {
   a = normalizedText(a);
   b = normalizedText(b);
-  if (!a || !b) return false;
+  if (!a || !b || b.length <= a.length * 1.2 || /\p{N}/u.test(a)) return false;
   let common = 0;
   while (common < Math.min(a.length, b.length) && a[common] === b[common]) common++;
   return (
@@ -145,20 +145,17 @@ function trimRepeats(text) {
       a = normalizedText(previous),
       b = normalizedText(sentence),
       overlap = 0;
-    if (a && b && a[0] !== b[0])
-      for (let offset = 1; offset < Math.min(4, b.length) && !overlap; offset++)
-        for (let n = Math.min(a.length, b.length - offset); n >= 4; n--)
-          if (a.slice(-n) === b.slice(offset, offset + n)) {
-            overlap = offset + n;
-            break;
-          }
-    if (overlap) {
-      let count = 0;
-      for (let i = 0; i < sentence.length; i++)
-        if (/[\p{L}\p{N}]/u.test(sentence[i]) && ++count === overlap) {
-          sentence = sentence.slice(i + 1).trimStart();
+    // 仅允许单个语气字后接重复片段和新正文，不能把“不”等限定词当成接缝。
+    if (a && /^[是嗯啊一]/u.test(b) && a[0] !== b[0]) {
+      for (let n = Math.min(a.length, b.length - 2); n >= 4; n--) {
+        if (a.endsWith(b.slice(1, n + 1))) {
+          overlap = n + 1;
           break;
         }
+      }
+    }
+    if (overlap) {
+      sentence = sentence.slice(prefixEnd(sentence, overlap)).trimStart();
       previous = joinUtterance(previous.replace(/[。！？.!?；; ]+$/, ''), sentence);
       result[result.length - 1] = previous;
       continue;

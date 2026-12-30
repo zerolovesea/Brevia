@@ -177,6 +177,33 @@ test('无时标的 1.6 秒重叠不能吞掉整窗、相近人名或方向相反
   }
 });
 
+test('同一解码窗口内的否定、数量变化和正常英文必须保留', () => {
+  for (const value of [
+    '需要人工审批。不需要人工审批。',
+    '同意提交申请。不同意提交申请，下周再议。',
+    'We will ship 20. We will ship 30.',
+    'We will ship 20. We will ship 300 tomorrow.',
+  ])
+    assert.equal(text.trimRepeats(value), value);
+  for (const value of [
+    'A large language model can help.',
+    'Language matters.',
+    'Our language is English.',
+  ])
+    assert.equal(cleanText(value), value);
+  assert.equal(cleanText('language=English Hello.'), 'Hello.');
+});
+
+test('保留时刻和有歧义的口述金额，不把分钟当小数或给省略读数补零', () => {
+  for (const value of ['我们十点三十分发车。', '明天十点一刻开会。', '预算一百二万元。'])
+    assert.equal(cleanText(value), value);
+  assert.equal(cleanText('一百零二万元和三点五元'), '102万元和3.5元');
+  assert.equal(
+    require('./speech-quantities.cjs').preservesEntities('一百二万元', '102万元'),
+    false,
+  );
+});
+
 test('混合语种句子中的大写术语不执行英文句首大小写修复', () => {
   for (const sentence of [
     '我们看一下DPI和SDK的规则。',
