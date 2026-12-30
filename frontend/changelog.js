@@ -2,9 +2,155 @@
 (() => {
   const releases = [
     {
+      'version': '2.2.0',
+      'date': '2026-12-30',
+      'current': true,
+      'previousVersion': '2.1.5',
+      'contributors': [],
+      'zh': {
+        'summary':
+          '现在可以在录音时润色字幕，会后对照原话查看整理稿。首次生成纪要时可逐段预览，重新生成后也能找回旧版。',
+        'what': [
+          {
+            'text': 'AI 润色会参考你选的术语库。悬停查看改动前的文字，也可以给润色单独选择模型。',
+            'commit': '92e59bc9',
+          },
+          {
+            'text':
+              '在版本历史中切换原始稿、历次精修稿和整理稿。还原旧版纪要时，当前纪要也会保留。',
+            'commit': '08a626af',
+          },
+          {
+            'text':
+              '首次使用内置模板生成纪要时，可以边生成边读。保存后，点击引用即可回听对应发言。',
+            'commit': '08a626af',
+          },
+        ],
+        'improved': [
+          {
+            'text':
+              '可为内置模型和各在线服务分别选择整场优先或分段整理。纪要按议题梳理决定、分歧和后续条件，保留相关原话。',
+            'commit': '08a626af',
+          },
+          {
+            'text': '长逐字稿按需加载段落工具。切换页面再回来时，更容易接着上次的位置阅读。',
+            'commit': 'f13e337f',
+          },
+          {
+            'text':
+              '指定转写语言后，遇到疑似识别成其他语言的片段，Brevia 会重新听取这段原音。仍无法确认时保留首稿并提示回听。',
+            'commit': '08a626af',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              '修复录音中断后缺少转写模型就无法续录的问题。调整分片时长后，说话人识别也能读到正确的录音。',
+            'commit': '05f4ca13',
+          },
+          {
+            'text': '修复精修可能误删否定句或正常英文、把中文时刻当成小数的问题。',
+            'commit': '62e773bb',
+          },
+          {
+            'text':
+              '修复多次精修后历史稿遗漏校对、修改说话人带回旧校对，以及迟到的翻译请求覆盖原稿的问题。',
+            'commit': 'e9dbe6d2',
+          },
+          {
+            'text':
+              '从手机或 Agent 结束录音时，电脑会核对最后一笔修改，避免覆盖另一端刚保存的笔记。',
+            'commit': 'fd2fedf7',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              '使用已保存的 API Key 前，桌面端会核对服务商、请求地址和协议。更换服务地址后需重新输入密钥。',
+            'commit': '3365c4c0',
+          },
+          {
+            'text': '更新模型安装使用的解压组件，修复已知的归档文件处理问题。',
+            'commit': '337e653a',
+          },
+        ],
+      },
+      'en': {
+        'summary':
+          'Polish captions as you record and compare the edited transcript with the original afterward. Preview your first set of minutes section by section and restore earlier versions after regenerating.',
+        'what': [
+          {
+            'text':
+              'AI polishing uses the glossaries you select. Hover over a change to see the original wording, or choose a separate model for polishing.',
+            'commit': '92e59bc9',
+          },
+          {
+            'text':
+              'Switch between the original transcript, earlier refinements and the polished version. Restoring an earlier version of the minutes also keeps the current one.',
+            'commit': '08a626af',
+          },
+          {
+            'text':
+              'When you first generate minutes with a built-in template, you can start reading as sections appear. Once saved, select a citation to play the corresponding passage.',
+            'commit': '08a626af',
+          },
+        ],
+        'improved': [
+          {
+            'text':
+              'Choose whole-meeting or segmented processing for each local or online service. Minutes group decisions, disagreements and conditions by topic and link them to the original discussion.',
+            'commit': '08a626af',
+          },
+          {
+            'text':
+              'Long transcripts load controls as you scroll and restore your reading position when you return.',
+            'commit': 'f13e337f',
+          },
+          {
+            'text':
+              'When you select a transcription language, Brevia rechecks passages that appear to be in a different language. If the result is uncertain, it keeps the first transcript and prompts you to listen back.',
+            'commit': '08a626af',
+          },
+        ],
+        'fixed': [
+          {
+            'text':
+              'Resume interrupted recordings even when the transcription model is unavailable. Speaker recognition now reads the right audio after a change to the recording chunk length.',
+            'commit': '05f4ca13',
+          },
+          {
+            'text':
+              'Fixed cases where refinement dropped a negative statement or ordinary English words, or converted a spoken time in Chinese into a decimal.',
+            'commit': '62e773bb',
+          },
+          {
+            'text':
+              'Earlier refinements retain inherited corrections. Changing a speaker no longer brings back an outdated correction, and late translation requests cannot overwrite the original transcript.',
+            'commit': 'e9dbe6d2',
+          },
+          {
+            'text':
+              'When a phone or Agent stops recording, Brevia checks pending edits on the computer to avoid overwriting notes just saved elsewhere.',
+            'commit': 'fd2fedf7',
+          },
+        ],
+        'security': [
+          {
+            'text':
+              'Brevia checks the provider, endpoint and protocol before using a saved API key. Enter the key again if you change the service address.',
+            'commit': '3365c4c0',
+          },
+          {
+            'text':
+              'Updated the archive library used to install models to address known security issues.',
+            'commit': '337e653a',
+          },
+        ],
+      },
+    },
+    {
       'version': '2.1.5',
       'date': '2026-12-28',
-      'current': true,
       'previousVersion': '2.1.4',
       'contributors': [],
       'zh': {
