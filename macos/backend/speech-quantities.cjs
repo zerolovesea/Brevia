@@ -112,13 +112,10 @@ function normalizeNumbers(text) {
         /([零〇一二两三四五六七八九十百千]+)([多余来])([万亿])([岁年月日号元块角毛])?/g,
         (_, n, a, b, c) => (cnDisplay(n) || n) + a + b + (c || ''),
       )
-      .replace(
-        /百分之([零〇一二两三四五六七八九十百千万亿点]+)/g,
-        (raw, n) => {
-          const value = cnDisplay(n);
-          return value === null ? raw : value + '%';
-        },
-      )
+      .replace(/百分之([零〇一二两三四五六七八九十百千万亿点]+)/g, (raw, n) => {
+        const value = cnDisplay(n);
+        return value === null ? raw : value + '%';
+      })
       .replace(
         /([零〇一二两三四五六七八九十百千万亿]+点[零〇一二三四五六七八九]+)(?![零〇一二两三四五六七八九十百千点刻分秒])/g,
         (_, n) => cnDisplay(n) || n,
