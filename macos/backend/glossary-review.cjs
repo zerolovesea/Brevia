@@ -231,7 +231,7 @@ async function reviewGlossary(worker, payload, generate, control) {
   if (deferred)
     worker.emit?.('worker.warning', {
       meeting_id: meeting.id,
-      code: 'glossary_review_context',
+      code: 'error.glossary.review_context',
       message: 'Some statements exceed the model context and were left unchanged',
     });
   if (!updates.size) return {};

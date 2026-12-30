@@ -1592,6 +1592,8 @@ function canLeaveDetail(options) {
 }
 function clearMeetingDetail() {
   currentMeetingDetail = null;
+  disconnectTranscriptObservers();
+  updatePlaybackMarkers([]);
   resetDetailEditing();
   detailNotesBeforeEdit = '';
   Object.assign(uiData.detail, {
@@ -1600,6 +1602,9 @@ function clearMeetingDetail() {
     transcript: [],
     originalTranscript: [],
     refinedTranscript: [],
+    polishedTranscript: [],
+    polishCount: 0,
+    transcriptHistory: null,
     acceptedClaims: [],
   });
   const heading = document.querySelector('#detail-view .detail-head h1');
@@ -1925,6 +1930,16 @@ const meetingTabs = (() => {
         if (removed(task.payload.meeting_id)) pendingModelTasks.delete(key);
       promptSettings.forgetMeetings(ids);
       if (removed(summaryFeedback?.meetingId)) summaryFeedback = null;
+      if (!meetingActive && removed(liveNotesSession?.id)) {
+        clearTimeout(liveNotesSaveTimer.current);
+        pendingNoteSources.delete(liveNotesSession.id);
+        liveNotesSession = null;
+        liveNotesEditor.setMarkdown('');
+        liveSegments.clear();
+        liveSegmentData.clear();
+        clearDraftSegments();
+        document.querySelector('#transcript-scroll').replaceChildren();
+      }
       if (removed(desktopSavedMeeting?.id)) {
         desktopSavedMeeting = null;
         scheduleDesktopRecording();
@@ -9375,11 +9390,6 @@ function adoptMobileMeeting(meeting) {
     });
     latestLiveSegmentId = segment.id;
   });
-  if (liveNotesEditor) {
-    liveNotesEditor.setMarkdown(meeting.notes || '');
-    liveNotesBase = meeting.notes || '';
-    liveNotesBaseline = liveNotesEditor.getMarkdown();
-  }
 }
 function activateMeeting(meeting, payload) {
   if (livePaletteMeetingId !== meeting.id) {
@@ -9411,10 +9421,14 @@ function activateMeeting(meeting, payload) {
   const backToLatestButton = document.querySelector('#back-to-latest');
   if (backToLatestButton) backToLatestButton.hidden = true;
   if (liveNotesEditor) {
-    liveNotesEditor.setMarkdown('');
+    clearTimeout(liveNotesSaveTimer.current);
     liveNotesEditor.setMode('rich');
-    liveNotesBase = meeting.notes || '';
-    liveNotesBaseline = liveNotesEditor.getMarkdown();
+    liveNotesEditor.setMarkdown(meeting.notes || '');
+    liveNotesSession = {
+      id: meeting.id,
+      base: meeting.notes || '',
+      baseline: liveNotesEditor.getMarkdown(),
+    };
   }
   resetAiNoteSuggestions();
   setLiveAcceptedClaims(meeting.accepted_claims || []);
@@ -9741,6 +9755,11 @@ function finishCurrentRecording(meeting) {
       window.brevia.floatingCaption.close();
       floatingCaptionMode = null;
       renderFloatingCaptionToggle();
+    }
+    const saved = await flushLiveNotes(meeting?.id);
+    if (meeting && saved) {
+      meeting.notes = saved.notes;
+      if (saved.accepted_claims) meeting.accepted_claims = saved.accepted_claims;
     }
     desktopSavedMeeting = meeting || null;
     desktopSaveError = '';
@@ -10304,8 +10323,8 @@ function currentNotesMarkdown() {
 const MAX_NOTES_CHARS = 5 * 1024 * 1024;
 let notesLimitNotified = false;
 let notesSavePending = Promise.resolve();
-let liveNotesBase = '';
-let liveNotesBaseline = '';
+// 同场排队的保存共享最新落盘基线。停录和下一场录音不能改变已排队写入的校验条件。
+let liveNotesSession = null;
 /** 保留不能由富文本编辑器无损往返的 Markdown。仅已落盘的版本可以更新并发校验基线。 */
 function replaceLiveNotes(text, saved = false) {
   clearTimeout(liveNotesSaveTimer.current);
@@ -10314,7 +10333,7 @@ function replaceLiveNotes(text, saved = false) {
     liveNotesEditor.setMode('markdown');
     liveNotesEditor.setMarkdown(text);
   }
-  if (saved) liveNotesBase = liveNotesBaseline = text;
+  if (saved && liveNotesSession) liveNotesSession.base = liveNotesSession.baseline = text;
 }
 /** 立即把笔记写入后端；超出上限时截断到存储上限并提示一次。@param {string|undefined} meetingId 会议 id。@param {string} notes Markdown 文本。@returns {Promise<void>} */
 function persistNotes(meetingId, notes, expectedNotes) {
@@ -10327,30 +10346,62 @@ function persistNotes(meetingId, notes, expectedNotes) {
       showToast(t('笔记已达容量上限，超出部分未保存。'));
     }
   }
+  const session = liveNotesSession?.id === meetingId ? liveNotesSession : null;
+  if (!session && expectedNotes === undefined)
+    return Promise.reject(new Error(t('电脑笔记已更新，请重新核对。')));
   const sources = [...(pendingNoteSources.get(meetingId) || [])];
   notesSavePending = notesSavePending
     .catch(() => {})
     .then(async () => {
-      const live = meetingActive && breviaClient?.state.meeting?.id === meetingId;
-      const expected = expectedNotes ?? (live ? liveNotesBase : undefined);
-      if (live && text === liveNotesBaseline && !sources.length) return;
+      if (session && expectedNotes === undefined && text === session.baseline && !sources.length)
+        return;
       const saved = await window.brevia.meeting.update({
         meeting_id: meetingId,
-        ...(expected === undefined ? {} : { expected_notes: expected }),
+        expected_notes: expectedNotes ?? session.base,
         updates: { notes: text, ...(sources.length ? { accepted_suggestion_ids: sources } : {}) },
       });
-      if (live && breviaClient?.state.meeting?.id === meetingId) {
-        liveNotesBase = saved?.notes ?? text;
-        liveNotesBaseline = text;
-        if (saved?.accepted_claims) setLiveAcceptedClaims(saved.accepted_claims);
+      if (session) {
+        session.base = saved?.notes ?? text;
+        session.baseline = text;
+        if (meetingActive && session === liveNotesSession && saved?.accepted_claims)
+          setLiveAcceptedClaims(saved.accepted_claims);
       }
       const pending = pendingNoteSources.get(meetingId);
       if (pending) {
         for (const id of sources) pending.delete(id);
         if (!pending.size) pendingNoteSources.delete(meetingId);
       }
+      return saved;
     });
   return notesSavePending;
+}
+async function flushLiveNotes(meetingId) {
+  if (!meetingId || liveNotesSession?.id !== meetingId) return;
+  clearTimeout(liveNotesSaveTimer.current);
+  const session = liveNotesSession;
+  const base = session.base;
+  const draft = currentNotesMarkdown();
+  try {
+    const saved = await persistNotes(meetingId, draft);
+    if (saved) return saved;
+    // 最后一笔可能已在队列里，在停录事件的快照生成后才落盘。
+    if (session.base !== base) return await window.brevia.meeting.get({ meeting_id: meetingId });
+  } catch (error) {
+    showToast(error.message, undefined, 'error');
+    if ((error.detail || error.message).includes('电脑笔记已更新')) {
+      void confirmDesktopNoteConflict(
+        meetingId,
+        draft,
+        () => liveNotesSession?.id === meetingId && currentNotesMarkdown() === draft,
+        () => {
+          if (currentMeetingDetail?.id === meetingId && !uiData.detail.notesEditing) {
+            currentMeetingDetail.notes = uiData.detail.notes = draft;
+            if (activeView === 'detail') renderMeetingDetail();
+          }
+        },
+      ).catch((failure) => showToast(failure.message, undefined, 'error'));
+    }
+  }
 }
 async function confirmDesktopNoteConflict(meetingId, draft, stillCurrent, saved) {
   const latest = await window.brevia.meeting.get({ meeting_id: meetingId });
@@ -10377,7 +10428,7 @@ function scheduleNotesSave(timer, getNotes, getMeetingId) {
   const status = document.getElementById('save-state');
   if (status) status.innerHTML = renderSaveState('dirty');
   timer.current = setTimeout(() => {
-    if (getMeetingId() === meetingId && getNotes() !== notes) return;
+    if (getMeetingId() !== meetingId || getNotes() !== notes) return;
     if (status) status.innerHTML = renderSaveState('saving');
     void persistNotes(meetingId, notes)
       .then(() => {
@@ -10650,12 +10701,7 @@ homeResults.addEventListener('click', async (event) => {
   await openMeetingRow(result, id, Number.isFinite(start) ? 'transcript' : undefined);
   if (!Number.isFinite(start) || activeView !== 'detail' || currentMeetingDetail?.id !== id) return;
   const detail = uiData.detail;
-  if (
-    detail.transcriptSearch ||
-    detail.transcriptSpeaker ||
-    ['polished', 'archive'].includes(detail.transcriptVersion) ||
-    (detail.hasRefined && detail.transcriptVersion === 'original')
-  ) {
+  if (detail.transcriptSearch || detail.transcriptSpeaker || isHistoricalTranscript(detail)) {
     detail.transcriptSearch = '';
     detail.transcriptSpeaker = '';
     detail.transcriptVersion = detail.hasRefined ? 'refined' : 'original';
@@ -12219,11 +12265,7 @@ function openSegmentContextMenu(meetingId, segmentId, x, y, segmentInfo) {
   const personItem = person
     ? `<button type="button" data-context-person="${escapeHtml(person.dataset.speakerMenu)}" aria-haspopup="menu">${interfaceIcon('person')}<span>${escapeHtml(t('说话人') + ' · ' + person.title)}</span>${interfaceIcon('chevron-right')}</button>`
     : '';
-  const canMark = !(
-    activeView === 'detail' &&
-    (['polished', 'archive'].includes(uiData.detail.transcriptVersion) ||
-      (uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original'))
-  );
+  const canMark = !(activeView === 'detail' && isHistoricalTranscript(uiData.detail));
   const profileItem =
     canMark && source?.hasAttribute('data-start')
       ? `<button type="button" data-open-segment-profile-menu>${interfaceIcon('waveform')}<span>${t('添加到声纹库')}</span></button>`
@@ -12572,7 +12614,7 @@ function applySegmentTranslation(meetingId, snapshot, result) {
       });
   }
   // 当前段的异步译文可能在切到旧稿以后才到达，不能写到同 ID 的历史行上。
-  if (uiData.detail.transcriptVersion === 'archive') return;
+  if (isHistoricalTranscript(uiData.detail)) return;
   document
     .querySelectorAll(
       `.final-transcript [data-segment-id="${CSS.escape(snapshot.id)}"] .segment-copy`,
@@ -13058,8 +13100,7 @@ function openSpeakerMenu(anchor, trigger = anchor) {
     d.transcriptEditable &&
     !d.transcriptEditing &&
     d.refineState !== 'refining' &&
-    !['polished', 'archive'].includes(d.transcriptVersion) &&
-    !(d.hasRefined && d.transcriptVersion === 'original');
+    !isHistoricalTranscript(d);
   speakerMenuAnchor = anchor;
   speakerMenuReturnFocus = trigger;
   anchor.setAttribute('aria-expanded', 'true');
@@ -14901,6 +14942,7 @@ if (window.brevia) {
     clearInterval(timer);
     resetAiNoteSuggestions();
     miniMeeting.hidden = true;
+    await flushLiveNotes(meetingId);
     if (!(await breviaClient.interrupt(meetingId))) return;
     meetingTabs.releaseIfClosed(meetingId);
     showView('home');
@@ -14938,7 +14980,8 @@ if (window.brevia) {
     if (!meeting_id || typeof notes !== 'string') return;
     if (meetingActive && breviaClient?.state.meeting?.id === meeting_id) {
       // 正在输入的本地草稿保持原样，保存时由版本校验阻止覆盖。
-      if (currentNotesMarkdown() !== liveNotesBaseline || liveNotesBase === notes) return;
+      if (currentNotesMarkdown() !== liveNotesSession?.baseline || liveNotesSession.base === notes)
+        return;
       replaceLiveNotes(notes, true);
       return;
     }

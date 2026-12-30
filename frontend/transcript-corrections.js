@@ -519,12 +519,7 @@ async function openCorrection(query = '', rules = false, scope = 'transcript') {
   if (scope === 'summary' && summaryGeneratingMeetingId === meetingId) return;
   if (correctionPanelState) closeCorrectionPanel();
   const version = ++correctionOpenVersion;
-  if (
-    scope === 'transcript' &&
-    activeView === 'detail' &&
-    (['polished', 'archive'].includes(uiData.detail.transcriptVersion) ||
-      (uiData.detail.hasRefined && uiData.detail.transcriptVersion === 'original'))
-  ) {
+  if (scope === 'transcript' && activeView === 'detail' && isHistoricalTranscript(uiData.detail)) {
     showToast(t('请切回当前稿后替换'));
     return;
   }

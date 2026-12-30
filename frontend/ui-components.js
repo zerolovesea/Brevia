@@ -2527,6 +2527,12 @@ function renderRefineStatus(d) {
       : '';
   return `${d.transcriptVersion === 'polished' ? '' : translationMenu}${refineMenu}${polish}`;
 }
+function isHistoricalTranscript(d) {
+  return (
+    ['polished', 'archive'].includes(d.transcriptVersion) ||
+    (d.hasRefined && d.transcriptVersion === 'original')
+  );
+}
 function detailTranscriptEntries(d) {
   if (d.transcriptEditing && d.transcriptEditEntries) return d.transcriptEditEntries;
   if (d.transcriptVersion === 'archive') return d.archivedTranscript.entries;
@@ -2683,9 +2689,7 @@ function renderDetailTabbar() {
       d.transcriptEditable &&
       d.refinedMode !== 'fulltext' &&
       d.refineState !== 'refining' &&
-      d.transcriptVersion !== 'polished' &&
-      d.transcriptVersion !== 'archive' &&
-      !(d.hasRefined && d.transcriptVersion === 'original')
+      !isHistoricalTranscript(d)
     )
       actions = `<button class="tabbar-action" data-edit-transcript type="button" aria-label="${t('编辑')}" data-tooltip>${interfaceIcon('edit')}</button>`;
     if (!editing) {
@@ -2729,6 +2733,13 @@ function resizeTranscriptFields() {
 const transcriptBlockSize = 12;
 const pendingTranscriptBlocks = new WeakMap();
 let transcriptBlockObserver;
+let transcriptToolObserver;
+function disconnectTranscriptObservers() {
+  transcriptBlockObserver?.disconnect();
+  transcriptToolObserver?.disconnect();
+  transcriptBlockObserver = null;
+  transcriptToolObserver = null;
+}
 function transcriptBlocks(entries, render) {
   const blocks = [];
   for (let i = 0; i < entries.length; i += transcriptBlockSize) {
@@ -2822,8 +2833,6 @@ function transcriptSearchData(row) {
 }
 
 function observeTranscriptBlocks(body, entries, render, fulltextMode, evidenceLinks) {
-  transcriptBlockObserver?.disconnect();
-  transcriptBlockObserver = null;
   const blocks = body.querySelectorAll('.transcript-block');
   if (!blocks.length) return;
   const linkText = document.createElement('div');
@@ -2904,10 +2913,7 @@ function observeTranscriptBlocks(body, entries, render, fulltextMode, evidenceLi
 }
 
 // 工具栏绝对定位，预留宽度不变，只在视口附近创建按钮和图标。
-let transcriptToolObserver;
 function observeTranscriptTools(body, actions) {
-  transcriptToolObserver?.disconnect();
-  transcriptToolObserver = null;
   if (!actions?.size) return;
   transcriptToolObserver = new IntersectionObserver(
     (entries) => {
@@ -2942,6 +2948,7 @@ function observeTranscriptTools(body, actions) {
 
 /** 刷新选定会议的逐字稿、笔记和摘要面板。@returns {void} */
 function renderMeetingDetail() {
+  disconnectTranscriptObservers();
   document.querySelector('.speaker-action-menu:popover-open')?.hidePopover();
   const d = uiData.detail;
   const actions = document.querySelector('#detail-view .detail-actions');
@@ -3003,9 +3010,7 @@ function renderMeetingDetail() {
       text: draft[entry.segmentId] ?? entry.text,
       backlinks: d.transcriptEditing ? '' : evidenceLinks.get(entry.segmentId) || '',
       textEditable: Boolean(d.transcriptEditing),
-      historical:
-        ['polished', 'archive'].includes(d.transcriptVersion) ||
-        (hasRefined && d.transcriptVersion === 'original'),
+      historical: isHistoricalTranscript(d),
       textModified: Boolean(
         d.transcriptEditing &&
           draft[entry.segmentId] !== undefined &&

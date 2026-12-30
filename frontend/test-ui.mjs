@@ -3399,6 +3399,7 @@ for (const scenario of [
       },
     },
     miniMeeting: { hidden: false },
+    flushLiveNotes: async () => {},
     applyBackendDetail() {},
     showView() {},
     refreshBackendMeetings: async () => {
@@ -10252,6 +10253,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
       'isSegmentTranslationPending',
       'notifyTranslationSettled',
       'syncDetailTranslationPending',
+      'isHistoricalTranscript',
       'applySegmentTranslation',
     ]
       .map(summaryFn)
@@ -10311,14 +10313,25 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
   await editedRequest;
   assert.equal(first.translation, 'first translated');
   const oldVisibleRequest = context.translateTranscriptSegment('a', 'first', 'en');
+  context.uiData.detail.transcriptVersion = 'polished';
   visibleCopy = {
     querySelector: (selector) =>
-      selector === 'p:not(.translation)' ? { textContent: 'historical source' } : null,
+      selector === 'p:not(.translation)' ? { textContent: first.text } : null,
     append: () => assert.fail('切到旧稿后不能把当前稿的译文塞进旧原文'),
   };
   calls[3].resolve({ meeting_id: 'a', segment_id: 'first', translation: 'edited translation' });
   await oldVisibleRequest;
   assert.equal(first.translation, 'edited translation');
+  for (const transcriptVersion of ['original', 'archive']) {
+    Object.assign(context.uiData.detail, { transcriptVersion, hasRefined: true });
+    context.applySegmentTranslation('a', first, {
+      meeting_id: 'a',
+      segment_id: 'first',
+      translation: 'updated',
+    });
+    assert.equal(first.translation, 'updated');
+  }
+  context.uiData.detail.transcriptVersion = 'refined';
   const cancelRequest = context.translateTranscriptSegment('a', 'second', 'en');
   calls[4].resolve({ cancelled: true });
   await cancelRequest;
@@ -10398,6 +10411,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
       'notifyTranslationSettled',
       'releaseTranscriptTranslation',
       'syncDetailTranslationPending',
+      'isHistoricalTranscript',
       'applySegmentTranslation',
     ]
       .map(summaryFn)
@@ -10515,6 +10529,7 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
       'notifyTranslationSettled',
       'releaseTranscriptTranslation',
       'syncDetailTranslationPending',
+      'isHistoricalTranscript',
       'applySegmentTranslation',
     ]
       .map(summaryFn)
@@ -10747,6 +10762,12 @@ assert.ok(text(meetingDetail).includes('meeting.original_segments'));
     const labels = localeContext.window.BreviaLocaleData.appCopy.stageLabels;
     assert.ok(labels['error.transcript_rule_limit'][code]);
     assert.ok(labels['error.asr.language_mismatch'][code]);
+    for (const key of [
+      'error.glossary.review_context',
+      'error.ai_note.failed',
+      'error.ai_note.context',
+    ])
+      assert.ok(labels[key][code]);
   }
   let warn;
   const source = text(app);
@@ -11260,8 +11281,11 @@ for (const failure of ['notes', 'request', null]) {
         liveText = text;
       },
     },
-    liveNotesBase: 'saved before local edit',
-    liveNotesBaseline: 'saved before local edit',
+    liveNotesSession: {
+      id: 'live',
+      base: 'saved before local edit',
+      baseline: 'saved before local edit',
+    },
     notesSavePending: Promise.resolve(),
     pendingNoteSources: new Map(),
     MAX_NOTES_CHARS: 10000,
@@ -11286,6 +11310,8 @@ for (const failure of ['notes', 'request', null]) {
       '\n' +
       summaryFn('persistNotes') +
       '\nasync ' +
+      summaryFn('flushLiveNotes') +
+      '\nasync ' +
       summaryFn('capsuleNotes'),
     ctx,
   );
@@ -11308,6 +11334,18 @@ for (const failure of ['notes', 'request', null]) {
     ['live', 'saved on phone', 'next edit'],
     ['play', 'replay', 'changed'],
   ]);
+  liveText = '外部停录前最后一笔';
+  const queued = ctx.persistNotes('live', '前一笔');
+  const finishing = ctx.flushLiveNotes('live');
+  ctx.breviaClient.state.meeting = null;
+  ctx.liveNotesSession = { id: 'other', base: '另一场', baseline: '另一场' };
+  await queued;
+  assert.equal((await finishing).notes, liveText);
+  assert.deepEqual(writes.slice(-2), [
+    ['live', 'next edit', '前一笔'],
+    ['live', '前一笔', liveText],
+  ]);
+  assert.equal(ctx.liveNotesSession.base, '另一场');
 }
 
 // 同一份词条在主进程、主窗和辅助窗中保持一致，并覆盖异常语种回退。
@@ -11397,6 +11435,7 @@ for (const eventFirst of [false, true]) {
     desktopSavedMeeting: null,
     renderRecordingState: () => {},
     liveNotesRoot: { inert: false },
+    flushLiveNotes: async () => {},
     floatingCaptionMode: null,
     timer: 0,
     seconds: 20,

@@ -190,6 +190,7 @@ test('小窗口保留末尾改口，截断证据和无依据的数字都只能�
   );
   assert.equal(tooLong.requests.length, 0);
   assert.match(tooLong.warnings[0].message, /context/);
+  assert.equal(tooLong.warnings[0].code, 'error.ai_note.context');
 });
 
 test('实际窗口偏小时仅重试一次，保持发言快照与超时信号，认证错误不重试', async (t) => {
@@ -223,6 +224,7 @@ test('实际窗口偏小时仅重试一次，保持发言快照与超时信号�
 test('实时笔记结构错误给出脱敏警告，空建议保持安静', async (t) => {
   const malformed = await notes(t, {}, ['讨论安排'], '{"secret":"原话内容"}');
   assert.equal(malformed.warnings.length, 1);
+  assert.equal(malformed.warnings[0].code, 'error.ai_note.failed');
   assert.doesNotMatch(malformed.warnings[0].message, /原话内容/);
   const empty = await notes(t, {}, ['讨论安排'], []);
   assert.deepEqual(empty.warnings, []);
@@ -372,7 +374,7 @@ test('术语回审按完整声明和原话分批，覆盖长引用；保留未�
     new TaskControl(),
   );
   assert.deepEqual(checked, ['item0', 'item1']);
-  assert.deepEqual(warnings, [['worker.warning', 'glossary_review_context']]);
+  assert.deepEqual(warnings, [['worker.warning', 'error.glossary.review_context']]);
   assert.deepEqual(
     result.summary.claims.map((c) => c.text),
     ['RY 指标仍待核实。', 'RY 指标仍待复查。', 'RY 指标待讨论', cause.text],

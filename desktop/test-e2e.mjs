@@ -8015,11 +8015,16 @@ try {
       await until(() => activeView === 'home', '删除当前详情后未返回首页');
       expect(!currentMeetingDetail && !tab(b) && tab(sample), '删除当前会议清理有误');
       await open(sample);
+      uiData.detail.polishedTranscript = [{text:'待释放'}];
+      uiData.detail.polishCount = 1;
+      uiData.detail.transcriptHistory = { revisions: [0] };
       await showView('settings');
       await openModal('storage');
       await hold(settingsModal.querySelector('[data-clear-storage=meetings]'));
       expect(!currentMeetingDetail && !breviaClient.state.selectedMeetingId && !uiData.meetings.length &&
         !tab(sample) && !detailIsEditing() && !inlineSummaryEditor && !detailNotesEditor &&
+        !transcriptBlockObserver && !transcriptToolObserver && !markerPoints.length && !markerGroups.length &&
+        !uiData.detail.polishCount && !uiData.detail.polishedTranscript.length && !uiData.detail.transcriptHistory &&
         !document.querySelector('#detail-view h1').textContent &&
         document.querySelector('[data-tab-key="'+inactive+'"]'), '清空会议留下旧状态或误删准备页草稿');
       return true;

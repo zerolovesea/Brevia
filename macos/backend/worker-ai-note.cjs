@@ -308,7 +308,12 @@ function createAiNoteHandlers(worker) {
           message: 'AI note request timed out after ' + noteTimeoutSeconds + 's',
         });
       else if (!signal.aborted && error.name !== 'TaskCancelled')
-        worker.emit('worker.warning', { meeting_id: session.id, message: error.message });
+        worker.emit('worker.warning', {
+          meeting_id: session.id,
+          code:
+            modelFailure(error) === 'context' ? 'error.ai_note.context' : 'error.ai_note.failed',
+          message: error.message,
+        });
     } finally {
       if (sessions.get(session.id) === session)
         worker.emit('ai-note.analyzing', { meeting_id: session.id, active: false });
