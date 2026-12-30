@@ -67,7 +67,7 @@ function attachRecording(worker) {
     meeting,
     startMs = 0,
     tracks = [],
-    { requireASR = false, desktop = false } = {},
+    { desktop = false, resume = false } = {},
   ) => {
     worker.active = meeting.id;
     const session = {
@@ -102,7 +102,12 @@ function attachRecording(worker) {
     });
     worker.session = session;
     session.liveSpeakers = new LiveSpeakers(worker, session);
-    if (desktop && session.mixer && Number.isSafeInteger(worker.settings.audio.chunk_seconds))
+    if (
+      desktop &&
+      !resume &&
+      session.mixer &&
+      Number.isSafeInteger(worker.settings.audio.chunk_seconds)
+    )
       session.playback = livePlayback(worker.store, meeting.id);
     const loading = (session.loading = {});
     // 设备可以先开始写原轨。只有收到 PCM 后才让识别队列等待模型，空录音可直接取消加载。
@@ -114,12 +119,6 @@ function attachRecording(worker) {
       })
       .catch((error) => {
         if (session.loading !== loading) return;
-        if (requireASR) {
-          session.liveSpeakers.close();
-          worker.session = null;
-          worker.active = null;
-          throw error;
-        }
         worker.emit('worker.warning', {
           meeting_id: meeting.id,
           code: 'asr_unavailable',
@@ -508,7 +507,7 @@ function attachRecording(worker) {
           meeting,
           worker.store.recordedDurationMs(meeting.id),
           Object.keys(worker.store.readManifest(meeting.id).tracks),
-          { requireASR: true },
+          { desktop: true, resume: true },
         );
         worker.emit('meeting.started', { meeting_id: meeting.id, meeting });
         return meeting;

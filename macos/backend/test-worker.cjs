@@ -194,6 +194,27 @@ test('Phone chunks resume a legacy meeting with a model supported on this platfo
   assert.equal(saved.duration_ms, 1000);
   assert.equal(events.filter((event) => event.payload?.code === 'asr_unavailable').length, 0);
 });
+test('中断后缺少识别模型仍能继续写入原音，保留中断前的录音', async (t) => {
+  const { w, events } = await setup(t);
+  const { id } = w.store.createMeeting({
+    title: '恢复',
+    language: 'zh',
+    refined_model_id: 'funasr-nano-int8',
+  });
+  w.store.appendAudio(id, 'mic', Buffer.alloc(16000, 1));
+  w.store.closeAudioSessions();
+  w.loadRecognition = async () => {
+    throw new Error('missing model');
+  };
+  await w.handlers['meeting.resume']({ meeting_id: id });
+  await audio(w, id, Buffer.alloc(16000, 2), 500);
+  const saved = await w.handlers['meeting.stop']({ meeting_id: id });
+  assert.equal(saved.duration_ms, 1000);
+  assert.ok(events.some((event) => event.payload?.code === 'asr_unavailable'));
+  const data = fs.readFileSync(w.store.audioFiles(id).mic[0]).subarray(44);
+  assert.deepEqual(data, Buffer.concat([Buffer.alloc(16000, 1), Buffer.alloc(16000, 2)]));
+});
+
 test('Desktop resume and refinement preserve the model family across platforms', async (t) => {
   const { w } = await setup(t);
   const foreign = process.platform !== 'win32' ? 'qwen3-asr-0.6b-int8' : 'qwen3-asr-0.6b-mlx';

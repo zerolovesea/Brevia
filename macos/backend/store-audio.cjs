@@ -150,6 +150,7 @@ const methods = {
       // 进程可能在创建新分片后、更新清单前退出。恢复时以磁盘上的录音为准。
       const files = this.audioFiles(mid);
       const tails = {};
+      const offsets = { mic: [], system: [] };
       for (const source of ['mic', 'system']) {
         const prior = manifest.tracks[source];
         if (!prior && !files[source].length) continue;
@@ -159,12 +160,17 @@ const methods = {
         const parts = files[source].map(wavInfo);
         const state = (manifest.tracks[source] ||= { sample_rate: parts[0].sampleRate });
         state.chunks = chunks;
-        state.samples = parts.reduce((n, info) => n + info.frames, 0);
+        state.samples = 0;
+        for (const part of parts) {
+          offsets[source].push(state.samples);
+          state.samples += part.frames;
+        }
         tails[source] = parts.at(-1)?.frames ?? 0;
       }
       session = {
         manifest,
         tails,
+        offsets,
         chunkSeconds: this.settings.audio.chunk_seconds,
         writers: new Map(),
         checkpoint: -Infinity,
@@ -236,6 +242,7 @@ const methods = {
           throw error;
         }
         if (fresh) {
+          session.offsets[track].push(state.samples);
           state.chunks.push(name);
           session.checkpoint = -Infinity;
         }
@@ -330,6 +337,28 @@ const methods = {
         ]),
       ),
     };
+  },
+  // 分片时长可在续录前改变。正在录音时复用写入端的帧偏移，关闭后按 WAV 实际长度定位。
+  *audioChunks(mid, track, first, last) {
+    const session = this.audioSessions.get(mid);
+    const state = session?.manifest.tracks[track];
+    if (!state) {
+      let start = 0;
+      for (const file of this.audioFiles(mid)[track]) {
+        if (start >= last) break;
+        const end = start + wavInfo(file).frames;
+        if (end > first) yield { file, start, end };
+        start = end;
+      }
+      return;
+    }
+    const offsets = session.offsets[track];
+    for (let i = offsets.length - 1; i >= 0; i--) {
+      const start = offsets[i];
+      const end = offsets[i + 1] ?? state.samples;
+      if (end <= first) break;
+      if (start < last) yield { file: this.checkedAudioPath(mid, state.chunks[i]), start, end };
+    }
   },
   recordedDurationMs(mid) {
     const tracks = this.audioFiles(mid);

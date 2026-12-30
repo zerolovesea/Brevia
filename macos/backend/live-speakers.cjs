@@ -1,4 +1,3 @@
-const fs = require('node:fs');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { readWindow, normalized, EMBEDDING_MODEL } = require('./worker-speakers.cjs');
@@ -9,22 +8,14 @@ const similarity = (a, b) =>
 function audioWindow(store, meetingId, track, startMs, endMs) {
   const first = Math.round(startMs * 16),
     last = Math.round(endMs * 16);
-  const chunkSamples = store.settings.audio.chunk_seconds * 16000;
   const read = (name) => {
     const pcm = Buffer.alloc((last - first) * 2);
-    for (let start = first; start < last; ) {
-      const index = Math.floor(start / chunkSamples),
-        end = Math.min(last, (index + 1) * chunkSamples);
-      const file = store.checkedAudioPath(
-        meetingId,
-        name + '-' + String(index).padStart(5, '0') + '.wav',
+    for (const { file, start, end } of store.audioChunks(meetingId, name, first, last)) {
+      const from = Math.max(first, start);
+      readWindow(file, (from - start) / 16, (Math.min(last, end) - start) / 16).copy(
+        pcm,
+        (from - first) * 2,
       );
-      if (fs.existsSync(file))
-        readWindow(file, (start % chunkSamples) / 16, (end - index * chunkSamples) / 16).copy(
-          pcm,
-          (start - first) * 2,
-        );
-      start = end;
     }
     return pcm;
   };

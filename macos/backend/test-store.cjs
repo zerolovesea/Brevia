@@ -2588,6 +2588,23 @@ test('录音短写后继续写足，失败回滚整段并允许从同一样本�
   assert.equal(wavInfo(file).frames, 48);
 });
 
+test('声纹窗口按实际跨片位置读取，录音中和重启后改变分片时长均不串音', (t) => {
+  const { store } = setup(t);
+  const { audioWindow } = require('./live-speakers.cjs');
+  const { id } = store.createMeeting({ title: 'Voice', language: 'zh', refined_model_id: 'test' });
+  store.settings = { ...store.settings, audio: { ...store.settings.audio, chunk_seconds: 2 } };
+  const pcm = Buffer.concat([1, 2, 3, 4, 5].map((n) => Buffer.alloc(32000, n)));
+  store.appendAudio(id, 'mic', pcm.subarray(0, 128000));
+  store.settings.audio.chunk_seconds = 1;
+  const read = () => audioWindow(store, id, 'mic', 1500, 4500);
+  assert.deepEqual(read().subarray(0, 80000), pcm.subarray(48000, 128000));
+  store.closeAudioSessions();
+  store.appendAudio(id, 'mic', pcm.subarray(128000), 16000, 4000);
+  assert.deepEqual(read(), pcm.subarray(48000, 144000));
+  store.closeAudioSessions();
+  assert.deepEqual(read(), pcm.subarray(48000, 144000));
+});
+
 test('录音跨分片同步，清单落后一个分片时重启续录不重复补静音', (t) => {
   const { store } = setup(t);
   const id = store.createMeeting({ title: 'Resume', language: 'zh', refined_model_id: 'test' }).id;
