@@ -2,7 +2,7 @@
 (() => {
   const releases = [
     {
-      'version': '2.2.0',
+      'version': '2.2.1',
       'date': '2026-12-30',
       'current': true,
       'previousVersion': '2.1.5',
@@ -40,6 +40,11 @@
             'text':
               '指定转写语言后，遇到疑似识别成其他语言的片段，Brevia 会重新听取这段原音。仍无法确认时保留首稿并提示回听。',
             'commit': '08a626af',
+          },
+          {
+            'text':
+              '桌面端、手机端和分享页统一用“说话人”标记尚未分配身份的发言。已有的姓名和编号保持不变。',
+            'commit': 'a331a0c2',
           },
         ],
         'fixed': [
@@ -110,6 +115,11 @@
             'text':
               'When you select a transcription language, Brevia rechecks passages that appear to be in a different language. If the result is uncertain, it keeps the first transcript and prompts you to listen back.',
             'commit': '08a626af',
+          },
+          {
+            'text':
+              'Unassigned speech is now labeled “Speaker” on desktop, mobile and shared pages. Existing names and speaker numbers stay the same.',
+            'commit': 'a331a0c2',
           },
         ],
         'fixed': [
