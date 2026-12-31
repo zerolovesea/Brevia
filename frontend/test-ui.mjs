@@ -7335,6 +7335,7 @@ const namedProviders = [
   'groq',
   'openrouter',
   'opencode-go',
+  'nexroute',
 ];
 const providerIds = ['built-in', ...namedProviders, 'custom-openai', 'custom-claude'];
 assert.deepEqual(Array.from(runInNewContext('summaryProviderIds', summaryContext)), providerIds);

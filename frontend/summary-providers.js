@@ -47,6 +47,11 @@ const summaryProviderPresets = {
     'https://opencode.ai/inference/go/openai/v1/chat/completions',
     'glm-5.3-flash',
   ),
+  nexroute: onlineProvider(
+    'NexRoute',
+    'https://nexroute.run/v1/chat/completions',
+    'granite-4.0-h-micro',
+  ),
   'custom-openai': {
     format: 'openai',
     endpoint: '',
